@@ -190,9 +190,12 @@ abstract final class AppSizes {
   static const double desktopCheckInMapHeight = 320;
   static const double desktopCheckInGoalMinColumnWidth = 420;
 
-  /// 内容宽度达到该值时目标卡改两列（两个最小列宽 + 列间距）。
-  static const double desktopCheckInTwoColumnBreakpoint =
-      desktopCheckInGoalMinColumnWidth * 2 + 16;
+  /// 打卡目标卡在桌面端可拖动的高度区间与底边拖拽条。
+  static const double desktopCheckInGoalMinHeight = 180;
+  static const double desktopCheckInGoalMaxHeight = 480;
+  static const double desktopCheckInResizeHandleHeight = 14;
+  static const double desktopCheckInResizeHandleWidth = 36;
+  static const double desktopCheckInResizeHandleThickness = 4;
 
   /// 目标详情月历：窄屏一月、宽屏多月，日期格保留可点击面积。
   static const double targetCalendarMonthMinWidth = 308;

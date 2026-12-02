@@ -8,6 +8,7 @@ import '../models/check_in_record.dart';
 import '../models/check_in_view_filter.dart';
 import '../models/known_google_users.dart';
 import '../models/sync_center_state.dart';
+import '../providers/desktop_layout_provider.dart';
 import '../services/app_identity_service.dart';
 import '../services/check_in_reminder_service.dart';
 import '../services/check_in_sync_service.dart';
@@ -19,6 +20,7 @@ import '../widgets/day_change_boundary.dart';
 import '../widgets/desktop_shortcut_host.dart';
 import '../utils/app_snack_bar.dart';
 import '../utils/platform_features.dart';
+import '../widgets/check_in_goal_board.dart';
 import '../widgets/check_in_map_preview.dart';
 import '../widgets/check_in_photo_sheet.dart';
 import '../widgets/motion_transitions.dart';
@@ -365,18 +367,24 @@ class _CheckInScreenState extends State<CheckInScreen> {
   Widget _buildBody(ColorScheme colorScheme) {
     final records = _filteredRecords;
     final userId = _currentUserId;
+    final layout = context.watch<DesktopLayoutProvider?>();
+    final orderedGoals = _sortGoalsByOrder(_filteredGoals, layout);
     final notStartedGoals =
-        _filteredGoals.where((goal) => goal.isNotStarted).toList();
+        orderedGoals.where((goal) => goal.isNotStarted).toList();
     final startedGoals =
-        _filteredGoals.where((goal) => !goal.isNotStarted).toList();
+        orderedGoals.where((goal) => !goal.isNotStarted).toList();
 
-    Widget buildList(int columns, double mapHeight) {
+    Widget buildList({required bool desktop}) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
           _buildSummaryCard(colorScheme, records.length),
           const SizedBox(height: 16),
-          _buildMapSection(colorScheme, records, height: mapHeight),
+          _buildMapSection(
+            colorScheme,
+            records,
+            height: desktop ? AppSizes.desktopCheckInMapHeight : 220,
+          ),
           const SizedBox(height: 20),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -402,14 +410,20 @@ class _CheckInScreenState extends State<CheckInScreen> {
             _buildGoalsEmptyHint(colorScheme)
           else ...[
             if (notStartedGoals.isNotEmpty) ...[
-              _buildGoalGroupLabel('未开始', colorScheme),
-              ..._buildGoalGroup(notStartedGoals, colorScheme, userId, columns),
+              _buildGoalGroupLabel('未开始', colorScheme, desktop: desktop),
+              if (desktop)
+                _buildGoalBoard(notStartedGoals, colorScheme, userId)
+              else
+                ..._buildGoalCards(notStartedGoals, colorScheme, userId),
             ],
             if (startedGoals.isNotEmpty) ...[
               if (notStartedGoals.isNotEmpty) const SizedBox(height: 4),
               if (notStartedGoals.isNotEmpty)
-                _buildGoalGroupLabel('进行中', colorScheme),
-              ..._buildGoalGroup(startedGoals, colorScheme, userId, columns),
+                _buildGoalGroupLabel('进行中', colorScheme, desktop: desktop),
+              if (desktop)
+                _buildGoalBoard(startedGoals, colorScheme, userId)
+              else
+                ..._buildGoalCards(startedGoals, colorScheme, userId),
             ],
           ],
           if (_archivedCount > 0) ...[
@@ -422,70 +436,236 @@ class _CheckInScreenState extends State<CheckInScreen> {
 
     if (!isDesktopPlatform) {
       // 移动端保持满宽单列，渲染路径与改造前一致。
-      return buildList(1, 220);
+      return buildList(desktop: false);
     }
-    // 桌面端内容限宽居中，宽到放得下两张卡时目标改两列。
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns =
-            constraints.maxWidth >= AppSizes.desktopCheckInTwoColumnBreakpoint
-                ? 2
-                : 1;
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: AppSizes.desktopCheckInContentMaxWidth,
-            ),
-            child: buildList(columns, AppSizes.desktopCheckInMapHeight),
-          ),
+    // 桌面端内容限宽居中；卡片宽度档位与排布由 CheckInGoalBoard 决定。
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppSizes.desktopCheckInContentMaxWidth,
+        ),
+        child: buildList(desktop: true),
+      ),
+    );
+  }
+
+  /// 移动端：逐张单列排列。
+  List<Widget> _buildGoalCards(
+    List<CheckInGoal> goals,
+    ColorScheme colorScheme,
+    String? userId,
+  ) {
+    return [
+      for (final goal in goals) _buildGoalCard(goal, colorScheme, userId),
+    ];
+  }
+
+  /// 桌面端：同组目标放进排布板，可拖动排序、拖底边调高。
+  Widget _buildGoalBoard(
+    List<CheckInGoal> goals,
+    ColorScheme colorScheme,
+    String? userId,
+  ) {
+    final layout = context.read<DesktopLayoutProvider?>();
+    return CheckInGoalBoard(
+      goals: goals,
+      groupId: goals.first.isNotStarted ? 'notStarted' : 'started',
+      widthOf: (goal) =>
+          layout?.checkInWidthFor(goal.id) ?? CheckInGoalCardWidth.half,
+      heightOf: (goal) => layout?.checkInHeightFor(goal.id),
+      onReorder: (draggedId, targetId) {
+        unawaited(_handleGoalReorder(draggedId, targetId));
+      },
+      onHeightCommitted: (goal, height) {
+        unawaited(_handleGoalHeight(goal, height));
+      },
+      tileBuilder: (context, goal, {required dragHandle, double? minHeight}) {
+        return _buildGoalCard(
+          goal,
+          colorScheme,
+          userId,
+          dragHandle: dragHandle,
+          minHeight: minHeight,
         );
       },
     );
   }
 
-  /// 目标卡排版：单列时逐张排列，多列时每 [columns] 张拼一行。
-  ///
-  /// 用行内 Expanded 而不是 GridView —— 卡片高度随内容变化，GridView 的
-  /// childAspectRatio 会截断内容。
-  List<Widget> _buildGoalGroup(
+  /// 按本机保存的顺序排序；没记录过的目标保持原有（名称）顺序排在后面。
+  List<CheckInGoal> _sortGoalsByOrder(
     List<CheckInGoal> goals,
-    ColorScheme colorScheme,
-    String? userId,
-    int columns,
+    DesktopLayoutProvider? layout,
   ) {
-    if (columns <= 1) {
-      return [
-        for (final goal in goals) _buildGoalCard(goal, colorScheme, userId),
-      ];
-    }
+    final order = layout?.checkInOrder ?? const <String>[];
+    if (order.isEmpty) return goals;
+    final rank = <String, int>{
+      for (var i = 0; i < order.length; i++) order[i]: i,
+    };
+    final sorted = goals.where((goal) => rank.containsKey(goal.id)).toList()
+      ..sort((a, b) => rank[a.id]!.compareTo(rank[b.id]!));
     return [
-      for (var i = 0; i < goals.length; i += columns)
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var j = 0; j < columns; j++) ...[
-              if (j > 0) const SizedBox(width: AppSpacing.lg),
-              Expanded(
-                child: i + j < goals.length
-                    ? _buildGoalCard(goals[i + j], colorScheme, userId)
-                    : const SizedBox.shrink(),
-              ),
-            ],
-          ],
-        ),
+      ...sorted,
+      ...goals.where((goal) => !rank.containsKey(goal.id)),
     ];
   }
 
-  Widget _buildGoalGroupLabel(String label, ColorScheme colorScheme) {
+  Future<void> _handleGoalReorder(String draggedId, String targetId) async {
+    final layout = context.read<DesktopLayoutProvider?>();
+    if (layout == null) return;
+    // 用全部可见目标算顺序，避免在「晶晶」筛选下排序时把乖乖的目标挤出列表。
+    final ids = _sortGoalsByOrder(
+      _allGoals.where((goal) => goal.isVisibleInMainList).toList(),
+      layout,
+    ).map((goal) => goal.id).toList();
+    if (!ids.remove(draggedId)) return;
+    final index = ids.indexOf(targetId);
+    if (index < 0) return;
+    ids.insert(index, draggedId);
+    try {
+      await layout.reorderCheckInGoals(ids);
+    } on Object {
+      _showMessage('保存排序失败，请重试');
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _handleGoalHeight(CheckInGoal goal, double? height) async {
+    final layout = context.read<DesktopLayoutProvider?>();
+    if (layout == null) return;
+    try {
+      await layout.setCheckInGoalHeight(goal.id, height);
+    } on Object {
+      _showMessage('保存卡片高度失败，请重试');
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _setGoalCardWidth(
+    CheckInGoal goal,
+    CheckInGoalCardWidth width,
+  ) async {
+    final layout = context.read<DesktopLayoutProvider?>();
+    if (layout == null) return;
+    try {
+      await layout.setCheckInGoalWidth(goal.id, width);
+    } on Object {
+      _showMessage('保存卡片宽度失败，请重试');
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _resetGoalLayout() async {
+    final layout = context.read<DesktopLayoutProvider?>();
+    if (layout == null) return;
+    try {
+      await layout.resetCheckInGoalLayout();
+    } on Object {
+      _showMessage('重置卡片布局失败，请重试');
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// 右键卡片：切换宽度档位、恢复高度、重置全部。
+  Future<void> _showGoalCardMenu(
+    CheckInGoal goal,
+    TapDownDetails details,
+  ) async {
+    final layout = context.read<DesktopLayoutProvider?>();
+    if (layout == null) return;
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final position = overlay.globalToLocal(details.globalPosition);
+    final width = layout.checkInWidthFor(goal.id);
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(position.dx, position.dy, 0, 0),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        _goalMenuEntry(
+          'half',
+          '半栏（一行两张）',
+          selected: width == CheckInGoalCardWidth.half,
+        ),
+        _goalMenuEntry(
+          'full',
+          '整行',
+          selected: width == CheckInGoalCardWidth.full,
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem<String>(
+          value: 'resetHeight',
+          enabled: layout.checkInHeightFor(goal.id) != null,
+          child: const Text('恢复默认高度'),
+        ),
+        const PopupMenuDivider(),
+        const PopupMenuItem<String>(
+          value: 'resetAll',
+          child: Text('重置所有卡片大小与排序'),
+        ),
+      ],
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'half':
+        await _setGoalCardWidth(goal, CheckInGoalCardWidth.half);
+      case 'full':
+        await _setGoalCardWidth(goal, CheckInGoalCardWidth.full);
+      case 'resetHeight':
+        await _handleGoalHeight(goal, null);
+      case 'resetAll':
+        await _resetGoalLayout();
+    }
+  }
+
+  PopupMenuItem<String> _goalMenuEntry(
+    String value,
+    String label, {
+    required bool selected,
+  }) {
+    return PopupMenuItem<String>(
+      value: value,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 24,
+            child: selected ? const Icon(Icons.check, size: 16) : null,
+          ),
+          Text(label),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGoalGroupLabel(
+    String label,
+    ColorScheme colorScheme, {
+    bool desktop = false,
+  }) {
+    final title = Text(
+      label,
+      style: AppText.body.copyWith(
+        fontWeight: FontWeight.w600,
+        color: colorScheme.onSurfaceVariant,
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 8),
-      child: Text(
-        label,
-        style: AppText.body.copyWith(
-          fontWeight: FontWeight.w600,
-          color: colorScheme.onSurfaceVariant,
-        ),
-      ),
+      child: desktop
+          ? Row(
+              children: [
+                title,
+                const SizedBox(width: AppSpacing.sm),
+                Text(
+                  '拖动卡片排序 · 右键调整大小',
+                  style: AppText.caption.copyWith(
+                    color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                  ),
+                ),
+              ],
+            )
+          : title,
     );
   }
 
@@ -710,8 +890,10 @@ class _CheckInScreenState extends State<CheckInScreen> {
   Widget _buildGoalCard(
     CheckInGoal goal,
     ColorScheme colorScheme,
-    String? userId,
-  ) {
+    String? userId, {
+    Widget? dragHandle,
+    double? minHeight,
+  }) {
     // 深色下的压暗规则收敛在 AppSemanticColorAdaptation 里
     final cardColor = context.adaptSemanticColor(goal.color);
     // 背景启用时卡片填充变半透明；文字色仍按不透明的 cardColor 算
@@ -749,134 +931,149 @@ class _CheckInScreenState extends State<CheckInScreen> {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => _openDetail(goal),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: iconChipBg,
-                          borderRadius: AppRadius.controlAll,
+            onSecondaryTapDown: isDesktopPlatform
+                ? (details) => _showGoalCardMenu(goal, details)
+                : null,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: minHeight ?? 0),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  // 拖高之后三块内容（标题 / 进度 / 底部按钮）均匀铺开；
+                  // 没有自定义高度时退回顶部对齐，和原来一致。
+                  mainAxisAlignment: minHeight == null
+                      ? MainAxisAlignment.start
+                      : MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: iconChipBg,
+                            borderRadius: AppRadius.controlAll,
+                          ),
+                          child: Icon(goal.icon,
+                              color: AppSemanticColors.onColor(iconChipBg),
+                              size: 24),
                         ),
-                        child: Icon(goal.icon,
-                            color: AppSemanticColors.onColor(iconChipBg),
-                            size: 24),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(goal.name,
-                                style: AppText.sectionTitle.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: onCardColor,
-                                )),
-                            Text(
-                              isMine
-                                  ? goal.description
-                                  : '${goal.ownerLabel} 的目标',
-                              style:
-                                  AppText.caption.copyWith(color: mutedColor),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (goal.isNotStarted)
-                        _badge('未开始', Icons.schedule, onCardColor, cardColor)
-                      else if (checked)
-                        _badge('已打卡', Icons.check, onCardColor, cardColor),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: AppRadius.gridAll,
-                          child: LinearProgressIndicator(
-                            value: goal.progressFor(
-                              progressUserId,
-                              email: progressUserEmail,
-                            ),
-                            minHeight: 6,
-                            backgroundColor: onCardColor.withValues(alpha: 0.2),
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(onCardColor),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(goal.name,
+                                  style: AppText.sectionTitle.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: onCardColor,
+                                  )),
+                              Text(
+                                isMine
+                                    ? goal.description
+                                    : '${goal.ownerLabel} 的目标',
+                                style:
+                                    AppText.caption.copyWith(color: mutedColor),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        '${goal.currentPeriodCountFor(
-                          progressUserId,
-                          email: progressUserEmail,
-                        )}/${goal.targetCount}',
-                        style: AppText.caption.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: onCardColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Icon(Icons.local_fire_department,
-                          size: 14, color: mutedColor),
-                      const SizedBox(width: 4),
-                      Text(
-                        '连续 ${goal.streakDaysFor(
-                          progressUserId,
-                          email: progressUserEmail,
-                        )} 天',
-                        style: AppText.caption.copyWith(color: mutedColor),
-                      ),
-                      const Spacer(),
-                      // 补打卡 — 已开始的自己的目标始终显示，不受当天是否已打卡影响
-                      if (canCheckIn) ...[
-                        TextButton(
-                          onPressed: () => _backfillCheckIn(goal),
-                          style: TextButton.styleFrom(
-                            foregroundColor: onCardColor.withValues(alpha: 0.7),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: AppRadius.sheetAll),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                        if (dragHandle != null) dragHandle,
+                        if (goal.isNotStarted)
+                          _badge('未开始', Icons.schedule, onCardColor, cardColor)
+                        else if (checked)
+                          _badge('已打卡', Icons.check, onCardColor, cardColor),
+                      ],
+                    ),
+                    if (minHeight == null) const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: AppRadius.gridAll,
+                            child: LinearProgressIndicator(
+                              value: goal.progressFor(
+                                progressUserId,
+                                email: progressUserEmail,
+                              ),
+                              minHeight: 6,
+                              backgroundColor:
+                                  onCardColor.withValues(alpha: 0.2),
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(onCardColor),
+                            ),
                           ),
-                          child: const Text('补打卡', style: AppText.caption),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          '${goal.currentPeriodCountFor(
+                            progressUserId,
+                            email: progressUserEmail,
+                          )}/${goal.targetCount}',
+                          style: AppText.caption.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: onCardColor,
+                          ),
                         ),
                       ],
-                      // 打卡 — 不做次数限制，自己的目标随时可打
-                      if (canCheckIn) ...[
+                    ),
+                    if (minHeight == null) const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Icon(Icons.local_fire_department,
+                            size: 14, color: mutedColor),
                         const SizedBox(width: 4),
-                        TextButton.icon(
-                          onPressed: () => _quickCheckIn(goal),
-                          style: TextButton.styleFrom(
-                            foregroundColor:
-                                AppSemanticColors.onColor(quickActionBg),
-                            backgroundColor: quickActionBg,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: AppRadius.sheetAll),
-                          ),
-                          icon: Icon(
-                            supportsCameraCapture
-                                ? Icons.camera_alt
-                                : Icons.photo_library_outlined,
-                            size: 16,
-                          ),
-                          label: const Text('打卡', style: AppText.caption),
+                        Text(
+                          '连续 ${goal.streakDaysFor(
+                            progressUserId,
+                            email: progressUserEmail,
+                          )} 天',
+                          style: AppText.caption.copyWith(color: mutedColor),
                         ),
+                        const Spacer(),
+                        // 补打卡 — 已开始的自己的目标始终显示，不受当天是否已打卡影响
+                        if (canCheckIn) ...[
+                          TextButton(
+                            onPressed: () => _backfillCheckIn(goal),
+                            style: TextButton.styleFrom(
+                              foregroundColor:
+                                  onCardColor.withValues(alpha: 0.7),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: AppRadius.sheetAll),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                            ),
+                            child: const Text('补打卡', style: AppText.caption),
+                          ),
+                        ],
+                        // 打卡 — 不做次数限制，自己的目标随时可打
+                        if (canCheckIn) ...[
+                          const SizedBox(width: 4),
+                          TextButton.icon(
+                            onPressed: () => _quickCheckIn(goal),
+                            style: TextButton.styleFrom(
+                              foregroundColor:
+                                  AppSemanticColors.onColor(quickActionBg),
+                              backgroundColor: quickActionBg,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: AppRadius.sheetAll),
+                            ),
+                            icon: Icon(
+                              supportsCameraCapture
+                                  ? Icons.camera_alt
+                                  : Icons.photo_library_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('打卡', style: AppText.caption),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

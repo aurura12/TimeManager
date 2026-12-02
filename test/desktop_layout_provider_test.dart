@@ -107,4 +107,73 @@ void main() {
     expect(provider.navigationLayout, DesktopNavigationLayout.side);
     expect(provider.categoryPanelWidth, 300);
   });
+
+  test('打卡卡片顺序与大小默认值、重启恢复与重置', () async {
+    final provider = DesktopLayoutProvider();
+    addTearDown(provider.dispose);
+    await provider.ready;
+    expect(provider.checkInOrder, isEmpty);
+    expect(provider.checkInWidthFor('g1'), CheckInGoalCardWidth.half);
+    expect(provider.checkInHeightFor('g1'), isNull);
+
+    await provider.reorderCheckInGoals(['g2', 'g1']);
+    await provider.setCheckInGoalWidth('g1', CheckInGoalCardWidth.full);
+    await provider.setCheckInGoalHeight('g1', 260);
+    expect(provider.checkInOrder, ['g2', 'g1']);
+    expect(provider.checkInWidthFor('g1'), CheckInGoalCardWidth.full);
+    expect(provider.checkInHeightFor('g1'), 260);
+
+    final restored = DesktopLayoutProvider();
+    addTearDown(restored.dispose);
+    await restored.ready;
+    expect(restored.checkInOrder, ['g2', 'g1']);
+    expect(restored.checkInWidthFor('g1'), CheckInGoalCardWidth.full);
+    expect(restored.checkInWidthFor('g2'), CheckInGoalCardWidth.half);
+    expect(restored.checkInHeightFor('g1'), 260);
+    expect(restored.checkInHeightFor('g2'), isNull);
+
+    // 重置只清打卡布局，导航等其他设置保留。
+    await restored.setNavigationLayout(DesktopNavigationLayout.side);
+    await restored.resetCheckInGoalLayout();
+    expect(restored.checkInOrder, isEmpty);
+    expect(restored.checkInHeightFor('g1'), isNull);
+    expect(restored.checkInWidthFor('g1'), CheckInGoalCardWidth.half);
+    expect(restored.navigationLayout, DesktopNavigationLayout.side);
+  });
+
+  test('卡片高度收敛到边界，非有限值抛错，损坏字段不影响其他键', () async {
+    final provider = DesktopLayoutProvider();
+    addTearDown(provider.dispose);
+    await provider.ready;
+    await provider.setCheckInGoalHeight('low', 10);
+    expect(
+        provider.checkInHeightFor('low'), AppSizes.desktopCheckInGoalMinHeight);
+    await provider.setCheckInGoalHeight('high', 9999);
+    expect(provider.checkInHeightFor('high'),
+        AppSizes.desktopCheckInGoalMaxHeight);
+    expect(
+      () => provider.setCheckInGoalHeight('bad', double.nan),
+      throwsArgumentError,
+    );
+    await provider.setCheckInGoalHeight('low', null);
+    expect(provider.checkInHeightFor('low'), isNull);
+
+    SharedPreferences.setMockInitialValues({
+      DesktopLayoutProvider.storageKey: jsonEncode({
+        'navigation': 'side',
+        'checkInOrder': ['a', 3, 'b'],
+        'checkInWidth': {'a': 'full', 'b': 'future'},
+        'checkInHeight': {'a': 9999, 'b': 'tall'},
+      }),
+    });
+    final parsed = DesktopLayoutProvider();
+    addTearDown(parsed.dispose);
+    await parsed.ready;
+    expect(parsed.navigationLayout, DesktopNavigationLayout.side);
+    expect(parsed.checkInOrder, ['a', 'b']);
+    expect(parsed.checkInWidthFor('a'), CheckInGoalCardWidth.full);
+    expect(parsed.checkInWidthFor('b'), CheckInGoalCardWidth.half);
+    expect(parsed.checkInHeightFor('a'), AppSizes.desktopCheckInGoalMaxHeight);
+    expect(parsed.checkInHeightFor('b'), isNull);
+  });
 }

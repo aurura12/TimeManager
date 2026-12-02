@@ -7,6 +7,9 @@ import '../theme/app_tokens.dart';
 
 enum DesktopNavigationLayout { bottom, side }
 
+/// 打卡目标卡在电脑上的宽度档位：半栏（一行两张）/ 整行。
+enum CheckInGoalCardWidth { half, full }
+
 /// 桌面布局仅存本机，不随身份切换，也不进入同步或业务备份。
 class DesktopLayoutProvider extends ChangeNotifier {
   DesktopLayoutProvider({
@@ -22,6 +25,9 @@ class DesktopLayoutProvider extends ChangeNotifier {
   Future<void> _saveQueue = Future<void>.value();
   DesktopNavigationLayout _navigationLayout = DesktopNavigationLayout.bottom;
   double? _categoryPanelWidth;
+  List<String> _checkInOrder = const [];
+  Map<String, CheckInGoalCardWidth> _checkInWidths = const {};
+  Map<String, double> _checkInHeights = const {};
   bool _isLoaded = false;
   bool _disposed = false;
 
@@ -29,6 +35,15 @@ class DesktopLayoutProvider extends ChangeNotifier {
   DesktopNavigationLayout get navigationLayout => _navigationLayout;
   double get categoryPanelWidth =>
       _categoryPanelWidth ?? AppSizes.desktopCategoryPanelDefaultWidth;
+
+  /// 打卡目标的显示顺序（目标 id），未出现在里面的目标排在最后。
+  List<String> get checkInOrder => _checkInOrder;
+
+  CheckInGoalCardWidth checkInWidthFor(String goalId) =>
+      _checkInWidths[goalId] ?? CheckInGoalCardWidth.half;
+
+  /// 卡片自定义最小高度；null 表示跟随内容自适应。
+  double? checkInHeightFor(String goalId) => _checkInHeights[goalId];
 
   Future<void> _load() async {
     try {
@@ -44,6 +59,33 @@ class DesktopLayoutProvider extends ChangeNotifier {
           final width = document['categoryWidth'];
           if (width is num && width.isFinite) {
             _categoryPanelWidth = _clampWidth(width.toDouble());
+          }
+          final order = document['checkInOrder'];
+          if (order is List) {
+            _checkInOrder = List<String>.unmodifiable(
+              order.whereType<String>(),
+            );
+          }
+          final widths = document['checkInWidth'];
+          if (widths is Map) {
+            _checkInWidths = Map<String, CheckInGoalCardWidth>.unmodifiable({
+              for (final entry in widths.entries)
+                if (entry.key is String)
+                  entry.key as String: CheckInGoalCardWidth.values.firstWhere(
+                    (value) => value.name == entry.value,
+                    orElse: () => CheckInGoalCardWidth.half,
+                  ),
+            });
+          }
+          final heights = document['checkInHeight'];
+          if (heights is Map) {
+            _checkInHeights = Map<String, double>.unmodifiable({
+              for (final entry in heights.entries)
+                if (entry.key is String && entry.value is num)
+                  entry.key as String: _clampGoalHeight(
+                    (entry.value as num).toDouble(),
+                  ),
+            });
           }
         }
       }
@@ -61,6 +103,13 @@ class DesktopLayoutProvider extends ChangeNotifier {
       .clamp(AppSizes.categoryPanelMinWidth, AppSizes.categoryPanelMaxWidth)
       .toDouble();
 
+  static double _clampGoalHeight(double height) => height
+      .clamp(
+        AppSizes.desktopCheckInGoalMinHeight,
+        AppSizes.desktopCheckInGoalMaxHeight,
+      )
+      .toDouble();
+
   Future<void> setNavigationLayout(DesktopNavigationLayout layout) =>
       _update(navigationLayout: layout);
 
@@ -71,19 +120,68 @@ class DesktopLayoutProvider extends ChangeNotifier {
 
   Future<void> resetCategoryPanelWidth() => _update(resetWidth: true);
 
+  Future<void> reorderCheckInGoals(List<String> ids) => _update(
+        checkInOrder: List<String>.unmodifiable(ids),
+      );
+
+  Future<void> setCheckInGoalWidth(String goalId, CheckInGoalCardWidth width) =>
+      _update(
+        checkInWidths: Map<String, CheckInGoalCardWidth>.unmodifiable({
+          ..._checkInWidths,
+          goalId: width,
+        }),
+      );
+
+  /// 写入卡片自定义高度；[height] 为 null 时清除（回到内容自适应）。
+  Future<void> setCheckInGoalHeight(String goalId, double? height) {
+    if (height == null) {
+      return _update(
+        checkInHeights: Map<String, double>.unmodifiable(
+          {..._checkInHeights}..remove(goalId),
+        ),
+      );
+    }
+    if (!height.isFinite) throw ArgumentError.value(height, 'height');
+    return _update(
+      checkInHeights: Map<String, double>.unmodifiable({
+        ..._checkInHeights,
+        goalId: _clampGoalHeight(height),
+      }),
+    );
+  }
+
+  /// 只清打卡目标的大小与顺序，不动导航和事件栏宽度。
+  Future<void> resetCheckInGoalLayout() => _update(resetCheckInLayout: true);
+
   Future<void> _update({
     DesktopNavigationLayout? navigationLayout,
     double? categoryPanelWidth,
     bool resetWidth = false,
+    List<String>? checkInOrder,
+    Map<String, CheckInGoalCardWidth>? checkInWidths,
+    Map<String, double>? checkInHeights,
+    bool resetCheckInLayout = false,
   }) {
     final operation = _saveQueue.then((_) async {
       await ready;
       if (_disposed) return;
-      // 在队列执行时读取另一项，避免同时切布局和调宽互相覆盖。
+      // 在队列执行时读取其余项，避免同时切布局、调宽和排卡片互相覆盖。
       final nextLayout = navigationLayout ?? _navigationLayout;
       final nextWidth =
           resetWidth ? null : categoryPanelWidth ?? _categoryPanelWidth;
-      if (nextLayout == _navigationLayout && nextWidth == _categoryPanelWidth) {
+      final nextOrder =
+          resetCheckInLayout ? const <String>[] : checkInOrder ?? _checkInOrder;
+      final nextWidths = resetCheckInLayout
+          ? const <String, CheckInGoalCardWidth>{}
+          : checkInWidths ?? _checkInWidths;
+      final nextHeights = resetCheckInLayout
+          ? const <String, double>{}
+          : checkInHeights ?? _checkInHeights;
+      if (nextLayout == _navigationLayout &&
+          nextWidth == _categoryPanelWidth &&
+          listEquals(nextOrder, _checkInOrder) &&
+          mapEquals(nextWidths, _checkInWidths) &&
+          mapEquals(nextHeights, _checkInHeights)) {
         return;
       }
       final prefs = await _preferences;
@@ -93,6 +191,12 @@ class DesktopLayoutProvider extends ChangeNotifier {
           jsonEncode({
             'navigation': nextLayout.name,
             'categoryWidth': nextWidth,
+            'checkInOrder': nextOrder,
+            'checkInWidth': {
+              for (final entry in nextWidths.entries)
+                entry.key: entry.value.name,
+            },
+            'checkInHeight': nextHeights,
           }),
         );
         if (!saved) throw StateError('保存桌面布局失败');
@@ -107,6 +211,9 @@ class DesktopLayoutProvider extends ChangeNotifier {
       if (_disposed) return;
       _navigationLayout = nextLayout;
       _categoryPanelWidth = nextWidth;
+      _checkInOrder = nextOrder;
+      _checkInWidths = nextWidths;
+      _checkInHeights = nextHeights;
       notifyListeners();
     });
     _saveQueue = operation.catchError((Object _) {});
