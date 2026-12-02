@@ -1,7 +1,7 @@
 name: time_manager
 description: "A new Flutter project."
 publish_to: "none"
-version: 1.196.0+2085
+version: 1.197.0+2086
 
 # 添加下面这段环境配置
 environment:
