@@ -184,6 +184,16 @@ abstract final class AppSizes {
   static const double desktopTargetRowBreakpoint = 720;
   static const double desktopTargetProgressWidth = 240;
 
+  /// 打卡页桌面布局：内容限宽（目标卡最多两列）、放大的地图高度、
+  /// 目标卡最小列宽（再窄底部「补打卡 / 打卡」一行会挤）。
+  static const double desktopCheckInContentMaxWidth = 1120;
+  static const double desktopCheckInMapHeight = 320;
+  static const double desktopCheckInGoalMinColumnWidth = 420;
+
+  /// 内容宽度达到该值时目标卡改两列（两个最小列宽 + 列间距）。
+  static const double desktopCheckInTwoColumnBreakpoint =
+      desktopCheckInGoalMinColumnWidth * 2 + 16;
+
   /// 目标详情月历：窄屏一月、宽屏多月，日期格保留可点击面积。
   static const double targetCalendarMonthMinWidth = 308;
   static const double targetCalendarDaySize = 40;

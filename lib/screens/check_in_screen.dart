@@ -365,59 +365,115 @@ class _CheckInScreenState extends State<CheckInScreen> {
   Widget _buildBody(ColorScheme colorScheme) {
     final records = _filteredRecords;
     final userId = _currentUserId;
+    final notStartedGoals =
+        _filteredGoals.where((goal) => goal.isNotStarted).toList();
+    final startedGoals =
+        _filteredGoals.where((goal) => !goal.isNotStarted).toList();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
-        _buildSummaryCard(colorScheme, records.length),
-        const SizedBox(height: 16),
-        _buildMapSection(colorScheme, records),
-        const SizedBox(height: 20),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              '${_filter.label}的打卡目标',
-              style: AppText.sectionTitle.copyWith(
-                fontWeight: FontWeight.bold,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            if (_filter != CheckInViewFilter.all)
+    Widget buildList(int columns, double mapHeight) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          _buildSummaryCard(colorScheme, records.length),
+          const SizedBox(height: 16),
+          _buildMapSection(colorScheme, records, height: mapHeight),
+          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
               Text(
-                '今日 $_todaySelectedCheckedCount/$_selectedGoalCount',
-                style: AppText.caption.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+                '${_filter.label}的打卡目标',
+                style: AppText.sectionTitle.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: colorScheme.onSurface,
                 ),
               ),
+              if (_filter != CheckInViewFilter.all)
+                Text(
+                  '今日 $_todaySelectedCheckedCount/$_selectedGoalCount',
+                  style: AppText.caption.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_filteredGoals.isEmpty)
+            _buildGoalsEmptyHint(colorScheme)
+          else ...[
+            if (notStartedGoals.isNotEmpty) ...[
+              _buildGoalGroupLabel('未开始', colorScheme),
+              ..._buildGoalGroup(notStartedGoals, colorScheme, userId, columns),
+            ],
+            if (startedGoals.isNotEmpty) ...[
+              if (notStartedGoals.isNotEmpty) const SizedBox(height: 4),
+              if (notStartedGoals.isNotEmpty)
+                _buildGoalGroupLabel('进行中', colorScheme),
+              ..._buildGoalGroup(startedGoals, colorScheme, userId, columns),
+            ],
+          ],
+          if (_archivedCount > 0) ...[
+            const SizedBox(height: 16),
+            _buildArchiveEntry(colorScheme),
+          ],
+        ],
+      );
+    }
+
+    if (!isDesktopPlatform) {
+      // 移动端保持满宽单列，渲染路径与改造前一致。
+      return buildList(1, 220);
+    }
+    // 桌面端内容限宽居中，宽到放得下两张卡时目标改两列。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns =
+            constraints.maxWidth >= AppSizes.desktopCheckInTwoColumnBreakpoint
+                ? 2
+                : 1;
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppSizes.desktopCheckInContentMaxWidth,
+            ),
+            child: buildList(columns, AppSizes.desktopCheckInMapHeight),
+          ),
+        );
+      },
+    );
+  }
+
+  /// 目标卡排版：单列时逐张排列，多列时每 [columns] 张拼一行。
+  ///
+  /// 用行内 Expanded 而不是 GridView —— 卡片高度随内容变化，GridView 的
+  /// childAspectRatio 会截断内容。
+  List<Widget> _buildGoalGroup(
+    List<CheckInGoal> goals,
+    ColorScheme colorScheme,
+    String? userId,
+    int columns,
+  ) {
+    if (columns <= 1) {
+      return [
+        for (final goal in goals) _buildGoalCard(goal, colorScheme, userId),
+      ];
+    }
+    return [
+      for (var i = 0; i < goals.length; i += columns)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var j = 0; j < columns; j++) ...[
+              if (j > 0) const SizedBox(width: AppSpacing.lg),
+              Expanded(
+                child: i + j < goals.length
+                    ? _buildGoalCard(goals[i + j], colorScheme, userId)
+                    : const SizedBox.shrink(),
+              ),
+            ],
           ],
         ),
-        const SizedBox(height: 12),
-        if (_filteredGoals.isEmpty)
-          _buildGoalsEmptyHint(colorScheme)
-        else ...[
-          if (_filteredGoals.any((goal) => goal.isNotStarted)) ...[
-            _buildGoalGroupLabel('未开始', colorScheme),
-            ..._filteredGoals
-                .where((goal) => goal.isNotStarted)
-                .map((goal) => _buildGoalCard(goal, colorScheme, userId)),
-          ],
-          if (_filteredGoals.any((goal) => !goal.isNotStarted)) ...[
-            if (_filteredGoals.any((goal) => goal.isNotStarted))
-              const SizedBox(height: 4),
-            if (_filteredGoals.any((goal) => goal.isNotStarted))
-              _buildGoalGroupLabel('进行中', colorScheme),
-            ..._filteredGoals
-                .where((goal) => !goal.isNotStarted)
-                .map((goal) => _buildGoalCard(goal, colorScheme, userId)),
-          ],
-        ],
-        if (_archivedCount > 0) ...[
-          const SizedBox(height: 16),
-          _buildArchiveEntry(colorScheme),
-        ],
-      ],
-    );
+    ];
   }
 
   Widget _buildGoalGroupLabel(String label, ColorScheme colorScheme) {
@@ -594,7 +650,10 @@ class _CheckInScreenState extends State<CheckInScreen> {
   }
 
   Widget _buildMapSection(
-      ColorScheme colorScheme, List<CheckInRecord> records) {
+    ColorScheme colorScheme,
+    List<CheckInRecord> records, {
+    double height = 220,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -629,7 +688,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
         const SizedBox(height: 8),
         CheckInMapPreview(
           records: records,
-          height: 220,
+          height: height,
           onTap: () async {
             await Navigator.push(
               context,
