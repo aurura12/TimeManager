@@ -11,6 +11,7 @@ import 'target_calendar_day.dart';
 import 'target_progress_indicator.dart';
 import 'target_day_refresh.dart';
 import '../providers/time_provider.dart';
+import '../utils/platform_features.dart';
 
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -31,6 +32,12 @@ class TargetStatsSection extends StatefulWidget {
 }
 
 class _TargetStatsSectionState extends State<TargetStatsSection> {
+  /// 底部「最佳连续达标天数」与「达标日期分布」并排所需的最小可用宽度。
+  ///
+  /// 分布图固定占 36（周一~周日标签）+ 12 月 × 30 = 396，加卡片左右内边距 32
+  /// 后约 430；半宽需留出余量，取 960，低于此值回退单列避免出现横向滚动条。
+  static const double _statsTwoColumnMinWidth = 960;
+
   final ScrollController _calendarScrollController = ScrollController();
   final ScrollController _frequencyScrollController = ScrollController();
 
@@ -114,12 +121,31 @@ class _TargetStatsSectionState extends State<TargetStatsSection> {
                 _buildCalendarHeatmap(context, colorScheme),
                 const SizedBox(height: 16),
                 Padding(
-                    padding: AppSpacing.page,
-                    child: _buildStreakSection(colorScheme)),
-                const SizedBox(height: 16),
-                Padding(
-                    padding: AppSpacing.page,
-                    child: _buildFrequencyChart(colorScheme)),
+                  padding: AppSpacing.page,
+                  child: LayoutBuilder(builder: (context, constraints) {
+                    final sideBySide = isDesktopPlatform &&
+                        constraints.maxWidth >= _statsTwoColumnMinWidth;
+                    if (!sideBySide) {
+                      // 移动端 / 窄窗口：维持上下单列
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildStreakSection(colorScheme),
+                          const SizedBox(height: 16),
+                          _buildFrequencyChart(colorScheme),
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: _buildStreakSection(colorScheme)),
+                        const SizedBox(width: 16),
+                        Expanded(child: _buildFrequencyChart(colorScheme)),
+                      ],
+                    );
+                  }),
+                ),
               ],
             ));
   }
