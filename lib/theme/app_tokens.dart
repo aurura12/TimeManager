@@ -187,7 +187,7 @@ abstract final class AppSizes {
   /// 打卡页桌面布局：内容限宽（目标卡最多两列）、放大的地图高度、
   /// 目标卡最小列宽（再窄底部「补打卡 / 打卡」一行会挤）。
   static const double desktopCheckInContentMaxWidth = 1120;
-  static const double desktopCheckInMapHeight = 320;
+  static const double desktopCheckInMapHeight = 440;
   static const double desktopCheckInGoalMinColumnWidth = 420;
 
   /// 打卡目标卡在桌面端可拖动的高度区间与底边拖拽条。
