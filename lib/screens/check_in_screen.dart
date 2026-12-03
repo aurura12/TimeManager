@@ -19,6 +19,7 @@ import '../theme/app_tokens.dart';
 import '../widgets/day_change_boundary.dart';
 import '../widgets/desktop_shortcut_host.dart';
 import '../utils/app_snack_bar.dart';
+import '../utils/check_in_goal_order.dart';
 import '../utils/platform_features.dart';
 import '../widgets/check_in_goal_board.dart';
 import '../widgets/check_in_map_preview.dart';
@@ -517,12 +518,14 @@ class _CheckInScreenState extends State<CheckInScreen> {
       _allGoals.where((goal) => goal.isVisibleInMainList).toList(),
       layout,
     ).map((goal) => goal.id).toList();
-    if (!ids.remove(draggedId)) return;
-    final index = ids.indexOf(targetId);
-    if (index < 0) return;
-    ids.insert(index, draggedId);
+    final next = moveCheckInGoalToSlot(
+      ids,
+      draggedId: draggedId,
+      targetId: targetId,
+    );
+    if (next == null) return;
     try {
-      await layout.reorderCheckInGoals(ids);
+      await layout.reorderCheckInGoals(next);
     } on Object {
       _showMessage('保存排序失败，请重试');
     }
