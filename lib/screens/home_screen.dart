@@ -31,6 +31,7 @@ import '../widgets/sync_status_button.dart';
 import '../widgets/template_bar.dart';
 import '../widgets/time_grid.dart';
 import '../widgets/voice_schedule_sheet.dart';
+import 'archived_events_screen.dart';
 import 'global_search_screen.dart';
 import 'desktop_shortcut_settings_screen.dart';
 import 'sync_center_screen.dart';
@@ -990,6 +991,7 @@ class HomeScreenState extends State<HomeScreen> {
 
   Widget _buildCategorySidebar(TimeProvider provider) {
     final surfaces = AppSurfaces.of(context);
+    final activeCategories = provider.activeCategories;
 
     return Container(
       color: surfaces.sidebar,
@@ -1021,17 +1023,22 @@ class HomeScreenState extends State<HomeScreen> {
                 : ReorderableListView.builder(
                     scrollController: _categoryScrollController,
                     // 1. 核心排序逻辑
-                    itemCount: provider.categories.length,
+                    itemCount: activeCategories.length,
                     onReorderItem: (oldIndex, newIndex) {
                       provider.reorderCategories(oldIndex, newIndex);
                     },
 
-                    // 2. 补齐底部添加按钮
-                    footer: _buildAddCategoryButton(provider),
+                    // 2. 补齐底部添加按钮与已归档入口
+                    footer: Column(
+                      children: [
+                        _buildAddCategoryButton(provider),
+                        _buildArchivedEntry(provider),
+                      ],
+                    ),
 
                     // 3. 列表项构建
                     itemBuilder: (context, index) {
-                      final category = provider.categories[index];
+                      final category = activeCategories[index];
                       return ListItemEntrance(
                         // ReorderableListView 要求直接子节点带 key。
                         key: ValueKey('category-entry-${category.id}'),
@@ -1078,9 +1085,32 @@ class HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildArchivedEntry(TimeProvider provider, {bool showLabel = false}) {
+    final count = provider.archivedCategories.length;
+    if (count == 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.sm, 0, AppSpacing.sm, AppSpacing.sm),
+      child: TextButton.icon(
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (context) => ArchivedEventsScreen(provider: provider),
+          ),
+        ),
+        icon: const Icon(Icons.inventory_2_outlined, size: 18),
+        label: Text(showLabel ? '已归档 · $count' : '已归档 ($count)'),
+        style: TextButton.styleFrom(
+          minimumSize: const Size.fromHeight(40),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDesktopCategoryGrid(TimeProvider provider) {
     return LayoutBuilder(builder: (context, constraints) {
       final available = constraints.maxWidth - AppSpacing.sm;
+      final activeCategories = provider.activeCategories;
       final minTileWidth = AppSizes.desktopCategoryTileMinWidth *
           MediaQuery.textScalerOf(context).scale(AppText.caption.fontSize!) /
           AppText.caption.fontSize!;
@@ -1088,7 +1118,7 @@ class HomeScreenState extends State<HomeScreen> {
               (minTileWidth + AppSpacing.sm))
           .floor()
           .clamp(
-              1, provider.categories.isEmpty ? 1 : provider.categories.length);
+              1, activeCategories.isEmpty ? 1 : activeCategories.length);
       final tileWidth = (available - (columns - 1) * AppSpacing.sm) / columns;
       final wrap = ReorderableWrap(
         // 不能传 controller：与 ignorePrimaryScrollController 同时出现会让
@@ -1104,20 +1134,27 @@ class HomeScreenState extends State<HomeScreen> {
         onReorder: provider.reorderCategories,
         footer: SizedBox(
           width: available,
-          child: _buildAddCategoryButton(provider,
-              showLabel:
-                  available >= AppSizes.desktopCategoryPanelDefaultWidth),
+          child: Column(
+            children: [
+              _buildAddCategoryButton(provider,
+                  showLabel:
+                      available >= AppSizes.desktopCategoryPanelDefaultWidth),
+              _buildArchivedEntry(provider,
+                  showLabel:
+                      available >= AppSizes.desktopCategoryPanelDefaultWidth),
+            ],
+          ),
         ),
         children: [
-          for (var index = 0; index < provider.categories.length; index++)
+          for (var index = 0; index < activeCategories.length; index++)
             ListItemEntrance(
               key: ValueKey(
-                  'category-tile-entry-${provider.categories[index].id}'),
-              playing: _enteringCategoryId == provider.categories[index].id,
+                  'category-tile-entry-${activeCategories[index].id}'),
+              playing: _enteringCategoryId == activeCategories[index].id,
               onEnd: () =>
-                  _clearEnteringCategory(provider.categories[index].id),
+                  _clearEnteringCategory(activeCategories[index].id),
               child: SizedBox(
-                key: ValueKey('category-tile-${provider.categories[index].id}'),
+                key: ValueKey('category-tile-${activeCategories[index].id}'),
                 width: tileWidth,
                 child: _buildSlidableCategory(index, provider),
               ),
@@ -1137,7 +1174,7 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildSlidableCategory(int index, TimeProvider provider) {
-    final category = provider.categories[index];
+    final category = provider.activeCategories[index];
     return Slidable(
       // Slidable 必须有唯一的 Key 才能在排序时保持状态
       key: ValueKey('slidable_${category.id}'),
@@ -1655,6 +1692,7 @@ class HomeScreenState extends State<HomeScreen> {
     List<String> tempHiddenSubCategories =
         isEdit ? List.from(existingCat.hiddenSubCategories) : [];
     Category? expectedCategory = existingCat;
+    final Category? archiveTarget = isEdit ? existingCat : null;
     // 只追踪用户明确发起的改名；排序、删除和新增不能凭位置推测。
     final originalNamesByCurrent = <String, String>{
       for (final name in [...tempSubCategories, ...tempHiddenSubCategories])
@@ -1710,7 +1748,7 @@ class HomeScreenState extends State<HomeScreen> {
               context: context,
               subCat: subCat,
               currentCategoryId: existingCat?.id ?? '',
-              allCategories: provider.categories,
+              allCategories: provider.activeCategories,
               canMove: isEdit && originalNamesByCurrent[subCat] == subCat,
               onRename: () async {
                 final value = await _promptSubCategoryRename(
@@ -2040,6 +2078,47 @@ class HomeScreenState extends State<HomeScreen> {
               ),
             ),
             actions: [
+              if (archiveTarget != null &&
+                  archiveTarget.name != TimeProvider.temporaryCategoryName)
+                TextButton(
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        title: const Text('归档事件'),
+                        content: Text(
+                            '归档后「${archiveTarget.name}」和它的子事件会从首页收起，'
+                            '历史记录仍按原事件统计，不会进「临时」。可以随时在「已归档」里恢复。'),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.pop(dialogContext, false),
+                            child: const Text('取消'),
+                          ),
+                          ElevatedButton(
+                            onPressed: () =>
+                                Navigator.pop(dialogContext, true),
+                            child: const Text('归档'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true || !context.mounted) return;
+                    if (!provider.setCategoryArchived(archiveTarget.id, true)) {
+                      setDialogState(() => saveError = '归档失败，请稍后重试');
+                      return;
+                    }
+                    if (_brushCategoryId == archiveTarget.id) {
+                      _leaveBrushAndClearSelection();
+                    }
+                    if (context.mounted) Navigator.pop(context);
+                    if (mounted) {
+                      showAppSnackBar(
+                          this.context, '已归档「${archiveTarget.name}」');
+                    }
+                  },
+                  child: const Text('归档'),
+                ),
               TextButton(
                   onPressed: () => Navigator.pop(context),
                   child: const Text('取消')),
@@ -2799,6 +2878,11 @@ class HomeScreenState extends State<HomeScreen> {
               Text(provider.getCategoryExpandState(cat.id) ? '折叠子事件' : '展开子事件'),
         ),
         if (cat.name != TimeProvider.temporaryCategoryName)
+          const PopupMenuItem(
+            value: 'archive',
+            child: Text('归档事件'),
+          ),
+        if (cat.name != TimeProvider.temporaryCategoryName)
           PopupMenuItem(
             value: 'delete',
             child: Text('删除事件',
@@ -2816,6 +2900,11 @@ class HomeScreenState extends State<HomeScreen> {
       case 'toggle':
         provider.setCategoryExpandState(
             cat.id, !provider.getCategoryExpandState(cat.id));
+      case 'archive':
+        if (provider.setCategoryArchived(cat.id, true)) {
+          if (_brushCategoryId == cat.id) _leaveBrushAndClearSelection();
+          showAppSnackBar(context, '已归档「${cat.name}」');
+        }
       case 'delete':
         _deleteCategory(context, index, cat, provider);
     }

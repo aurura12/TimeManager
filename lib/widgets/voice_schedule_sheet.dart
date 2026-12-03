@@ -72,7 +72,7 @@ class _VoiceScheduleSheetState extends State<VoiceScheduleSheet> {
     final result = VoiceScheduleParser.parse(
       transcript: text,
       baseDate: widget.baseDate,
-      categories: widget.provider.categories,
+      categories: widget.provider.activeCategories,
     );
     if (!mounted) return;
     setState(() {

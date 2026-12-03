@@ -75,7 +75,7 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
       _endMinute = menuBarMinutesPerDay;
     }
     _name = TextEditingController();
-    final categories = widget.provider.categories;
+    final categories = widget.provider.activeCategories;
     _categoryId = categories.isEmpty ? null : categories.first.id;
   }
 
@@ -86,7 +86,7 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
   }
 
   Category? get _selectedCategory {
-    final categories = widget.provider.categories;
+    final categories = widget.provider.activeCategories;
     for (final category in categories) {
       if (category.id == _categoryId) return category;
     }
@@ -200,13 +200,14 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
     final provider = widget.provider;
     final scheme = Theme.of(context).colorScheme;
     final surfaces = AppSurfaces.of(context);
-    final categories = provider.categories;
+    final allCategories = provider.categories;
+    final categories = provider.activeCategories;
     final selected = _selectedCategory;
     final blocked = provider.scheduleEditBlockedReason;
     final summary = buildMenuBarSummary(
       slots: provider.slotsForDate(widget.date),
       now: widget.now,
-      categories: categories,
+      categories: allCategories,
     );
     final overlaps = summary.spans
         .where((span) =>

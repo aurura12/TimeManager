@@ -1685,6 +1685,15 @@ class TimeProvider with ChangeNotifier {
   List<Category> _categories = [];
   List<Category> get categories => List.unmodifiable(_categories);
 
+  /// 首页/选择器里可见的事件。归档项始终排在 [_categories] 末尾，
+  /// 所以这里就是完整列表的前缀，拖拽下标可以直接复用。
+  List<Category> get activeCategories =>
+      List.unmodifiable(_categories.where((category) => !category.archived));
+
+  /// 「已归档」页展示的事件；归档只隐藏入口，分类本身仍参与归属与统计。
+  List<Category> get archivedCategories =>
+      List.unmodifiable(_categories.where((category) => category.archived));
+
   final List<ScheduleTemplate> _templates = [];
   List<ScheduleTemplate> get templates => List.unmodifiable(_templates);
   final int _startHour = 7; // 默认从 7 点开始
@@ -6120,6 +6129,7 @@ class TimeProvider with ChangeNotifier {
     _categories = List<Category>.from(normalized.categories);
     // 合并结果来自远端文档、不含本机「临时」占位，这里补回本机入口。
     _ensureTempCategory();
+    _partitionArchivedLast();
     _deletedCategories
       ..clear()
       ..addAll(merged.deletedCategories);
@@ -8231,9 +8241,15 @@ class TimeProvider with ChangeNotifier {
       return CategoryMutationResult.validationError(validationError);
     }
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    _categories.add(normalized.updatedAt <= 0
+    final stored = normalized.updatedAt <= 0
         ? normalized.copyWith(updatedAt: nowMs)
-        : normalized);
+        : normalized;
+    // 归档项固定在列表末尾，新事件插到未归档区末尾，避免一创建就掉进归档区。
+    final insertIndex = _categories.indexWhere((category) => category.archived);
+    _categories.insert(
+      insertIndex < 0 ? _categories.length : insertIndex,
+      stored,
+    );
     _removeDeletedRelationsForEvent(normalized.name,
         categoryId: normalized.id, isParentEvent: true);
     for (final sub in {
@@ -8277,6 +8293,7 @@ class TimeProvider with ChangeNotifier {
             oldCategory.updatedAt != expectedCategory.updatedAt ||
             oldCategory.name != expectedCategory.name ||
             oldCategory.color != expectedCategory.color ||
+            oldCategory.archived != expectedCategory.archived ||
             !_stringListEquals(
                 oldCategory.subCategories, expectedCategory.subCategories) ||
             !_stringListEquals(oldCategory.hiddenSubCategories,
@@ -8286,9 +8303,12 @@ class TimeProvider with ChangeNotifier {
     if (newCategory.id.isNotEmpty && newCategory.id != oldCategory.id) {
       return const CategoryMutationResult.invalidIndex('事件已发生变化，请重新打开后再编辑');
     }
-    final updated = newCategory.id.isEmpty
-        ? newCategory.copyWith(id: oldCategory.id)
-        : newCategory;
+    // 归档状态只由 setCategoryArchived 修改；编辑对话框构造的新对象默认
+    // 未归档，这里沿用旧值，避免保存名称/子事件时把归档事件悄悄恢复。
+    final updated = newCategory.copyWith(
+      id: newCategory.id.isEmpty ? oldCategory.id : newCategory.id,
+      archived: oldCategory.archived,
+    );
     final categoryId = oldCategory.id;
     final normalized = _normalizeCategoryForStorage(updated);
     final validationError = categoryValidationError(
@@ -10189,6 +10209,7 @@ class TimeProvider with ChangeNotifier {
 
   void _applyParsedBackup(_ParsedBackup backup) {
     _categories = List<Category>.from(backup.categories);
+    _partitionArchivedLast();
     _invalidateLabelCategoryIdCache();
     _deletedRelations
       ..clear()
@@ -10347,6 +10368,7 @@ class TimeProvider with ChangeNotifier {
     _validateOptionalNumber(map, 'color', path);
     _validateOptionalStringList(map, 'subCategories', path);
     _validateOptionalStringList(map, 'hiddenSubCategories', path);
+    _validateOptionalBool(map, 'archived', path);
     _validateOptionalNumber(map, 'updatedAt', path);
   }
 
@@ -10555,6 +10577,32 @@ class TimeProvider with ChangeNotifier {
         .where((category) =>
             !_isTemporaryCategory(category) && !seedIds.contains(category.id))
         .toList();
+  }
+
+  /// 把归档分类稳定地挪到 [_categories] 末尾。
+  ///
+  /// 首页只渲染未归档前缀，拖拽/删除用的下标就是完整列表下标；
+  /// 远端文档允许归档项夹在中间，所以每次载入或合并后都要规整一次。
+  bool _partitionArchivedLast() {
+    if (_categories.length < 2) return false;
+    if (!_categories.any((category) => category.archived)) return false;
+    final next = <Category>[
+      ..._categories.where((category) => !category.archived),
+      ..._categories.where((category) => category.archived),
+    ];
+    var changed = false;
+    for (var i = 0; i < next.length; i++) {
+      if (!identical(next[i], _categories[i])) {
+        changed = true;
+        break;
+      }
+    }
+    if (changed) {
+      _categories
+        ..clear()
+        ..addAll(next);
+    }
+    return changed;
   }
 
   bool _ensureTempCategory() {
@@ -10989,6 +11037,9 @@ class TimeProvider with ChangeNotifier {
     if (_ensureTempCategory()) {
       _categoriesDirty = true;
     }
+    if (_partitionArchivedLast()) {
+      _categoriesDirty = true;
+    }
     _invalidateLabelCategoryIdCache();
     _migrateToCategoryIds();
     if (_removeDeletedRelationsForLiveLabels()) {
@@ -11062,8 +11113,13 @@ class TimeProvider with ChangeNotifier {
 
   void reorderCategories(int oldIndex, int newIndex) {
     if (!_allowScheduleMutation()) return;
+    // 只允许在未归档前缀内换位；归档区固定排在末尾，不参与排序。
+    final activeCount =
+        _categories.where((category) => !category.archived).length;
+    if (oldIndex < 0 || oldIndex >= activeCount) return;
+    final target = newIndex.clamp(0, activeCount - 1);
     final Category item = _categories.removeAt(oldIndex);
-    _categories.insert(newIndex, item);
+    _categories.insert(target, item);
 
     // 排序不改变分类自身时间戳，但需更新文档时间戳以传播顺序
     _categoriesDocUpdatedAt = DateTime.now().millisecondsSinceEpoch;
@@ -11071,6 +11127,43 @@ class TimeProvider with ChangeNotifier {
     _markCategoriesGiteePending();
     notifyListeners();
     _saveData();
+  }
+
+  /// 归档/恢复一个父事件。
+  ///
+  /// 归档只改分类标记：子事件跟随父事件一起从首页收起，但分类仍留在
+  /// [_categories] 里参与归属解析和统计，所以历史记录不会落进「临时」。
+  /// 不写删除墓碑、不删删除关系、不联动打卡目标。
+  bool setCategoryArchived(String categoryId, bool archived) {
+    if (!_allowScheduleMutation()) return false;
+    final index =
+        _categories.indexWhere((category) => category.id == categoryId);
+    if (index < 0) return false;
+    final category = _categories[index];
+    if (isReservedCategoryLabel(category.name)) return false;
+    if (category.archived == archived) return true;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final updated =
+        category.copyWith(archived: archived, updatedAt: nowMs);
+    _categories.removeAt(index);
+    if (archived) {
+      _categories.add(updated);
+    } else {
+      final firstArchived =
+          _categories.indexWhere((category) => category.archived);
+      _categories.insert(
+        firstArchived < 0 ? _categories.length : firstArchived,
+        updated,
+      );
+    }
+
+    _markCategoriesChanged();
+    _markCategoriesGiteePending();
+    _invalidateLabelCategoryIdCache();
+    _saveData();
+    notifyListeners();
+    return true;
   }
 
   /// 删除分类并返回撤销快照：被阻塞、索引无效或保留分类时返回 null，

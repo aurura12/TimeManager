@@ -87,6 +87,7 @@ bool _categoryEquals(Category left, Category right) {
   if (left.id != right.id ||
       left.name != right.name ||
       left.color != right.color ||
+      left.archived != right.archived ||
       left.updatedAt != right.updatedAt ||
       left.subCategories.length != right.subCategories.length ||
       left.hiddenSubCategories.length != right.hiddenSubCategories.length) {

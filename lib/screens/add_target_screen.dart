@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../providers/time_provider.dart';
+import '../models/category.dart';
 import '../models/target.dart';
 
 import '../theme/app_semantic_colors.dart';
@@ -115,7 +116,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
         if (t.endTime.isNotEmpty) _endTime = t.endTime;
       }
     } else if (widget.asDialog) {
-      final categories = context.read<TimeProvider>().categories;
+      final categories = context.read<TimeProvider>().activeCategories;
       if (categories.isNotEmpty) {
         final category = categories.firstWhere(
           (category) => category.name == _eventName,
@@ -291,20 +292,26 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
       context: context,
       builder: (context) {
         final dialogSurface = AppSurfaces.of(context).card;
+        // 归档事件不再可选；编辑已归档目标时保留它当前关联的那一个。
+        final categories = <Category>[
+          ...provider.activeCategories,
+          ...provider.categories
+              .where((category) => category.archived && category.id == _categoryId),
+        ];
         return AlertDialog(
           title: const Text("选择事件"),
           content: SizedBox(
             width: double.maxFinite,
-            child: provider.categories.isEmpty
+            child: categories.isEmpty
                 ? const Padding(
                     padding: EdgeInsets.all(16.0),
                     child: Text("暂无已有事件，请先在首页添加"),
                   )
                 : ListView.builder(
                     shrinkWrap: true,
-                    itemCount: provider.categories.length,
+                    itemCount: categories.length,
                     itemBuilder: (context, index) {
-                      final category = provider.categories[index];
+                      final category = categories[index];
                       final chipBg = AppSemanticColors.tint(
                           category.color, dialogSurface, 0.2);
                       final chipFg = AppSemanticColors.onTint(
@@ -548,7 +555,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
     final scheme = Theme.of(context).colorScheme;
     final provider = context.read<TimeProvider>();
     final events = <(String, String), String>{};
-    for (final category in provider.categories) {
+    for (final category in provider.activeCategories) {
       events[(category.id, category.name)] = category.name;
       for (final sub in category.subCategories) {
         events[(category.id, sub)] = '${category.name} / $sub';

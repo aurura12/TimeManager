@@ -8,6 +8,10 @@ class Category {
   final List<String> subCategories;
   final List<String> hiddenSubCategories;
 
+  /// 已归档：事件和它的子事件不再出现在首页选择里，但分类本身仍在数据中，
+  /// 历史记录继续按原事件归属（不会落进「临时」），统计照常显示。
+  final bool archived;
+
   /// 分类最后修改时间（毫秒时间戳），用于跨端合并冲突判断。
   /// 旧数据缺省为 0，首次加载时统一迁移为当前时间。
   final int updatedAt;
@@ -18,6 +22,7 @@ class Category {
     required this.color,
     this.subCategories = const [],
     this.hiddenSubCategories = const [],
+    this.archived = false,
     this.updatedAt = 0,
   }) : id = id ?? _newId();
 
@@ -43,6 +48,7 @@ class Category {
     Color? color,
     List<String>? subCategories,
     List<String>? hiddenSubCategories,
+    bool? archived,
     int? updatedAt,
   }) {
     return Category(
@@ -51,6 +57,7 @@ class Category {
       color: color ?? this.color,
       subCategories: subCategories ?? this.subCategories,
       hiddenSubCategories: hiddenSubCategories ?? this.hiddenSubCategories,
+      archived: archived ?? this.archived,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -62,6 +69,7 @@ class Category {
       'color': color.toARGB32(),
       'subCategories': subCategories,
       'hiddenSubCategories': hiddenSubCategories,
+      if (archived) 'archived': true,
       'updatedAt': updatedAt,
     };
   }
@@ -72,10 +80,11 @@ class Category {
       name: _asString(map['name']) ?? '',
       // 历史数据里可能存过半透明色（十六进制输入框曾接受 8 位 ARGB），
       // 这里统一收成不透明，否则时间块底色会跟着半透明。
-      color: AppSemanticColors.opaque(Color(_asInt(map['color']) ??
-          AppSemanticColors.neutral.toARGB32())),
+      color: AppSemanticColors.opaque(
+          Color(_asInt(map['color']) ?? AppSemanticColors.neutral.toARGB32())),
       subCategories: _asStringList(map['subCategories']),
       hiddenSubCategories: _asStringList(map['hiddenSubCategories']),
+      archived: map['archived'] == true,
       updatedAt: _asInt(map['updatedAt']) ?? 0,
     );
   }

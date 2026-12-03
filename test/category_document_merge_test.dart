@@ -5,12 +5,13 @@ import 'package:time_manager/models/category.dart';
 import 'package:time_manager/services/category_document_merge.dart';
 
 Category cat(String id, String name, int updatedAt,
-    {List<String> subs = const []}) {
+    {List<String> subs = const [], bool archived = false}) {
   return Category(
     id: id,
     name: name,
     color: const Color(0xFF9CB86A),
     subCategories: subs,
+    archived: archived,
     updatedAt: updatedAt,
   );
 }
@@ -241,6 +242,64 @@ void main() {
     expect(parseCategoryDocument(null).updatedAt, 0);
     expect(parseCategoryDocument('bad json').categories, isEmpty);
     expect(parseCategoryDocument('').deletedCategories, isEmpty);
+  });
+
+  test('归档状态能写进分类文档并读回', () {
+    final doc = CategoryDocument(
+      categories: [cat('a', '复试', 100, archived: true)],
+    );
+    final encoded = encodeCategoryDocument(doc, nowMs: 200);
+    final parsed = parseCategoryDocument(encoded);
+
+    expect(parsed.categories.single.archived, isTrue);
+  });
+
+  test('归档状态按分类 updatedAt 取较新的版本', () {
+    final older = CategoryDocument(
+      updatedAt: 100,
+      categories: [cat('a', '复试', 200)],
+    );
+    final newerArchived = CategoryDocument(
+      updatedAt: 100,
+      categories: [cat('a', '复试', 300, archived: true)],
+    );
+    expect(
+      mergeCategoryDocuments(local: older, remote: newerArchived)
+          .categories
+          .single
+          .archived,
+      isTrue,
+    );
+
+    final olderArchived = CategoryDocument(
+      updatedAt: 100,
+      categories: [cat('a', '复试', 200, archived: true)],
+    );
+    final newerRestored = CategoryDocument(
+      updatedAt: 100,
+      categories: [cat('a', '复试', 300)],
+    );
+    expect(
+      mergeCategoryDocuments(local: olderArchived, remote: newerRestored)
+          .categories
+          .single
+          .archived,
+      isFalse,
+    );
+  });
+
+  test('删除墓碑比归档更新时仍然判定删除', () {
+    final local = CategoryDocument(
+      updatedAt: 100,
+      categories: [cat('a', '复试', 200, archived: true)],
+    );
+    final remote = CategoryDocument(
+      updatedAt: 300,
+      deletedCategories: {'a': 300},
+    );
+
+    expect(mergeCategoryDocuments(local: local, remote: remote).categories,
+        isEmpty);
   });
 
   test('两身份互不影响：本地文档输入不被修改', () {

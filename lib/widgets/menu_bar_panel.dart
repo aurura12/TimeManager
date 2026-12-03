@@ -348,7 +348,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
           dial: dialVisible
               ? MenuBarTargetDial(
                   key: ValueKey<String>('menu-bar-dial-$_selectionSerial'),
-                  categories: categories,
+                  categories: provider.activeCategories,
                   initialTarget: _rememberedTarget,
                   enabled: blocked == null,
                   onWrite: (category, subLabel) =>
