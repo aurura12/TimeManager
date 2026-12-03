@@ -185,9 +185,12 @@ class _CheckInGoalBoardState extends State<CheckInGoalBoard> {
         decoration: BoxDecoration(
           color: scheme.inverseSurface,
           borderRadius: AppRadius.controlAll,
-          boxShadow: const [
+          boxShadow: [
             BoxShadow(
-                color: Color(0x33000000), blurRadius: 12, offset: Offset(0, 4)),
+              color: scheme.shadow.withValues(alpha: 0.2),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
           ],
         ),
         child: Row(
