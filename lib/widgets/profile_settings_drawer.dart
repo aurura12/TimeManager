@@ -70,12 +70,16 @@ class ProfileSettingsDrawer extends StatefulWidget {
   final bool? androidPlatformOverride;
   final bool? iosPlatformOverride;
 
+  /// 抽屉宽度；null 用 Flutter 默认值（手机/平板）。桌面传更宽的值。
+  final double? width;
+
   const ProfileSettingsDrawer({
     super.key,
     required this.onChanged,
     this.desktopPlatformOverride,
     this.androidPlatformOverride,
     this.iosPlatformOverride,
+    this.width,
   });
 
   @override
@@ -197,6 +201,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     final isIOS = widget.iosPlatformOverride ?? Platform.isIOS;
 
     return Drawer(
+      width: widget.width,
       backgroundColor: Colors.transparent,
       child: BackgroundImagePanelLayer(
         panelColor: colorScheme.surface,

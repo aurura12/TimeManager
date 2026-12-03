@@ -87,19 +87,31 @@ class ProfileScreenState extends State<ProfileScreen>
     final showMore = hiddenTabs.isNotEmpty && widget.onOpenHiddenTab != null;
     final colorScheme = Theme.of(context).colorScheme;
     final wallpaperTheme = AppWallpaperTheme.of(context);
+    final desktop = isDesktopPlatform;
 
     return _lastBuiltPage = Scaffold(
       key: _scaffoldKey,
       backgroundColor:
           wallpaperTheme.enabled ? Colors.transparent : colorScheme.surface,
-      drawer: ProfileSettingsDrawer(onChanged: () => setState(() {})),
+      drawer: ProfileSettingsDrawer(
+        width: desktop ? AppSizes.desktopSettingsDrawerWidth : null,
+        onChanged: () => setState(() {}),
+      ),
       appBar: AppBar(
         leadingWidth: showMore ? AppSizes.minTapTarget * 2 : null,
         leading: Row(
           children: [
-            const SizedBox(
+            SizedBox(
               width: AppSizes.minTapTarget,
-              child: DrawerButton(),
+              // 桌面上侧栏已经负责导航，汉堡容易被当成导航按钮；
+              // 这里打开的其实是设置抽屉，所以换成齿轮。
+              child: desktop
+                  ? IconButton(
+                      tooltip: '设置',
+                      icon: const Icon(Icons.settings_outlined),
+                      onPressed: openSettings,
+                    )
+                  : const DrawerButton(),
             ),
             if (showMore)
               SizedBox(
@@ -142,7 +154,7 @@ class ProfileScreenState extends State<ProfileScreen>
             ? AppSurfaces.of(context).panel
             : Colors.transparent,
         elevation: 0,
-        centerTitle: true,
+        centerTitle: !desktop,
         actions: [
           // 该徽章只反映 Google 日历同步，桌面端本就关闭 Google 同步，不再展示。
           if (!isDesktopPlatform)
@@ -151,26 +163,106 @@ class ProfileScreenState extends State<ProfileScreen>
             ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        children: [
-          _buildTrendChart(provider),
-          const SizedBox(height: 20),
-          _buildCustomTabBar(),
-          const SizedBox(height: 20),
-          _buildSummaryCards(provider, _tabController.index),
-          const SizedBox(height: 20),
-          _buildStatisticsHeader(),
-          const SizedBox(height: AppSpacing.sm),
-          _buildStatisticsFilters(),
-          const SizedBox(height: AppSpacing.sm),
-          _groupValue == 0
-              ? _buildDetailList(provider, _tabController.index)
-              : _buildPieChart(provider, _tabController.index),
-          const SizedBox(height: 30),
-        ],
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          // 断点必须用内容宽度：页面在侧栏右侧的 Expanded 里，
+          // MediaQuery 报的仍是整窗宽度（窗口 1000 + 侧栏 176 = 内容 824）。
+          final wide = desktop &&
+              constraints.maxWidth >=
+                  AppSizes.desktopProfileTwoColumnBreakpoint;
+          return Align(
+            alignment: Alignment.topCenter,
+            // 始终套限宽容器：跨档位切换时只改 maxWidth，ListView 不被替换，
+            // 滚动位置得以保留。桌面以外 maxWidth 传 infinity，等于不生效。
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: desktop
+                    ? AppSizes.desktopContentMaxWidth
+                    : double.infinity,
+              ),
+              child: ListView(
+                padding: desktop
+                    ? const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xl,
+                        vertical: AppSpacing.lg,
+                      )
+                    : const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.pageHorizontal,
+                        vertical: AppSpacing.sm,
+                      ),
+                children: wide
+                    ? _buildDesktopBody(provider)
+                    : _buildStackedBody(provider),
+              ),
+            ),
+          );
+        },
       ),
     );
+  }
+
+  /// 单列：手机版与桌面窄档共用，顺序与手机版一致。
+  List<Widget> _buildStackedBody(TimeProvider provider) {
+    final tabIndex = _tabController.index;
+    return [
+      _buildTrendChart(provider),
+      const SizedBox(height: AppSpacing.block),
+      _buildCustomTabBar(),
+      const SizedBox(height: AppSpacing.block),
+      _buildSummaryCards(provider, tabIndex),
+      const SizedBox(height: AppSpacing.block),
+      _buildStatisticsHeader(),
+      const SizedBox(height: AppSpacing.sm),
+      _buildStatisticsFilters(),
+      const SizedBox(height: AppSpacing.sm),
+      _groupValue == 0
+          ? _buildDetailList(provider, tabIndex)
+          : _buildPieChart(provider, tabIndex),
+      const SizedBox(height: AppSpacing.xl),
+    ];
+  }
+
+  /// 宽档：时段选择收窄左对齐，趋势图与概览卡并排，统计区保持整宽。
+  List<Widget> _buildDesktopBody(TimeProvider provider) {
+    final tabIndex = _tabController.index;
+    return [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: AppSizes.desktopProfilePeriodWidth,
+          ),
+          child: _buildCustomTabBar(),
+        ),
+      ),
+      const SizedBox(height: AppSpacing.block),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _buildTrendChart(
+              provider,
+              height: AppSizes.desktopProfileTrendChartHeight,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xl),
+          SizedBox(
+            width: AppSizes.desktopProfileSummaryWidth,
+            height: AppSizes.desktopProfileTrendChartHeight,
+            child: _buildSummaryCards(provider, tabIndex, stacked: true),
+          ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.xl),
+      _buildStatisticsHeader(),
+      const SizedBox(height: AppSpacing.sm),
+      _buildStatisticsFilters(),
+      const SizedBox(height: AppSpacing.sm),
+      _groupValue == 0
+          ? _buildDetailList(provider, tabIndex)
+          : _buildPieChart(provider, tabIndex),
+      const SizedBox(height: AppSpacing.xl),
+    ];
   }
 
   Widget _buildStatisticsHeader() {
@@ -488,11 +580,14 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   // 核心：双曲线折线图组件
-  Widget _buildTrendChart(TimeProvider provider) {
+  Widget _buildTrendChart(
+    TimeProvider provider, {
+    double height = AppSizes.profileTrendChartHeight,
+  }) {
     final colorScheme = Theme.of(context).colorScheme;
     final daily = _computeDaily30(provider); // 一次遍历，两条曲线共用
     return Container(
-      height: 220,
+      height: height,
       padding: const EdgeInsets.fromLTRB(10, 20, 20, 10),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLowest,
@@ -615,7 +710,7 @@ class ProfileScreenState extends State<ProfileScreen>
   Widget _buildCustomTabBar() {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      height: 45,
+      height: AppSizes.tabBar,
       // 如果 TabBar 放在过窄的容器里，可以尝试稍微调大外层宽度或减小 padding
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
@@ -669,56 +764,74 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   // 概览卡片
-  Widget _buildSummaryCards(TimeProvider provider, int tabIndex) {
+  Widget _buildSummaryCards(
+    TimeProvider provider,
+    int tabIndex, {
+    bool stacked = false,
+  }) {
     final stats = _getDataByTab(provider, tabIndex);
     double totalHours = stats.values.fold(0, (sum, item) => sum + item);
+    final hoursCard = _statCard(
+        "总投入/小时", totalHours.toStringAsFixed(1), AppSemanticColors.brand);
+    final countCard =
+        _statCard("涉及项目数", stats.length.toString(), AppSemanticColors.info);
+
+    // 宽档：两张卡竖排在趋势图右侧，与外层固定 280 高对齐。
+    if (stacked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: hoursCard),
+          const SizedBox(height: AppSpacing.md),
+          Expanded(child: countCard),
+        ],
+      );
+    }
 
     return Row(
       children: [
-        _statCard(
-            "总投入/小时", totalHours.toStringAsFixed(1), AppSemanticColors.brand),
-        const SizedBox(width: 16),
-        _statCard("涉及项目数", stats.length.toString(), AppSemanticColors.info),
+        Expanded(child: hoursCard),
+        const SizedBox(width: AppSpacing.lg),
+        Expanded(child: countCard),
       ],
     );
   }
 
   Widget _statCard(String label, String value, Color color) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerLowest,
-          borderRadius: AppRadius.sheetAll,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(value,
-                style: AppText.display.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.onSurface,
-                  letterSpacing: -1,
-                )),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Container(
-                    width: 8,
-                    height: 8,
-                    decoration:
-                        BoxDecoration(color: color, shape: BoxShape.circle)),
-                const SizedBox(width: 6),
-                Text(label,
-                    style: AppText.caption.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: colorScheme.onSurfaceVariant,
-                    )),
-              ],
-            ),
-          ],
-        ),
+    // 不返回 Expanded：窄档在 Row 里用、宽档在 Column 里用，包法由调用方决定。
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLowest,
+        borderRadius: AppRadius.sheetAll,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value,
+              style: AppText.display.copyWith(
+                fontWeight: FontWeight.bold,
+                color: colorScheme.onSurface,
+                letterSpacing: -1,
+              )),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Container(
+                  width: 8,
+                  height: 8,
+                  decoration:
+                      BoxDecoration(color: color, shape: BoxShape.circle)),
+              const SizedBox(width: 6),
+              Text(label,
+                  style: AppText.caption.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: colorScheme.onSurfaceVariant,
+                  )),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -761,6 +874,9 @@ class ProfileScreenState extends State<ProfileScreen>
             color: Colors.transparent,
             child: ListTile(
               dense: true,
+              // 桌面指针划过的反馈：Material 3 默认有一层很淡的叠色，
+              // 这里显式给一档，保证浅色卡片上也看得出来。
+              hoverColor: colorScheme.onSurface.withValues(alpha: 0.06),
               onTap: () {
                 Navigator.push(
                   context,
@@ -817,7 +933,7 @@ class ProfileScreenState extends State<ProfileScreen>
               style: TextStyle(color: colorScheme.onSurfaceVariant)));
     }
 
-    return Container(
+    final chart = Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLowest,
@@ -920,6 +1036,17 @@ class ProfileScreenState extends State<ProfileScreen>
             }),
           ),
         ],
+      ),
+    );
+    if (!isDesktopPlatform) return chart;
+    // 饼图不需要横向空间，桌面上限宽居中，避免图例被拉成一长条。
+    return Align(
+      alignment: Alignment.center,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppSizes.desktopProfilePieMaxWidth,
+        ),
+        child: chart,
       ),
     );
   }

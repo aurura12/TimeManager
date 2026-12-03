@@ -33,6 +33,9 @@ abstract final class AppSpacing {
   /// 列表 / 网格行之间的分隔高度
   static const double rowGap = sm;
 
+  /// 20 —— 页面内模块之间的间距（我的页：趋势 / 时段 / 概览 / 统计）
+  static const double block = 20;
+
   static const EdgeInsets page =
       EdgeInsets.symmetric(horizontal: pageHorizontal);
   static const EdgeInsets card = EdgeInsets.all(md);
@@ -238,6 +241,24 @@ abstract final class AppSizes {
   static const double desktopNavigationButtonHeight = 64;
   static const double desktopNavigationIcon = 28;
   static const double desktopCalendarMinWidth = 600;
+
+  /// 我的页桌面布局：内容宽 900 - 页边距 48 - 概览列 300 - 栏间距 24 = 528，
+  /// 趋势图还剩 528 宽才放得下 30 个日点。窗口 1000 + 侧栏 176 时内容只有
+  /// 824，因此停在单列是刻意的。
+  static const double desktopProfileTwoColumnBreakpoint = 900;
+  static const double desktopProfileSummaryWidth = 300;
+  static const double desktopProfilePeriodWidth = 520;
+  static const double desktopProfileTrendChartHeight = 280;
+  static const double desktopProfilePieMaxWidth = 520;
+
+  /// 桌面端设置抽屉宽度（手机/平板沿用 Drawer 默认值）
+  static const double desktopSettingsDrawerWidth = 380;
+
+  /// 我的页趋势图高度（窄档）
+  static const double profileTrendChartHeight = 220;
+
+  /// 时段 TabBar 高度
+  static const double tabBar = 45;
   static const double categoryPanelMinWidth = 100;
   static const double categoryPanelMaxWidth = 600;
   static const double desktopCategoryPanelDefaultWidth = 240;
