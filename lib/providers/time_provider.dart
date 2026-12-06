@@ -2921,6 +2921,14 @@ class TimeProvider with ChangeNotifier {
   /// 停推期间不能把待推日期写空，否则那些日期再也补不回来。
   bool _feishuAuthLost = false;
 
+  /// 上一次记录过的“跳过推送”原因。手动批量同步占线时这个入口每 3 秒进一次，
+  /// 只在原因变化时写日志，否则运行日志会被重复行淹没。
+  String? _feishuSkipLogReason;
+
+  /// 每个待推日期的入队原因。批量开始日志只汇总一次原因，避免分类改名等
+  /// 批量操作把几百行“入队”日志塞进运行日志。
+  final Map<String, String> _feishuEnqueueReasons = {};
+
   /// 落盘用的完整待推集合：在途 + 新排队 + 等待重试。
   Set<String> get _feishuPendingForDisk => {
         ..._feishuInFlightDateKeys,
@@ -2934,6 +2942,7 @@ class TimeProvider with ChangeNotifier {
   DiaryKind? get _feishuKind => _hasSelectedScheduleUser ? _scheduleUser : null;
 
   Future<void> setFeishuAutoSyncEnabled(bool enabled) async {
+    final droppedPending = enabled ? 0 : _feishuPendingForDisk.length;
     _feishuAutoSyncCache = enabled;
     final kind = _feishuKind;
     if (kind != null) {
@@ -2952,8 +2961,14 @@ class TimeProvider with ChangeNotifier {
       _pendingFeishuDateKeys.clear();
       _retryFeishuDateKeys.clear();
       _feishuInFlightDateKeys.clear();
+      _feishuEnqueueReasons.clear();
       _feishuSyncGeneration++;
     }
+    feishuLog(
+      '飞书自动同步${enabled ? '已开启' : '已关闭'}'
+      '（身份 ${kind?.code ?? '未选'}）'
+      '${droppedPending > 0 ? '，丢弃 $droppedPending 天待推' : ''}',
+    );
     notifyListeners();
   }
 
@@ -2993,19 +3008,29 @@ class TimeProvider with ChangeNotifier {
   /// 重新授权成功后调用：解除停推，把磁盘上留着的待推日期重新排上。
   Future<void> resumeFeishuSyncAfterAuth() async {
     _feishuAuthLost = false;
+    _feishuSkipLogReason = null;
     final kind = _feishuKind;
     if (kind == null) return;
     final stored = await FeishuCredentialStore.loadPendingDates(kind);
-    if (stored.isNotEmpty) _pendingFeishuDateKeys.addAll(stored);
+    if (stored.isNotEmpty) {
+      _pendingFeishuDateKeys.addAll(stored);
+      feishuLog('飞书授权恢复：重新排队 ${stored.length} 天待推');
+    }
     if (_pendingFeishuDateKeys.isNotEmpty) _scheduleFeishuFlush();
   }
 
   /// 本地编辑后排队；真正推送在 [_feishuCalendarDebounce] 之后。
-  void _markFeishuCalendarPending(String dateKey) {
+  void _markFeishuCalendarPending(String dateKey, {String reason = '本地编辑'}) {
     if (_isDisposed || _feishuKind == null) return;
     if (_feishuAutoSyncCache == false) return;
     final wasEmpty = _pendingFeishuDateKeys.isEmpty;
-    _pendingFeishuDateKeys.add(dateKey);
+    _feishuEnqueueReasons[dateKey] = reason;
+    final added = _pendingFeishuDateKeys.add(dateKey);
+    if (added && wasEmpty) {
+      feishuLog(
+        '飞书待推入队 $dateKey（$reason），队列 ${_pendingFeishuDateKeys.length} 天',
+      );
+    }
     if (wasEmpty) {
       // 只在新一轮排队时落盘，避免连续拖拽时反复写偏好设置。
       // 写完整集合而不是这一个日期：否则会把正在推送的那批日期从磁盘上抹掉。
@@ -3026,7 +3051,7 @@ class TimeProvider with ChangeNotifier {
   /// 已删的日程）。每次远端落地都触发一次幂等重推，多设备才能最终收敛。
   void _markFeishuPendingAfterRemoteApply(String dateKey) {
     if (_remoteViewEnabled) return;
-    _markFeishuCalendarPending(dateKey);
+    _markFeishuCalendarPending(dateKey, reason: '远端合并');
   }
 
   void _scheduleFeishuFlush() {
@@ -3052,34 +3077,66 @@ class TimeProvider with ChangeNotifier {
     }
   }
 
+  /// 跳过推送的原因只在变化时记一条：手动同步占线时这里每 3 秒会进来一次。
+  void _logFeishuSkip(String reason) {
+    if (_feishuSkipLogReason == reason) return;
+    _feishuSkipLogReason = reason;
+    feishuLog('飞书自动推送跳过：$reason');
+  }
+
   Future<void> _flushPendingFeishuSyncUnsafe() async {
-    if (_isDisposed || _feishuSyncing || _feishuAuthLost) return;
+    if (_isDisposed || _feishuSyncing) return;
+    if (_feishuAuthLost) {
+      _logFeishuSkip('授权已失效，等待重新授权');
+      return;
+    }
     final kind = _feishuKind;
     if (kind == null || _pendingFeishuDateKeys.isEmpty) return;
     _feishuAutoSyncCache ??= await FeishuCredentialStore.loadAutoSync(kind);
     if (_feishuAutoSyncCache != true) {
+      final dropped = _feishuPendingForDisk.length;
       _pendingFeishuDateKeys.clear();
       _retryFeishuDateKeys.clear();
+      if (dropped > 0) {
+        _logFeishuSkip('自动同步开关已关闭，丢弃 $dropped 天待推');
+      }
       return;
     }
     if (await FeishuCredentialStore.loadTokens(kind) == null) {
       // 本机还没授权：同一身份的其它设备授权过就直接继承，不必先打开设置页。
       final tokenResult = await FeishuOAuthService().ensureAccessToken(kind);
-      if (tokenResult.tokens == null) return;
+      if (tokenResult.tokens == null) {
+        _logFeishuSkip('拿不到飞书令牌：${tokenResult.error ?? '本机未授权'}');
+        return;
+      }
     }
     if (_isDisposed) return;
     if (_feishuSyncService.syncing) {
       // 手动全量同步正在进行，等它结束再推，避免两边同时建出重复日程。
+      _logFeishuSkip('手动批量同步进行中，等它结束再推');
       _scheduleFeishuFlush();
       return;
     }
 
     _feishuSyncing = true;
+    _feishuSkipLogReason = null;
+    final startedAt = DateTime.now();
     final generation = _feishuSyncGeneration;
     final dates = _pendingFeishuDateKeys.toList()..sort();
     _pendingFeishuDateKeys.clear();
     _feishuInFlightDateKeys.addAll(dates);
     final failed = <String>[];
+    var succeeded = 0;
+    var skippedNoSlots = 0;
+    final reasonCounts = <String, int>{};
+    for (final key in dates) {
+      final reason = _feishuEnqueueReasons.remove(key) ?? '离线补推';
+      reasonCounts.update(reason, (value) => value + 1, ifAbsent: () => 1);
+    }
+    feishuLog(
+      '飞书自动推送开始：${dates.length} 天（身份 ${kind.code}）'
+      '，入队原因 ${reasonCounts.entries.map((e) => '${e.key} ${e.value}').join('、')}',
+    );
     await FeishuCredentialStore.savePendingDates(
       kind,
       _feishuPendingForDisk,
@@ -3089,13 +3146,18 @@ class TimeProvider with ChangeNotifier {
         if (_isDisposed || generation != _feishuSyncGeneration) break;
         final date = _parseFeishuDateKey(dateKey);
         final slots = _dailySlots[dateKey];
-        if (date == null || slots == null) continue;
+        if (date == null || slots == null) {
+          skippedNoSlots++;
+          continue;
+        }
         final outcome = await _feishuSyncService.syncDay(
           kind: kind,
           date: date,
           slots: slots,
         );
-        if (!outcome.success) {
+        if (outcome.success) {
+          succeeded++;
+        } else {
           feishuLogWarning(
             '飞书自动同步失败：$dateKey · ${outcome.message ?? '未知原因'}',
           );
@@ -3120,7 +3182,19 @@ class TimeProvider with ChangeNotifier {
         );
       }
     }
+    if (!_feishuAuthLost) {
+      feishuLog(
+        '飞书自动推送结束：成功 $succeeded/${dates.length} 天'
+        '${failed.isEmpty ? '' : '，失败 ${failed.length} 天'}'
+        '${skippedNoSlots > 0 ? '，无数据跳过 $skippedNoSlots 天' : ''}'
+        '，耗时 ${DateTime.now().difference(startedAt).inSeconds}s',
+      );
+    }
     if (!_feishuAuthLost && failed.isNotEmpty) {
+      feishuLog(
+        '飞书自动推送等待重试：${failed.length} 天'
+        '（${_feishuRetryDelay.inSeconds}s 后）',
+      );
       _scheduleFeishuRetry();
     }
     if (!_feishuAuthLost && _pendingFeishuDateKeys.isNotEmpty) {
@@ -3179,6 +3253,7 @@ class TimeProvider with ChangeNotifier {
       if (stored.isEmpty) return;
       _feishuAuthLost = false;
       _pendingFeishuDateKeys.addAll(stored);
+      feishuLog('启动时恢复飞书待推：${stored.length} 天');
       _scheduleFeishuFlush();
     } catch (e, stackTrace) {
       feishuLogWarning(
@@ -3218,10 +3293,13 @@ class TimeProvider with ChangeNotifier {
   /// 不动自动同步开关本身：重新授权后不用重启 App 就能继续同步，
   /// 期间新编辑会正常重新排队，只是推不上去。
   void _pauseFeishuQueueAfterAuthLoss() {
+    final kept = _feishuPendingForDisk.length;
     _feishuAuthLost = true;
     _pendingFeishuDateKeys.clear();
     _retryFeishuDateKeys.clear();
     _feishuInFlightDateKeys.clear();
+    _feishuEnqueueReasons.clear();
+    feishuLog('飞书推送暂停：授权失效（$kept 天待推已保留在本地）');
     if (!_isDisposed) notifyListeners();
   }
 
@@ -6284,8 +6362,7 @@ class TimeProvider with ChangeNotifier {
         localEntries: localEntries,
         remoteEntries: remote.slots,
       );
-      final localChanged =
-          !scheduleSlotsEquivalent(merged, localEntries);
+      final localChanged = !scheduleSlotsEquivalent(merged, localEntries);
       _applyScheduleEntriesToSlots(daySlots, merged);
       _markAllSlotsDirty();
       if (!_remoteViewEnabled) {
@@ -11144,8 +11221,7 @@ class TimeProvider with ChangeNotifier {
     if (category.archived == archived) return true;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final updated =
-        category.copyWith(archived: archived, updatedAt: nowMs);
+    final updated = category.copyWith(archived: archived, updatedAt: nowMs);
     _categories.removeAt(index);
     if (archived) {
       _categories.add(updated);

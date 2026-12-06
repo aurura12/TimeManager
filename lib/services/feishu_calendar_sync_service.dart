@@ -100,6 +100,7 @@ class FeishuCalendarSyncService extends ChangeNotifier {
     required List<TimeSlot> slots,
   }) async {
     final dateKey = _dateKey(date);
+    final startedAt = DateTime.now();
     final tokenResult = await _oauth.ensureAccessToken(kind);
     if (tokenResult.tokens == null) {
       // 网络失败只报错、不标记重新授权：把队列留住，下次自动重试。
@@ -209,7 +210,15 @@ class FeishuCalendarSyncService extends ChangeNotifier {
     }
 
     await _updateSyncedIndex(kind, dateKey, drafts);
-    feishuLog('飞书同步 $dateKey：新增 $created，删除 $deleted');
+    // 0/0 的日子不单独记：批量补推时这类流水会淹掉真正有用的日志，
+    // 结果由批次汇总（syncDates / 自动推送结束）统一给出。
+    if (created > 0 || deleted > 0) {
+      feishuLog(
+        '飞书同步 $dateKey：本地 ${slots.length} 格→${drafts.length} 块，'
+        '远端 ${page.events.length} 条，新增 $created 删除 $deleted'
+        '（${DateTime.now().difference(startedAt).inMilliseconds}ms）',
+      );
+    }
     return FeishuDaySyncOutcome(
       dateKey: dateKey,
       success: true,
@@ -224,6 +233,7 @@ class FeishuCalendarSyncService extends ChangeNotifier {
     required Map<String, List<TimeSlot>> slotsByDate,
   }) async {
     if (_syncing) {
+      feishuLog('手动同步被忽略：已有飞书同步在进行中');
       return const FeishuSyncSummary(
         totalDays: 0,
         successDays: 0,
@@ -298,6 +308,12 @@ class FeishuCalendarSyncService extends ChangeNotifier {
       needReauth: needReauth,
       cancelled: _cancelRequested,
       firstError: firstError,
+    );
+    feishuLog(
+      '飞书批量同步结束：成功 $successDays/${entries.length} 天'
+      '，新增 $created 删除 $deleted'
+      '${failedDates.isEmpty ? '' : '，失败 ${failedDates.length} 天'}'
+      '${summary.cancelled ? '，已取消' : ''}',
     );
     if (!summary.needReauth) {
       await FeishuCredentialStore.saveLastSync(
@@ -406,8 +422,7 @@ class FeishuCalendarSyncService extends ChangeNotifier {
 
     final groups = <String, List<FeishuRemoteEvent>>{};
     for (final event in page.events) {
-      final key =
-          '${event.summary}|${event.startSeconds}|${event.endSeconds}';
+      final key = '${event.summary}|${event.startSeconds}|${event.endSeconds}';
       groups.putIfAbsent(key, () => <FeishuRemoteEvent>[]).add(event);
     }
 

@@ -121,13 +121,16 @@ class FeishuOAuthService {
 
     if (local == null && remoteTokens == null) {
       if (remoteAuth != null && remoteAuth.revoked) {
+        feishuLog('飞书授权判定：需要重新授权（同步仓库已标记断开）');
         await FeishuCredentialStore.clearTokens(kind);
         return const FeishuTokenResult.needReauth('飞书授权已失效，请重新授权');
       }
       // 读远端失败不代表授权失效：本地没令牌只是这次查不到，让调用方稍后重试。
       if (remote.error != null) {
+        feishuLog('飞书授权判定：暂时跳过（读取仓库失败：${remote.error}）');
         return const FeishuTokenResult.transient('网络异常，飞书日程稍后自动重试');
       }
+      feishuLog('飞书授权判定：需要重新授权（本机和同步仓库都没有令牌）');
       return const FeishuTokenResult.needReauth('飞书授权已失效，请重新授权');
     }
     return refreshAccessToken(kind, prefetched: remote);
@@ -168,6 +171,7 @@ class FeishuOAuthService {
         await FeishuCredentialStore.loadCredentials(kind);
     final tokens = remoteTokens ?? await FeishuCredentialStore.loadTokens(kind);
     if (credentials == null || tokens == null || !tokens.hasRefreshToken) {
+      feishuLog('飞书授权判定：需要重新授权（缺少应用凭据或刷新令牌）');
       await FeishuCredentialStore.saveNeedsReauth(kind, true);
       return const FeishuTokenResult.needReauth('飞书授权已失效，请重新授权');
     }
@@ -208,6 +212,7 @@ class FeishuOAuthService {
         return FeishuTokenResult.ok(retryTokens);
       }
       feishuLogWarning('飞书令牌刷新失败：${result.error ?? '未知错误'}');
+      feishuLog('飞书授权判定：需要重新授权（刷新令牌已失效）');
       await FeishuCredentialStore.clearTokens(kind);
       await FeishuCredentialStore.saveNeedsReauth(kind, true);
       return const FeishuTokenResult.needReauth('飞书授权已失效，请重新授权');
@@ -241,6 +246,7 @@ class FeishuOAuthService {
     final auth = pull.auth;
     if (auth == null) return false;
     if (auth.revoked) {
+      feishuLog('飞书授权判定：同步仓库已断开，清除本机令牌');
       await FeishuCredentialStore.clearTokens(kind);
       return true;
     }

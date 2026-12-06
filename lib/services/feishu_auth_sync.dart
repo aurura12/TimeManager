@@ -103,12 +103,14 @@ class FeishuAuthSync {
                   conflict: false,
                   error: '写入授权超时',
                 ));
-    if (!result.success) {
-      if (result.conflict) {
-        feishuLog('飞书授权已被其它设备更新，本次不回写');
-      } else {
-        feishuLogWarning('写入飞书授权失败：${result.error ?? '未知错误'}');
-      }
+    if (result.success) {
+      feishuLog(
+        '飞书授权已写入同步仓库（${expectNotFound ? '首次写入' : '覆盖旧版本'}）',
+      );
+    } else if (result.conflict) {
+      feishuLog('飞书授权已被其它设备更新，本次不回写');
+    } else {
+      feishuLogWarning('写入飞书授权失败：${result.error ?? '未知错误'}');
     }
     return result.success;
   }
