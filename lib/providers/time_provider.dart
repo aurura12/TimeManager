@@ -13,6 +13,7 @@ import '../services/feishu_credentials_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import '../models/target.dart';
+import '../models/target_state.dart';
 import '../models/target_progress.dart';
 import '../services/target_progress_calculator.dart';
 import '../models/schedule_template.dart';
@@ -1594,17 +1595,22 @@ class TimeProvider with ChangeNotifier {
   /// 用户在 App 内删除的 Google 日历导入（按日期），不再自动拉回
   final Map<String, Set<String>> _ignoredCalendarImports = {};
 
-  // 目标列表移至 Provider 管理
-  final List<Target> _targets = [];
+  // 目标域的状态（列表 / 墓碑 / 文档时间 / 脏标记 / 归属身份）由纯状态类持有。
+  // 下面的私有 getter/setter 是桥接：Provider 内部与备份快照仍按原字段名访问。
+  final TargetState _targetState = TargetState();
+  List<Target> get _targets => _targetState.targets;
+  Map<String, int> get _deletedTargets => _targetState.deletedTargets;
+  int get _targetsDocUpdatedAt => _targetState.docUpdatedAt;
+  set _targetsDocUpdatedAt(int value) => _targetState.docUpdatedAt = value;
+  bool get _targetsDirty => _targetState.dirty;
+  set _targetsDirty(bool value) => _targetState.dirty = value;
+  String get _targetsUserCode => _targetState.userCode;
+  set _targetsUserCode(String value) => _targetState.userCode = value;
+
   List<Target> get targets => List.unmodifiable(_targets);
 
   /// 按稳定 ID 获取当前目标，供详情页等长生命周期页面实时解析。
-  Target? targetById(String id) {
-    for (final target in _targets) {
-      if (target.id == id) return target;
-    }
-    return null;
-  }
+  Target? targetById(String id) => _targetState.byId(id);
 
   // 分类列表移至 Provider 管理
   List<Category> _categories = [];
@@ -1638,7 +1644,6 @@ class TimeProvider with ChangeNotifier {
   bool _categoriesDirty = false;
   int _categoriesRevision = 0;
   int get categoriesRevision => _categoriesRevision;
-  bool _targetsDirty = false;
   int get templatesRevision => _templatesRevision;
   int _slotsRevision = 0;
   int get slotsRevision => _slotsRevision;
@@ -3900,14 +3905,7 @@ class TimeProvider with ChangeNotifier {
   /// 分类修改发生时归属的身份（捕获当前 scheduleUser.code，避免切身份后错写）
   String _categoriesUserCode = '';
 
-  /// 目标删除墓碑：id → 删除时间戳（毫秒）
-  final Map<String, int> _deletedTargets = {};
 
-  /// 目标文档最后修改时间，用于合并顺序基准
-  int _targetsDocUpdatedAt = 0;
-
-  /// 目标修改发生时归属的身份
-  String _targetsUserCode = '';
 
   /// 全量同步所有日期的日程到 Gitee
   Future<SyncOperationResult?> syncAllSchedulesToGitee() async {
@@ -10371,15 +10369,7 @@ class TimeProvider with ChangeNotifier {
   void addTarget(Target target, {int? index}) {
     if (!_allowScheduleMutation()) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final stampedTarget = target.copyWith(updatedAt: nowMs);
-    _deletedTargets.remove(stampedTarget.id);
-    if (index == null) {
-      _targets.add(stampedTarget);
-    } else {
-      _targets.insert(index.clamp(0, _targets.length), stampedTarget);
-    }
-    _targetsDocUpdatedAt = nowMs;
-    _targetsDirty = true;
+    _targetState.insert(target, index: index, nowMs: nowMs);
     _markTargetsGiteePending();
     _saveData();
     notifyListeners();
@@ -10391,20 +10381,16 @@ class TimeProvider with ChangeNotifier {
   /// 保存失败时回滚内存中的目标，调用方可以据此决定是否关闭编辑页。
   Future<bool> updateTarget(Target newTarget) async {
     if (!_allowScheduleMutation()) return false;
-    final index = _targets.indexWhere((t) => t.id == newTarget.id);
+    final index = _targetState.indexOf(newTarget.id);
     if (index == -1) return false;
 
-    final previousTarget = _targets[index];
     final hadDeletedTombstone = _deletedTargets.containsKey(newTarget.id);
     final previousDeletedAt = _deletedTargets[newTarget.id];
     final previousDocumentUpdatedAt = _targetsDocUpdatedAt;
     final previousTargetsDirty = _targetsDirty;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
-    _targets[index] = newTarget.copyWith(updatedAt: nowMs);
-    _deletedTargets.remove(newTarget.id);
-    _targetsDocUpdatedAt = nowMs;
-    _targetsDirty = true;
+    final previousTarget = _targetState.replace(newTarget, nowMs: nowMs)!;
 
     bool saved;
     try {
@@ -10435,13 +10421,11 @@ class TimeProvider with ChangeNotifier {
   /// null，供 UI 判断要不要给删除反馈，并在提示条撤销时原位恢复。
   DeletedTargetSnapshot? deleteTarget(Target target) {
     if (!_allowScheduleMutation()) return null;
-    final index = _targets.indexWhere((item) => item.id == target.id);
-    if (index == -1) return null;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    _targets.removeAt(index);
-    _deletedTargets[target.id] = nowMs;
-    _targetsDocUpdatedAt = nowMs;
-    _targetsDirty = true;
+    final index = _targetState.removeForDelete(
+      target,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    if (index == null) return null;
     _markTargetsGiteePending();
     _saveData();
     notifyListeners();
@@ -10466,10 +10450,11 @@ class TimeProvider with ChangeNotifier {
 
   void reorderTargets(int oldIndex, int newIndex) {
     if (!_allowScheduleMutation()) return;
-    final Target item = _targets.removeAt(oldIndex);
-    _targets.insert(newIndex, item);
-    _targetsDocUpdatedAt = DateTime.now().millisecondsSinceEpoch;
-    _targetsDirty = true; // 标记目标为脏
+    _targetState.reorder(
+      oldIndex,
+      newIndex,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
     _markTargetsGiteePending();
     _saveData();
     notifyListeners();
