@@ -47,19 +47,6 @@ class CategoryNormalizationResult {
   });
 }
 
-/// 与 UI 校验保持一致的分类显示名称比较键。
-String categoryLabelKey(String value) => value.trim().toLowerCase();
-
-/// 只裁剪名称，不改变列表长度和顺序。
-Category trimCategoryForStorage(Category category) {
-  return category.copyWith(
-    name: category.name.trim(),
-    subCategories: category.subCategories.map((value) => value.trim()).toList(),
-    hiddenSubCategories:
-        category.hiddenSubCategories.map((value) => value.trim()).toList(),
-  );
-}
-
 List<String> _dedupeSubCategories(
   List<String> values,
   Set<String> seen,

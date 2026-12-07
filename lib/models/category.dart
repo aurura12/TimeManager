@@ -1,6 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 import '../theme/app_semantic_colors.dart';
 
+/// 与 UI 校验保持一致的分类显示名称比较键。
+String categoryLabelKey(String value) => value.trim().toLowerCase();
+
+/// 只裁剪名称，不改变列表长度和顺序。
+Category trimCategoryForStorage(Category category) {
+  return category.copyWith(
+    name: category.name.trim(),
+    subCategories: category.subCategories.map((value) => value.trim()).toList(),
+    hiddenSubCategories:
+        category.hiddenSubCategories.map((value) => value.trim()).toList(),
+  );
+}
+
 class Category {
   final String id;
   final String name;
