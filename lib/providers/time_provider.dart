@@ -51,6 +51,7 @@ import '../services/schedule_diff_message.dart';
 import '../services/schedule_overwrite_journal.dart';
 import '../services/local_store.dart';
 import '../services/local_store_writer.dart';
+import '../services/preference_decoder.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
 import '../services/schedule_sync_reporter.dart';
@@ -8634,138 +8635,48 @@ class TimeProvider
     _clearLoadedIdentityData();
 
     // 1. 加载分类
-    List<String>? catList = prefs.getStringList(_identityDataKey('categories'));
-    if (catList != null && catList.isNotEmpty) {
-      final parsedCategories = <Category>[];
-      var needMigration = false;
-      final nowMs = DateTime.now().millisecondsSinceEpoch;
-      for (final str in catList) {
-        try {
-          final map = json.decode(str) as Map<String, dynamic>;
-          var cat = Category.fromJson(map);
-          // 旧数据没有时间戳：统一迁移为当前时间，避免首次同步两端同为 0 覆盖
-          if (cat.updatedAt <= 0) {
-            cat = cat.copyWith(updatedAt: nowMs);
-            needMigration = true;
-          }
-          parsedCategories.add(cat);
-        } catch (e, stackTrace) {
-          debugPrint("加载分类数据出错: $e");
-          _recordAppError('加载分类数据出错', e, stackTrace);
-        }
-      }
-      if (parsedCategories.isEmpty) {
-        // 全部条目都无法解析：回退为空列表，避免注入默认分类被同步推到远端。
-        // 原始字符串仍留在磁盘上，必要时可人工恢复。
-        _categories = <Category>[];
-        _recordAppError(
-          '分类数据全部解析失败，已回退为空列表（共 ${catList.length} 条）',
-          StateError('categories 全部解析失败'),
-          StackTrace.current,
-        );
-      } else {
-        _categories = parsedCategories;
-        if (needMigration) _categoriesDirty = true;
-      }
-    } else {
-      // 新装 / 无本地分类：保持为空，交给远端拉取或用户自行创建。
-      // 不再注入默认分类——它们会参与合并并覆盖远端同名分类。
-      _categories = <Category>[];
-    }
+    final loadedCategories = PreferenceDecoder.categories(
+      prefs.getStringList(_identityDataKey('categories')),
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+      onError: _recordAppError,
+    );
+    _categories = List<Category>.from(loadedCategories.categories);
+    if (loadedCategories.needsMigration) _categoriesDirty = true;
 
     // 分类删除墓碑（id → 删除时间戳）与文档时间戳
-    final deletedStr = prefs.getString(_identityDataKey('deleted_categories'));
-    if (deletedStr != null) {
-      try {
-        final decoded = json.decode(deletedStr);
-        if (decoded is Map) {
-          decoded.forEach((k, v) {
-            final ts = (v is num) ? v.toInt() : int.tryParse(v.toString());
-            if (k is String && ts != null && ts > 0) {
-              _deletedCategories[k] = ts;
-            }
-          });
-        }
-      } catch (e, stackTrace) {
-        _recordAppError('加载分类删除记录出错', e, stackTrace);
-      }
-    }
+    _deletedCategories.addAll(PreferenceDecoder.deletedTimestamps(
+      prefs.getString(_identityDataKey('deleted_categories')),
+      label: '分类',
+      onError: _recordAppError,
+    ));
 
-    final deletedRelationList =
-        prefs.getStringList(_identityDataKey('deleted_relations'));
-    if (deletedRelationList != null) {
-      for (final encoded in deletedRelationList) {
-        try {
-          final decoded = json.decode(encoded);
-          if (decoded is Map) {
-            _deletedRelations.add(
-              DeletedEventRelation.fromJson(
-                Map<String, dynamic>.from(decoded),
-              ),
-            );
-          }
-        } catch (e, stackTrace) {
-          debugPrint('加载已删除事件关系出错: $e');
-          _recordAppError('加载已删除事件关系出错', e, stackTrace);
-        }
-      }
-    }
+    _deletedRelations.addAll(PreferenceDecoder.deletedRelations(
+      prefs.getStringList(_identityDataKey('deleted_relations')),
+      onError: _recordAppError,
+    ));
     _categoriesDocUpdatedAt =
         prefs.getInt(_identityDataKey('categories_doc_updated_at')) ?? 0;
 
     // 2. 加载目标同步元数据和目标
-    final deletedTargetsStr =
-        prefs.getString(_identityDataKey('deleted_targets'));
-    if (deletedTargetsStr != null) {
-      try {
-        final decoded = json.decode(deletedTargetsStr);
-        if (decoded is Map) {
-          decoded.forEach((key, value) {
-            final timestamp =
-                value is num ? value.toInt() : int.tryParse(value.toString());
-            if (key is String && timestamp != null && timestamp > 0) {
-              _deletedTargets[key] = timestamp;
-            }
-          });
-        }
-      } catch (e, stackTrace) {
-        _recordAppError('加载目标删除记录出错', e, stackTrace);
-      }
-    }
+    _deletedTargets.addAll(PreferenceDecoder.deletedTimestamps(
+      prefs.getString(_identityDataKey('deleted_targets')),
+      label: '目标',
+      onError: _recordAppError,
+    ));
     _targetsDocUpdatedAt =
         prefs.getInt(_identityDataKey('targets_doc_updated_at')) ?? 0;
 
-    List<String>? targetList = prefs.getStringList(_identityDataKey('targets'));
-    var targetNeedsMigration = false;
-    final targetMigrationTimestamp = DateTime.now().millisecondsSinceEpoch;
-    if (targetList != null) {
-      final parsedTargets = <Target>[];
-      for (final str in targetList) {
-        try {
-          var target = Target.fromJson(json.decode(str));
-          if (target.updatedAt <= 0) {
-            target = target.copyWith(updatedAt: targetMigrationTimestamp);
-            targetNeedsMigration = true;
-          }
-          parsedTargets.add(target);
-        } catch (e, stackTrace) {
-          debugPrint("加载目标数据出错: $e");
-          _recordAppError('加载目标数据出错', e, stackTrace);
-        }
-      }
-      if (parsedTargets.isNotEmpty || targetList.isEmpty) {
-        _targets
-          ..clear()
-          ..addAll(parsedTargets);
-      } else {
-        // 全部条目都无法解析：保留内存中已加载的目标，绝不清空。
-        _recordAppError(
-          '目标数据全部解析失败，已保留原有目标（共 ${targetList.length} 条）',
-          StateError('targets 全部解析失败'),
-          StackTrace.current,
-        );
-      }
+    final loadedTargets = PreferenceDecoder.targets(
+      prefs.getStringList(_identityDataKey('targets')),
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+      onError: _recordAppError,
+    );
+    if (loadedTargets.shouldReplace) {
+      _targets
+        ..clear()
+        ..addAll(loadedTargets.targets);
     }
+    if (loadedTargets.needsMigration) _targetsDirty = true;
     if (_targetsDocUpdatedAt <= 0 && _targets.isNotEmpty) {
       _targetsDocUpdatedAt = _targets.fold<int>(
         0,
@@ -8773,98 +8684,59 @@ class TimeProvider
             target.updatedAt > latest ? target.updatedAt : latest,
       );
     }
-    if (targetNeedsMigration) _targetsDirty = true;
 
     // 3. 加载时间块
-    String? slotsStr = prefs.getString(_identityDataKey('daily_slots'));
-    if (slotsStr != null) {
-      Map<String, dynamic>? slotsJson;
-      try {
-        final decoded = json.decode(slotsStr);
-        if (decoded is Map) {
-          slotsJson = Map<String, dynamic>.from(decoded);
-        } else {
-          _recordAppError(
-            '加载时间块数据出错：顶层结构不是 Map（${decoded.runtimeType}）',
-            StateError('daily_slots 顶层结构异常'),
-            StackTrace.current,
-          );
+    // 3. 加载时间块
+    final slotsJson = PreferenceDecoder.slots(
+      prefs.getString(_identityDataKey('daily_slots')),
+      onError: _recordAppError,
+    );
+    // 只有解析成功才清空并写入，避免解析失败后留下半空状态，
+    // 被下一次保存把未解析的日期从磁盘抹掉。
+    if (slotsJson != null) {
+      _days.clear();
+      final migratedDates = _days.loadDays(
+        slotsJson,
+        onError: _recordAppError,
+      );
+      // 历史空标签坏记录已还原为删除状态：标脏这些日期，让下一次保存
+      // 落盘为 del:true 墓碑，而非继续保留 l:null。
+      if (migratedDates.isNotEmpty) {
+        for (final dk in migratedDates) {
+          _markSlotsDirty(dk);
         }
-      } catch (e, stackTrace) {
-        debugPrint("加载时间块数据出错: $e");
-        _recordAppError('加载时间块数据出错', e, stackTrace);
-      }
-      // 只有解析成功才清空并写入，避免解析失败后留下半空状态，
-      // 被下一次保存把未解析的日期从磁盘抹掉。
-      if (slotsJson != null) {
-        _days.clear();
-        final migratedDates = _days.loadDays(
-          slotsJson,
-          onError: _recordAppError,
+        final migratedSummary = StringBuffer('加载日程时修复了历史空标签记录：')
+          ..write(migratedDates.length)
+          ..write(' 天（')
+          ..write(migratedDates.join(','))
+          ..write('）');
+        _appLogService.info(
+          migratedSummary.toString(),
+          source: 'schedule_sync',
         );
-        // 历史空标签坏记录已还原为删除状态：标脏这些日期，让下一次保存
-        // 落盘为 del:true 墓碑，而非继续保留 l:null。
-        if (migratedDates.isNotEmpty) {
-          for (final dk in migratedDates) {
-            _markSlotsDirty(dk);
-          }
-          _appLogService.info(
-            '加载日程时修复了历史空标签记录：${migratedDates.length} 天（${migratedDates.join(',')}）',
-            source: 'schedule_sync',
-          );
-        }
       }
     }
 
     // 4. 日程模板
-    final templatesStr =
-        prefs.getString(_identityDataKey('schedule_templates'));
-    if (templatesStr != null) {
-      try {
-        final decoded = json.decode(templatesStr);
-        if (decoded is List) {
-          // 先整体解析到临时列表，全部处理完再替换 _templates：
-          // 避免解析中途抛异常时 _templates 已被清空、旧模板全部丢失。
-          final templates = <ScheduleTemplate>[];
-          for (final entry in decoded) {
-            if (entry is! Map) continue;
-            try {
-              templates.add(
-                ScheduleTemplate.fromJson(Map<String, dynamic>.from(entry)),
-              );
-            } catch (e, stackTrace) {
-              debugPrint("加载模板数据出错（已跳过单条）: $e");
-              _recordAppError('加载模板数据出错', e, stackTrace);
-            }
-          }
-          _templates
-            ..clear()
-            ..addAll(templates);
-        }
-      } catch (e, stackTrace) {
-        debugPrint("加载模板数据出错: $e");
-        _recordAppError('加载模板数据出错', e, stackTrace);
-      }
+    final templates = PreferenceDecoder.templates(
+      prefs.getString(_identityDataKey('schedule_templates')),
+      onError: _recordAppError,
+    );
+    if (templates != null) {
+      _templates
+        ..clear()
+        ..addAll(templates);
     }
 
     // 5. 已忽略的 Google 日历导入
-    final ignoredStr =
-        prefs.getString(_identityDataKey('ignored_calendar_imports'));
-    if (ignoredStr != null) {
-      try {
-        final ignoredJson = json.decode(ignoredStr) as Map<String, dynamic>;
-        _ignoredCalendarImports.clear();
-        ignoredJson.forEach((dateKey, value) {
-          final normalizedKey = _normalizeDateKey(dateKey);
-          final existing = _ignoredCalendarImports[normalizedKey];
-          final set = existing ?? <String>{};
-          set.addAll((value as List<dynamic>).cast<String>());
-          _ignoredCalendarImports[normalizedKey] = set;
-        });
-      } catch (e, stackTrace) {
-        debugPrint("加载忽略日历列表出错: $e");
-        _recordAppError('加载忽略日历列表出错', e, stackTrace);
-      }
+    final ignored = PreferenceDecoder.ignoredCalendarImports(
+      prefs.getString(_identityDataKey('ignored_calendar_imports')),
+      onError: _recordAppError,
+    );
+    if (ignored != null) {
+      _ignoredCalendarImports
+        ..clear()
+        ..addAll(ignored);
     }
 
     // 6. 待同步日期
@@ -8887,30 +8759,12 @@ class TimeProvider
       googleDates: (storedGooglePending ?? legacyState.googleDates)
           .map(_normalizeDateKey),
     );
-    _pendingGiteeOwnerByDate.clear();
-    final storedGiteeOwners =
-        prefs.getString(_identityDataKey('pending_gitee_sync_owners'));
-    if (storedGiteeOwners != null && storedGiteeOwners.trim().isNotEmpty) {
-      try {
-        final decoded = json.decode(storedGiteeOwners);
-        if (decoded is Map) {
-          decoded.forEach((key, value) {
-            final dateKey = _normalizeDateKey(key.toString());
-            // 只认仍在待同步队列里的日期；解析不出来的按"归属未知"处理。
-            if (!_pendingSyncState.giteeDates.contains(dateKey)) return;
-            // 兼容两种编码：单个字符串，或身份集合。
-            final codes = value is List
-                ? value.map((item) => item?.toString() ?? '')
-                : <String>[if (value != null) value.toString()];
-            final owners = codes.where((code) => code.isNotEmpty).toSet();
-            if (owners.isEmpty) return;
-            _pendingGiteeOwnerByDate[dateKey] = owners;
-          });
-        }
-      } catch (e) {
-        debugPrint('待同步队列身份归属解析失败（按未知处理）: $e');
-      }
-    }
+    _pendingGiteeOwnerByDate
+      ..clear()
+      ..addAll(PreferenceDecoder.pendingOwners(
+        prefs.getString(_identityDataKey('pending_gitee_sync_owners')),
+        pendingDates: _pendingSyncState.giteeDates,
+      ));
     _googleCalendarSyncEnabled = !_supportsGoogleCalendarSync ||
             (_usesMobileIdentityFlow && _identityMode != AppIdentityMode.google)
         ? false
@@ -8920,18 +8774,12 @@ class TimeProvider
     }
 
     // 7. 分类展开状态（key 为 Category ID）
-    final expandStr =
-        prefs.getString(_identityDataKey('category_expand_states'));
-    if (expandStr != null) {
-      try {
-        final expandJson = json.decode(expandStr) as Map<String, dynamic>;
-        _categoryExpandStates = expandJson.map(
-          (key, value) => MapEntry(key, value as bool),
-        );
-      } catch (e, stackTrace) {
-        debugPrint("加载分类展开状态出错: $e");
-        _recordAppError('加载分类展开状态出错', e, stackTrace);
-      }
+    final expandStates = PreferenceDecoder.categoryExpandStates(
+      prefs.getString(_identityDataKey('category_expand_states')),
+      onError: _recordAppError,
+    );
+    if (expandStates != null) {
+      _categoryExpandStates = expandStates;
     }
 
     final previousCategories = List<Category>.from(_categories);
