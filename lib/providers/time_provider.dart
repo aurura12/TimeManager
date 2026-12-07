@@ -16,6 +16,7 @@ import '../models/target.dart';
 import '../models/target_progress.dart';
 import '../services/target_progress_calculator.dart';
 import '../models/schedule_template.dart';
+import '../models/schedule_template_state.dart';
 import '../models/calendar_block.dart';
 import '../models/search_result.dart';
 import '../models/voice_schedule_draft.dart';
@@ -1618,7 +1619,17 @@ class TimeProvider with ChangeNotifier {
   List<Category> get archivedCategories =>
       List.unmodifiable(_categories.where((category) => category.archived));
 
-  final List<ScheduleTemplate> _templates = [];
+  /// 模板域的状态（列表 / 脏标记 / 版本号）由纯状态类持有。
+  ///
+  /// 下面的私有 getter/setter 是桥接：Provider 内部、备份快照与恢复仍按原字段名
+  /// 访问，所以这次拆分不改任何调用点。等领域逻辑搬完再换成直接访问。
+  final ScheduleTemplateState _templateState = ScheduleTemplateState();
+  List<ScheduleTemplate> get _templates => _templateState.templates;
+  bool get _templatesDirty => _templateState.dirty;
+  set _templatesDirty(bool value) => _templateState.dirty = value;
+  int get _templatesRevision => _templateState.revision;
+  set _templatesRevision(int value) => _templateState.revision = value;
+
   List<ScheduleTemplate> get templates => List.unmodifiable(_templates);
   final int _startHour = 7; // 默认从 7 点开始
   int get startHour => _startHour;
@@ -1628,13 +1639,11 @@ class TimeProvider with ChangeNotifier {
   int _categoriesRevision = 0;
   int get categoriesRevision => _categoriesRevision;
   bool _targetsDirty = false;
-  int _templatesRevision = 0;
   int get templatesRevision => _templatesRevision;
   int _slotsRevision = 0;
   int get slotsRevision => _slotsRevision;
   final Set<String> _slotsDirty = {}; // 变化的日期 key
   bool _allSlotsDirty = false; // 全量脏标记（用于 _propagateLabelRename 等场景）
-  bool _templatesDirty = false;
   bool _calendarDirty = false;
   bool _syncDirty = false;
 
@@ -7397,18 +7406,15 @@ class TimeProvider with ChangeNotifier {
   /// 从当日记录保存模板；无记录时返回 false
   bool saveTemplateFromCurrentDay(String name) {
     if (!_allowScheduleMutation()) return false;
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return false;
 
-    final entries = _recordedSlotsFromDay(slots);
-    if (entries.isEmpty) return false;
+    // 「哪些槽位算已记录」属于日程域，取好后作为数据传进来；
+    // 名称校验与空模板判定在状态类里。
+    final template = _templateState.addFromEntries(
+      name: name,
+      entries: _recordedSlotsFromDay(slots),
+    );
+    if (template == null) return false;
 
-    _templates.add(ScheduleTemplate(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      name: trimmed,
-      slots: entries,
-      createdAt: DateTime.now().millisecondsSinceEpoch,
-    ));
     _markTemplatesChanged(); // 标记模板为脏
     _saveData();
     notifyListeners();
@@ -7417,36 +7423,14 @@ class TimeProvider with ChangeNotifier {
 
   /// 模板格与当日已记录格在相同索引上内容不一致时视为冲突
   bool hasTemplateConflictWithCurrentDay(String id) {
-    final index = _templates.indexWhere((t) => t.id == id);
-    if (index == -1) return false;
-    final template = _templates[index];
-    final daySlots = slots;
-
-    for (final entry in template.slots) {
-      if (entry.index < 0 || entry.index >= daySlots.length) continue;
-      final slot = daySlots[entry.index];
-      if (!slot.recorded) continue;
-      if (!_slotMatchesTemplateEntry(slot, entry)) return true;
-    }
-    return false;
-  }
-
-  bool _slotMatchesTemplateEntry(TimeSlot slot, TemplateSlot entry) {
-    if (!slot.recorded || slot.label != entry.label) return false;
-    if (entry.categoryId != null &&
-        entry.categoryId!.isNotEmpty &&
-        slot.categoryId != entry.categoryId) {
-      return false;
-    }
-    if (entry.colorArgb == null) return true;
-    return slot.color?.toARGB32() == entry.colorArgb;
+    final template = _templateState.byId(id);
+    if (template == null) return false;
+    return _templateState.conflictsWithDay(template, slots);
   }
 
   void applyTemplate(String id, ApplyTemplateMode mode) {
-    final index = _templates.indexWhere((t) => t.id == id);
-    if (index == -1) return;
-    final template = _templates[index];
-    if (template.slots.isEmpty) return;
+    final template = _templateState.byId(id);
+    if (template == null || template.slots.isEmpty) return;
 
     _applySlotEntries(template.slots, mode);
   }
@@ -7480,7 +7464,7 @@ class TimeProvider with ChangeNotifier {
       if (entry.index < 0 || entry.index >= daySlots.length) continue;
       final slot = daySlots[entry.index];
       if (!slot.recorded) continue;
-      if (!_slotMatchesTemplateEntry(slot, entry)) return true;
+      if (!templateEntryMatchesSlot(slot, entry)) return true;
     }
     return false;
   }
@@ -7536,11 +7520,7 @@ class TimeProvider with ChangeNotifier {
 
   void renameTemplate(String id, String newName) {
     if (!_allowScheduleMutation()) return;
-    final trimmed = newName.trim();
-    if (trimmed.isEmpty) return;
-    final index = _templates.indexWhere((t) => t.id == id);
-    if (index == -1) return;
-    _templates[index] = _templates[index].copyWith(name: trimmed);
+    if (!_templateState.rename(id, newName)) return;
     _markTemplatesChanged(); // 标记模板为脏
     _saveData();
     notifyListeners();
@@ -7548,7 +7528,8 @@ class TimeProvider with ChangeNotifier {
 
   void deleteTemplate(String id) {
     if (!_allowScheduleMutation()) return;
-    _templates.removeWhere((t) => t.id == id);
+    // 找不到也算一次变更：标脏与落盘行为保持不变。
+    _templateState.remove(id);
     _markTemplatesChanged(); // 标记模板为脏
     _saveData();
     notifyListeners();
@@ -7560,8 +7541,7 @@ class TimeProvider with ChangeNotifier {
   /// 同 id 已被用户重建时拒绝，返回 false 表示撤销已失效。
   bool undoDeleteTemplate(ScheduleTemplate template) {
     if (!_allowScheduleMutation()) return false;
-    if (_templates.any((t) => t.id == template.id)) return false;
-    _templates.add(template);
+    if (!_templateState.restore(template)) return false;
     _markTemplatesChanged();
     _saveData();
     notifyListeners();
@@ -8414,10 +8394,7 @@ class TimeProvider with ChangeNotifier {
         expandStatesChanged;
   }
 
-  void _markTemplatesChanged() {
-    _templatesDirty = true;
-    _templatesRevision++;
-  }
+  void _markTemplatesChanged() => _templateState.markChanged();
 
   void _markSlotsDirty(String dateKey) {
     _slotsDirty.add(dateKey);
