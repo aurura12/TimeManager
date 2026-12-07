@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/global_search_result.dart';
+import '../providers/adapters/time_provider_search_source.dart';
 import '../providers/time_provider.dart';
 import '../services/unified_search_service.dart';
 import '../theme/app_semantic_colors.dart';
@@ -71,7 +72,8 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
     _contentType = widget.initialContentType;
     _searchService = widget.searchService ??
         UnifiedSearchService(
-          timeProvider: context.read<TimeProvider>(),
+          localSource:
+              TimeProviderSearchSource(context.read<TimeProvider>()),
         );
     _controller.addListener(_onQueryChanged);
     unawaited(_prepare());

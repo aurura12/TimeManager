@@ -12,7 +12,7 @@ import '../models/known_google_users.dart';
 import '../models/target.dart';
 import '../models/time_slot.dart';
 import '../models/travel_record.dart';
-import '../providers/time_provider.dart';
+import '../models/search_local_source.dart';
 import 'app_identity_service.dart';
 import 'check_in_local_store.dart';
 import 'daily_review_chat_store.dart';
@@ -34,7 +34,7 @@ class UnifiedSearchService {
   static const int maxAiSearchResults = 120;
   static const int _maxDiaryDraftLength = 16000;
 
-  final TimeProvider? _timeProvider;
+  final SearchLocalSource? _localSource;
   final Future<SharedPreferences> Function() _preferencesLoader;
   final Future<TravelRecordsDocument?> Function() _travelLoader;
   final Future<CheckInDocument?> Function() _checkInLoader;
@@ -42,11 +42,11 @@ class UnifiedSearchService {
   Future<GlobalSearchIndex>? _indexLoading;
 
   UnifiedSearchService({
-    TimeProvider? timeProvider,
+    SearchLocalSource? localSource,
     Future<SharedPreferences> Function()? preferencesLoader,
     Future<TravelRecordsDocument?> Function()? travelLoader,
     Future<CheckInDocument?> Function()? checkInLoader,
-  })  : _timeProvider = timeProvider,
+  })  : _localSource = localSource,
         _preferencesLoader = preferencesLoader ?? SharedPreferences.getInstance,
         _travelLoader = travelLoader ?? _loadTravelDraft,
         _checkInLoader = checkInLoader ?? _loadCheckInDraft;
@@ -57,7 +57,7 @@ class UnifiedSearchService {
   }
 
   UnifiedSearchService._fromIndex(GlobalSearchIndex index)
-      : _timeProvider = null,
+      : _localSource = null,
         _preferencesLoader = SharedPreferences.getInstance,
         _travelLoader = _loadTravelDraft,
         _checkInLoader = _loadCheckInDraft,
@@ -161,9 +161,9 @@ class UnifiedSearchService {
     final prefs = await _preferencesLoader();
     final entries = <GlobalSearchResult>[];
     _addAiReviewEntries(entries, await _loadAiReviewEntries());
-    final provider = _timeProvider;
-    if (provider != null) {
-      await _addScheduleEntries(entries, prefs, provider);
+    final localSource = _localSource;
+    if (localSource != null) {
+      await _addScheduleEntries(entries, prefs, localSource);
     }
 
     final travel = await _travelLoader();
@@ -251,25 +251,25 @@ class UnifiedSearchService {
   Future<void> _addScheduleEntries(
     List<GlobalSearchResult> entries,
     SharedPreferences prefs,
-    TimeProvider provider,
+    SearchLocalSource localSource,
   ) async {
-    final currentKind = AppIdentityService.personKind ?? provider.scheduleUser;
-    final namespaced = !provider.isWindows;
+    final currentKind = AppIdentityService.personKind ?? localSource.scheduleUser;
+    final namespaced = !localSource.isWindows;
     final kinds = namespaced
         ? const <DiaryKind>[DiaryKind.g, DiaryKind.j]
         : <DiaryKind>[currentKind];
 
     for (final kind in kinds) {
       final isLiveCurrent =
-          kind == currentKind && provider.isInitialLoadFinished;
+          kind == currentKind && localSource.isInitialLoadFinished;
       final categories = isLiveCurrent
-          ? provider.categories
+          ? localSource.categories
           : _readCategories(prefs, kind, namespaced: namespaced);
       final targets = isLiveCurrent
-          ? provider.targets
+          ? localSource.targets
           : _readTargets(prefs, kind, namespaced: namespaced);
       final slots =
-          await _readSlots(prefs, kind, provider, namespaced: namespaced);
+          await _readSlots(prefs, kind, localSource, namespaced: namespaced);
       _addCategoryEntries(entries, categories, kind);
       _addTargetEntries(entries, targets, categories, kind);
       _addTimeRecordEntries(entries, slots, categories, kind);
@@ -321,7 +321,7 @@ class UnifiedSearchService {
   Future<Map<String, List<TimeSlot>>> _readSlots(
     SharedPreferences prefs,
     DiaryKind kind,
-    TimeProvider provider, {
+    SearchLocalSource localSource, {
     required bool namespaced,
   }) async {
     final key = _dataKey('daily_slots', kind, namespaced: namespaced);
@@ -364,12 +364,12 @@ class UnifiedSearchService {
       }
     }
 
-    // 当前日尚未落盘的编辑仍可通过 Provider 的公开日期读取 API 被搜索到；
+    // 当前日尚未落盘的编辑仍可通过适配器的公开日期读取 API 被搜索到；
     // 不遍历未知日期，也不会为搜索生成或同步远程数据。
-    final currentKind = AppIdentityService.personKind ?? provider.scheduleUser;
-    if (provider.isInitialLoadFinished && kind == currentKind) {
-      final currentDate = provider.currentDate;
-      final liveSlots = (provider.getSlotsForDate(_dateKey(currentDate)) ??
+    final currentKind = AppIdentityService.personKind ?? localSource.scheduleUser;
+    if (localSource.isInitialLoadFinished && kind == currentKind) {
+      final currentDate = localSource.currentDate;
+      final liveSlots = (localSource.slotsForDate(_dateKey(currentDate)) ??
               const [])
           .where((slot) => slot.recorded && (slot.label?.isNotEmpty ?? false))
           .toList();
