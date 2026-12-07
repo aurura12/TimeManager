@@ -36,6 +36,7 @@ import 'services/diary_reminder_service.dart';
 import 'services/home_widget_action_router.dart';
 import 'services/home_widget_service.dart';
 import 'services/reminder_platform.dart';
+import 'services/feishu_calendar_sync_service.dart';
 import 'services/sync_center_service.dart';
 import 'services/time_block_reminder_service.dart';
 import 'services/windows_legacy_preferences_migration.dart';
@@ -483,6 +484,10 @@ Future<void> _initializeAndRunApplication({
     }());
   }
 
+  // 飞书同步是「日程 → 飞书」的唯一出口，由应用持有一份，
+  // 通过 Provider 分发给 TimeProvider 和设置页，不再用全局单例。
+  final feishuCalendarSync = FeishuCalendarSyncService();
+
   // 菜单栏常驻：先完成状态对账再建首帧，避免主界面先在 400 宽的
   // 面板窗口里布局一次。失败时 provider 内部会回退并强制显示主窗口。
   final menuBarProvider = MenuBarProvider();
@@ -495,6 +500,8 @@ Future<void> _initializeAndRunApplication({
   runApp(
     MultiProvider(
       providers: [
+        // 应用级共享实例：飞书同步带进度状态，必须全局唯一。
+        Provider<FeishuCalendarSyncService>.value(value: feishuCalendarSync),
         // 所有同步入口（同步中心、日程页、出行页、日记页、打卡、后台自动
         // 同步）共用同一个状态中心，避免各自维护一份状态。
         ChangeNotifierProvider<SyncStatusCoordinator>(
@@ -504,6 +511,7 @@ Future<void> _initializeAndRunApplication({
           create: (context) {
             final provider = TimeProvider(
               statusCoordinator: context.read<SyncStatusCoordinator>(),
+              feishuSyncService: feishuCalendarSync,
               // 前台每 60 秒做一次「只看远端 SHA」的日程增量拉取，
               // 远端与本地一致时不下载正文；切后台自动停止。
               scheduleAutoRefreshInterval: const Duration(seconds: 60),

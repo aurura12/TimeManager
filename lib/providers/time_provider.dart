@@ -1779,8 +1779,9 @@ class TimeProvider with ChangeNotifier {
         _googleCalendarDebounce = googleCalendarDebounce,
         _feishuCalendarDebounce = feishuCalendarDebounce,
         _feishuRetryDelay = feishuRetryDelay,
-        _feishuSyncService =
-            feishuSyncService ?? FeishuCalendarSyncService.instance,
+        // 生产环境由 main.dart 注入应用级共享实例；测试/独立构造时
+        // 退化为私有实例，不再回落到全局单例。
+        _feishuSyncService = feishuSyncService ?? FeishuCalendarSyncService(),
         _identityModePlatformOverride = identityModePlatformOverride,
         _googleCalendarSyncPlatformOverride =
             googleCalendarSyncPlatformOverride,

@@ -20,8 +20,6 @@ class FeishuCalendarSyncService extends ChangeNotifier {
   })  : _api = api ?? FeishuCalendarApi(),
         _oauth = oauth ?? FeishuOAuthService();
 
-  static final FeishuCalendarSyncService instance = FeishuCalendarSyncService();
-
   final FeishuCalendarApi _api;
   final FeishuOAuthService _oauth;
 

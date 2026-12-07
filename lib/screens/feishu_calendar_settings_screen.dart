@@ -44,8 +44,7 @@ class _FeishuCalendarSettingsScreenState
 
   late final FeishuOAuthService _oauth =
       widget.oauthService ?? FeishuOAuthService();
-  late final FeishuCalendarSyncService _sync =
-      widget.syncService ?? FeishuCalendarSyncService.instance;
+  late final FeishuCalendarSyncService _sync;
 
   DiaryKind? _kind;
   bool _loading = true;
@@ -64,6 +63,8 @@ class _FeishuCalendarSettingsScreenState
   @override
   void initState() {
     super.initState();
+    // 生产环境从应用级 Provider 取共享实例；测试可传自己的 syncService。
+    _sync = widget.syncService ?? context.read<FeishuCalendarSyncService>();
     unawaited(_load());
   }
 
