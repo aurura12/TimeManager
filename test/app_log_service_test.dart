@@ -128,6 +128,22 @@ void main() {
     expect(store.lines.single, isNot(contains('client-secret')));
   });
 
+  test('全局实例可替换，替换后叶子服务的日志落到新实例', () async {
+    final original = AppLogService.instance;
+    addTearDown(() => AppLogService.instance = original);
+
+    final store = FakeAppLogStore();
+    final replacement = AppLogService(store: store);
+    AppLogService.instance = replacement;
+    await replacement.initialize();
+
+    AppLogService.instance.info('来自全局出口', source: 'test');
+    await replacement.flush();
+
+    expect(replacement.entries.single.message, '来自全局出口');
+    expect(store.lines, hasLength(1));
+  });
+
   test('clear 会立即清空内存并清除存储', () async {
     final store = FakeAppLogStore();
     final service = AppLogService(store: store);

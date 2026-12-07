@@ -8,7 +8,20 @@ import '../models/app_log_entry.dart';
 import 'app_log_store.dart';
 
 class AppLogService extends ChangeNotifier {
-  static final AppLogService instance = AppLogService();
+  /// 全局日志出口。
+  ///
+  /// 生产环境由 main.dart 最先初始化（`_bootstrapAsync` 里取它并挂错误处理器）。
+  /// 测试可以在 `setUpAll` 里换成一个静音实例，避免几十个服务的日志把
+  /// 测试输出刷满：
+  ///
+  /// ```dart
+  /// AppLogService.instance = AppLogService(logger: Logger(level: Level.off));
+  /// ```
+  ///
+  /// 之所以保留一个可替换的全局：调用点分布在 26 个叶子服务里（96 处），
+  /// 逐层透传 Logger 的噪声远大于收益，而且会把依赖链拉成 main → Provider
+  /// → 服务 → 服务 的长链。需要精确控制时，优先给该服务传它自己的实例。
+  static AppLogService instance = AppLogService();
 
   static const int defaultMaxEntries = 2000;
   static const int _maxMessageLength = 4096;
