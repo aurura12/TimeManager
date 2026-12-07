@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/category.dart';
 import 'package:time_manager/providers/main_tab_provider.dart';
 import 'package:time_manager/providers/desktop_layout_provider.dart';
+import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/screens/home_screen.dart';
 import 'package:time_manager/screens/main_screen.dart';
@@ -153,6 +154,7 @@ Future<TimeProvider> _pumpHome(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider),
         ChangeNotifierProvider(create: (_) => DesktopLayoutProvider()),
       ],
       child: MaterialApp(
@@ -737,6 +739,7 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider<TimeProvider>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider),
           ChangeNotifierProvider(create: (_) => MainTabProvider()),
         ],
         child: MaterialApp(theme: AppTheme.light(), home: const MainScreen()),
@@ -851,8 +854,11 @@ void main() {
       addTearDown(scrollController.dispose);
 
       await tester.pumpWidget(
-        ChangeNotifierProvider<TimeProvider>.value(
-          value: provider,
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TimeProvider>.value(value: provider),
+            ListenableProvider<ScheduleQuery>.value(value: provider),
+          ],
           child: MaterialApp(
             theme: AppTheme.light(),
             home: Scaffold(

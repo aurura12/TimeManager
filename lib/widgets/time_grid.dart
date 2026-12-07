@@ -9,7 +9,7 @@ import '../models/time_slot.dart';
 import '../models/time_slot_resize.dart';
 import '../providers/event_label_style_provider.dart';
 import '../providers/now_marker_provider.dart';
-import '../providers/time_provider.dart';
+import '../contracts/schedule_query.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
@@ -215,8 +215,7 @@ class _TimeGridState extends State<TimeGrid> {
   bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
-  String _dateKeyOf(DateTime date) =>
-      '${date.year}-${date.month}-${date.day}';
+  String _dateKeyOf(DateTime date) => '${date.year}-${date.month}-${date.day}';
 
   /// 把「0 点起的分钟数」格式化成 HH:mm，用于长按气泡里的时间段。
   String _clockOf(int minutes) {
@@ -350,13 +349,13 @@ class _TimeGridState extends State<TimeGrid> {
 
   @override
   Widget build(BuildContext context) {
-    return Selector<TimeProvider, ({int slotsRevision, DateTime currentDate})>(
+    return Selector<ScheduleQuery, ({int slotsRevision, DateTime currentDate})>(
       selector: (_, provider) => (
         slotsRevision: provider.slotsRevision,
         currentDate: provider.currentDate,
       ),
       builder: (context, _, __) {
-        final provider = context.read<TimeProvider>();
+        final provider = context.read<ScheduleQuery>();
         final resolvedDate = widget.date ?? provider.currentDate;
         final sourceSlots = widget.date == null
             ? provider.slots
@@ -442,7 +441,7 @@ class _TimeGridState extends State<TimeGrid> {
   Widget _buildGridRow(
     BuildContext context,
     int hour,
-    TimeProvider provider,
+    ScheduleQuery provider,
     DateTime resolvedDate,
     List<TimeSlot> displaySlots,
     TimeBlockRange? activeRange,
@@ -501,7 +500,7 @@ class _TimeGridState extends State<TimeGrid> {
   Widget _buildGridRowContent(
     BuildContext context,
     int hour,
-    TimeProvider provider,
+    ScheduleQuery provider,
     DateTime resolvedDate,
     List<TimeSlot> daySlots,
     TimeBlockRange? activeRange,
@@ -587,8 +586,7 @@ class _TimeGridState extends State<TimeGrid> {
                       ' · $categoryName';
               final labelColor = highlighted
                   ? colorScheme.onSurface
-                  : AppSemanticColors.onColor(slot.color!,
-                      over: surfaces.page);
+                  : AppSemanticColors.onColor(slot.color!, over: surfaces.page);
 
               final blockRange = findTimeBlockRange(daySlots, index);
               final resizingThisBlock = session != null &&
@@ -632,8 +630,7 @@ class _TimeGridState extends State<TimeGrid> {
                   top: 1,
                   bottom: 1,
                   left: _shouldBridgeLeft(daySlots, index) ? 0 : 1,
-                  right:
-                      _shouldBridgeRight(daySlots, index + span - 1) ? 0 : 1,
+                  right: _shouldBridgeRight(daySlots, index + span - 1) ? 0 : 1,
                 ),
                 decoration: BoxDecoration(
                   // 刷子预览不改已有事件的颜色，只在外圈加一道主色描边
@@ -694,8 +691,8 @@ class _TimeGridState extends State<TimeGrid> {
                                 session.newStart == blockRange.start,
                           ),
                           color: labelColor,
-                          onPointerDown: (event) =>
-                              _startResize(event, target, TimeSlotResizeEdge.start),
+                          onPointerDown: (event) => _startResize(
+                              event, target, TimeSlotResizeEdge.start),
                           onHoverChanged: (hovering) => _setHoverEdge(
                               hovering ? '$edgeKeyBase:start' : null),
                         ),
@@ -718,8 +715,8 @@ class _TimeGridState extends State<TimeGrid> {
                                 session.newEnd == blockRange.end,
                           ),
                           color: labelColor,
-                          onPointerDown: (event) =>
-                              _startResize(event, target, TimeSlotResizeEdge.end),
+                          onPointerDown: (event) => _startResize(
+                              event, target, TimeSlotResizeEdge.end),
                           onHoverChanged: (hovering) => _setHoverEdge(
                               hovering ? '$edgeKeyBase:end' : null),
                         ),

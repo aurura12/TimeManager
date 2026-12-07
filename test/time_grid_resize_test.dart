@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/category.dart';
 import 'package:time_manager/models/time_slot_resize.dart';
+import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'package:time_manager/widgets/event_label_text.dart';
@@ -100,8 +101,11 @@ Future<_Harness> _pumpGrid(
   addTearDown(scrollController.dispose);
 
   await tester.pumpWidget(
-    ChangeNotifierProvider<TimeProvider>.value(
-      value: provider,
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<TimeProvider>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider),
+      ],
       child: MaterialApp(
         theme: AppTheme.light(),
         home: Scaffold(

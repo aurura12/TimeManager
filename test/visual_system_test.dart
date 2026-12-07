@@ -12,6 +12,7 @@ import 'package:time_manager/models/check_in_goal.dart';
 import 'package:time_manager/models/target.dart';
 import 'package:time_manager/providers/theme_mode_provider.dart';
 import 'package:time_manager/providers/main_tab_provider.dart';
+import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/screens/main_screen.dart';
 import 'package:time_manager/screens/word_cloud_screen.dart';
@@ -1028,6 +1029,9 @@ void main() {
       await tester.pumpWidget(MultiProvider(
         providers: [
           ChangeNotifierProvider(create: (_) => TimeProvider()),
+          ListenableProvider<ScheduleQuery>(
+            create: (context) => context.read<TimeProvider>(),
+          ),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => MainTabProvider()),
         ],

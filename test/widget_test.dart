@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/main.dart';
 import 'package:time_manager/providers/background_image_provider.dart';
 import 'package:time_manager/providers/main_tab_provider.dart';
+import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/providers/theme_mode_provider.dart';
 import 'package:time_manager/screens/home_screen.dart';
@@ -100,6 +101,9 @@ void main() {
         MultiProvider(
           providers: [
             ChangeNotifierProvider(create: (_) => TimeProvider()),
+            ListenableProvider<ScheduleQuery>(
+              create: (context) => context.read<TimeProvider>(),
+            ),
             ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
             ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
             ChangeNotifierProvider(create: (_) => MainTabProvider()),
@@ -166,6 +170,9 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider(create: (_) => TimeProvider()),
+          ListenableProvider<ScheduleQuery>(
+            create: (context) => context.read<TimeProvider>(),
+          ),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
         ],
         child: const MaterialApp(home: HomeScreen()),

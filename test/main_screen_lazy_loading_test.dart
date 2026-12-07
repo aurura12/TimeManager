@@ -14,6 +14,7 @@ import 'package:time_manager/providers/main_tab_provider.dart';
 import 'package:time_manager/providers/desktop_layout_provider.dart';
 import 'package:time_manager/providers/background_image_provider.dart';
 import 'package:time_manager/providers/theme_mode_provider.dart';
+import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/screens/check_in_screen.dart';
 import 'package:time_manager/screens/diary_screen.dart';
@@ -186,6 +187,7 @@ Future<TimeProvider> _pumpMainScreen(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider),
         ChangeNotifierProvider(create: (_) => MainTabProvider()),
         ChangeNotifierProvider(create: (_) => DesktopShortcutProvider()),
         ChangeNotifierProvider(create: (_) => DesktopLayoutProvider()),

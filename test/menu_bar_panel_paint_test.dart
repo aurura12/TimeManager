@@ -6,6 +6,7 @@ import 'package:google_sign_in_platform_interface/google_sign_in_platform_interf
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/category.dart';
+import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'package:time_manager/widgets/menu_bar_panel.dart';
@@ -106,8 +107,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      ChangeNotifierProvider<TimeProvider?>.value(
-        value: provider,
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<TimeProvider?>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider),
+        ],
         child: MaterialApp(
           theme: AppTheme.light(),
           home: const Scaffold(
@@ -172,8 +176,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      ChangeNotifierProvider<TimeProvider?>.value(
-        value: provider,
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<TimeProvider?>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider),
+        ],
         child: MaterialApp(
           theme: AppTheme.light(),
           home: const Scaffold(

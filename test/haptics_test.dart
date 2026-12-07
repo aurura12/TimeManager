@@ -14,6 +14,7 @@ import 'package:time_manager/models/check_in_document.dart';
 import 'package:time_manager/models/check_in_goal.dart';
 import 'package:time_manager/providers/desktop_layout_provider.dart';
 import 'package:time_manager/providers/haptics_provider.dart';
+import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/screens/home_screen.dart';
 import 'package:time_manager/services/check_in_location_service.dart';
@@ -143,6 +144,7 @@ Future<_HomeHarness> _pumpHome(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider),
         ChangeNotifierProvider(create: (_) => DesktopLayoutProvider()),
         if (withHapticsProvider)
           ChangeNotifierProvider<HapticsProvider?>.value(value: hapticsProvider),

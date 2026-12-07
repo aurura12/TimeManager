@@ -22,6 +22,7 @@ import 'package:time_manager/theme/app_scroll_behavior.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'models/time_block_reminder.dart';
 import 'providers/adapters/sync_center_provider_adapter.dart';
+import 'contracts/schedule_query.dart';
 import 'providers/time_provider.dart';
 import 'providers/wake_up_provider.dart';
 import 'services/wake_up_sync_dependencies.dart';
@@ -524,6 +525,11 @@ Future<void> _initializeAndRunApplication({
             return provider;
           },
         ),
+        // 时间块网格只需要读取槽位与分类，注册成独立窄接口，
+        // 组件不再持有整个 TimeProvider。
+        ListenableProvider<ScheduleQuery>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
         // 起床同步不依赖目标页是否打开或显示，隐藏该标签时仍能跨端同步。
         ChangeNotifierProvider<WakeUpProvider>(
           lazy: false,
@@ -533,10 +539,11 @@ Future<void> _initializeAndRunApplication({
           ),
         ),
         ChangeNotifierProvider<SyncCenterController>(
-          create: (context) => context.read<TimeProvider>().buildSyncCenterController(
-            coordinator: context.read<SyncStatusCoordinator>(),
-            wakeUpProvider: context.read<WakeUpProvider>(),
-          ),
+          create: (context) =>
+              context.read<TimeProvider>().buildSyncCenterController(
+                    coordinator: context.read<SyncStatusCoordinator>(),
+                    wakeUpProvider: context.read<WakeUpProvider>(),
+                  ),
         ),
         ChangeNotifierProvider(create: (context) => ThemeModeProvider()),
         ChangeNotifierProvider(create: (_) => MainTabProvider()),

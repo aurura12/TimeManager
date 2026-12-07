@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/theme/app_scroll_behavior.dart';
 import 'package:time_manager/theme/app_theme.dart';
@@ -54,8 +55,11 @@ Future<TimeProvider> _pumpGrid(WidgetTester tester) async {
   final controller = ScrollController();
   addTearDown(controller.dispose);
   await tester.pumpWidget(
-    ChangeNotifierProvider<TimeProvider>.value(
-      value: provider,
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<TimeProvider>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider),
+      ],
       child: MaterialApp(
         theme: AppTheme.light(),
         scrollBehavior: const AppScrollBehavior(),

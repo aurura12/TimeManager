@@ -104,4 +104,22 @@ void main() {
           'Provider 只转发流',
     );
   });
+
+  test('时间块网格只依赖 ScheduleQuery，不再引用 TimeProvider', () {
+    final source = File('lib/widgets/time_grid.dart').readAsStringSync();
+    expect(
+      source.contains('TimeProvider'),
+      isFalse,
+      reason: '网格只该通过 contracts/schedule_query.dart 暴露的读取接口取数据',
+    );
+    expect(
+      source.contains('contracts/schedule_query.dart'),
+      isTrue,
+    );
+  });
+
+  test('TimeProvider 实现 ScheduleQuery 窄接口', () {
+    final source = File('lib/providers/time_provider.dart').readAsStringSync();
+    expect(source.contains('implements ScheduleQuery'), isTrue);
+  });
 }

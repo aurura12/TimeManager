@@ -67,6 +67,7 @@ import '../utils/schedule_view_dates.dart';
 import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
 
+import '../contracts/schedule_query.dart';
 import '../theme/app_semantic_colors.dart';
 
 typedef DailyStatistics = ({double hours, int count});
@@ -515,7 +516,7 @@ class _RemoteViewCacheEntry {
   final DateTime fetchedAt;
 }
 
-class TimeProvider with ChangeNotifier {
+class TimeProvider with ChangeNotifier implements ScheduleQuery {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -1530,6 +1531,7 @@ class TimeProvider with ChangeNotifier {
   /// 按稳定 ID 获取当前目标，供详情页等长生命周期页面实时解析。
   Target? targetById(String id) => _targetState.byId(id);
 
+  @override
   List<Category> get categories => List.unmodifiable(_categories);
 
   /// 首页/选择器里可见的事件。归档项始终排在 [_categories] 末尾，
@@ -1561,6 +1563,7 @@ class TimeProvider with ChangeNotifier {
   int get categoriesRevision => _categoriesRevision;
   int get templatesRevision => _templatesRevision;
   int _slotsRevision = 0;
+  @override
   int get slotsRevision => _slotsRevision;
   final Set<String> _slotsDirty = {}; // 变化的日期 key
   bool _allSlotsDirty = false; // 全量脏标记（用于 _propagateLabelRename 等场景）
@@ -1946,11 +1949,13 @@ class TimeProvider with ChangeNotifier {
     }
   }
 
+  @override
   DateTime get currentDate => _currentDate;
 
   /// 槽位编辑与撤销历史。本类只保留校验、落盘、同步标记这些编排职责。
   final ScheduleEditor _editor = ScheduleEditor();
 
+  @override
   List<TimeSlot> get slots {
     if (!_isInitialLoadFinished) return _generateInitialSlots();
     if (!_isScheduleReady) return const <TimeSlot>[];
@@ -1966,6 +1971,7 @@ class TimeProvider with ChangeNotifier {
 
   /// 获取（必要时生成）指定日期的 144 槽位，供双列视图等按日期渲染使用。
   /// 空槽不会被标记为 dirty，不会触发落盘。
+  @override
   List<TimeSlot> slotsForDate(DateTime date) {
     if (!_isInitialLoadFinished) return _generateInitialSlots();
     if (!_isScheduleReady) return const <TimeSlot>[];
