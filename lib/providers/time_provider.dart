@@ -2262,8 +2262,7 @@ class TimeProvider with ChangeNotifier {
       }
 
       // 只需要可见日期的本地指纹，不必序列化全部历史。
-      final localEntriesByDate =
-          _days.encodedDays(onlyDates: visibleDates);
+      final localEntriesByDate = _days.encodedDays(onlyDates: visibleDates);
       final previousManifest =
           await ScheduleSyncManifestStore.load(selectedUserCode);
       if (!_canContinueScheduleSync(selectedUserCode)) return localChanged;
@@ -3140,33 +3139,25 @@ class TimeProvider with ChangeNotifier {
         for (final dateKey in datesToInspect)
           dateKey: _scheduleGiteeDateRevisions[dateKey] ?? 0,
       };
-      final inspected = <String, ScheduleCheckDateResult>{};
       final inspectList = datesToInspect.toList()..sort();
-      // Contents API 自身也限制并发为 4；按批次读取，避免一次打开同步中心
-      // 就创建大量请求，同时保留远端检查的并发效率。
-      const batchSize = 4;
-      for (var offset = 0; offset < inspectList.length; offset += batchSize) {
-        if (!_canContinueScheduleSync(selectedUserCode)) {
-          return const SyncOperationResult.skipped('日程身份已变化，检查已取消');
-        }
-        final batch = inspectList.skip(offset).take(batchSize);
-        final results = await Future.wait(
-          batch.map(
-            (dateKey) => checkScheduleDate(
-              dependencies: _scheduleSyncDependencies,
-              token: token,
-              userCode: selectedUserCode,
-              dateKey: dateKey,
-              remoteDates: remoteDates,
-              remoteShaByDate: remoteShaByDate,
-              localEntries: localEntriesByDate[dateKey] ?? const [],
-            ),
-          ),
-        );
-        for (var index = 0; index < results.length; index++) {
-          inspected[inspectList[offset + index]] = results[index];
-        }
+      final inspection = await inspectScheduleDates(
+        dateKeys: inspectList,
+        localEntriesByDate: localEntriesByDate,
+        canContinue: () => _canContinueScheduleSync(selectedUserCode),
+        checkDate: (dateKey, localEntries) => checkScheduleDate(
+          dependencies: _scheduleSyncDependencies,
+          token: token,
+          userCode: selectedUserCode,
+          dateKey: dateKey,
+          remoteDates: remoteDates,
+          remoteShaByDate: remoteShaByDate,
+          localEntries: localEntries,
+        ),
+      );
+      if (inspection.cancelled) {
+        return const SyncOperationResult.skipped('日程身份已变化，检查已取消');
       }
+      final inspected = inspection.results;
 
       // 分支判断都在计划器里，这里只执行副作用。
       final plan = planScheduleCheckOutcome(

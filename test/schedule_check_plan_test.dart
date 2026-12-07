@@ -137,4 +137,55 @@ void main() {
     expect(plan.clearPendingDates, [day]);
     expect(plan.pendingKinds.containsKey('2026-08-03'), isFalse);
   });
+
+  group('inspectScheduleDates', () {
+    test('按批次检查并把结果按日期归位', () async {
+      final calls = <String>[];
+      final outcome = await inspectScheduleDates(
+        dateKeys: ['2026-09-01', '2026-09-02', '2026-09-03'],
+        localEntriesByDate: {
+          '2026-09-02': [
+            {'i': 0, 'l': '本地'},
+          ],
+        },
+        checkDate: (dateKey, entries) async {
+          calls.add(dateKey);
+          expect(entries, dateKey == '2026-09-02' ? isNotEmpty : isEmpty);
+          return ScheduleCheckDateResult(remoteSha: 'sha-$dateKey');
+        },
+        batchSize: 2,
+      );
+
+      expect(outcome.cancelled, isFalse);
+      expect(outcome.results.keys,
+          containsAll(['2026-09-01', '2026-09-02', '2026-09-03']));
+      expect(outcome.results['2026-09-03']!.remoteSha, 'sha-2026-09-03');
+      expect(calls, ['2026-09-01', '2026-09-02', '2026-09-03']);
+    });
+
+    test('中途取消时保留已完成的结果并标记 cancelled', () async {
+      var allowedBatches = 1;
+      final outcome = await inspectScheduleDates(
+        dateKeys: ['2026-09-01', '2026-09-02', '2026-09-03'],
+        localEntriesByDate: const {},
+        checkDate: (dateKey, entries) async =>
+            ScheduleCheckDateResult(remoteSha: 'sha-$dateKey'),
+        batchSize: 1,
+        canContinue: () => allowedBatches-- > 0,
+      );
+
+      expect(outcome.cancelled, isTrue);
+      expect(outcome.results.keys, ['2026-09-01']);
+    });
+
+    test('空日期列表直接返回空结果', () async {
+      final outcome = await inspectScheduleDates(
+        dateKeys: const [],
+        localEntriesByDate: const {},
+        checkDate: (dateKey, entries) async => const ScheduleCheckDateResult(),
+      );
+      expect(outcome.cancelled, isFalse);
+      expect(outcome.results, isEmpty);
+    });
+  });
 }

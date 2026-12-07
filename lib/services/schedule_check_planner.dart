@@ -224,3 +224,53 @@ ScheduleCheckPlan planScheduleCheckOutcome({
     remoteShaByDate: shaByDate,
   );
 }
+
+/// 单日检查的调用约定：给定日期与本地载荷，返回远端比对结果。
+typedef ScheduleDateChecker = Future<ScheduleCheckDateResult> Function(
+  String dateKey,
+  List<Map<String, dynamic>> localEntries,
+);
+
+/// 批量检查的结果。[cancelled] 为 true 时只完成了部分日期。
+class ScheduleInspectionOutcome {
+  const ScheduleInspectionOutcome({
+    required this.results,
+    required this.cancelled,
+  });
+
+  final Map<String, ScheduleCheckDateResult> results;
+  final bool cancelled;
+}
+
+/// 按批次并发检查若干日期。
+///
+/// Contents API 自身也限制并发为 4；按批次读取，避免一次打开同步中心就创建
+/// 大量请求，同时保留并发效率。批次之间检查 [canContinue]：身份切换或失焦
+/// 时立即停下，把已完成的结果原样返回，由调用方决定是否采用。
+Future<ScheduleInspectionOutcome> inspectScheduleDates({
+  required List<String> dateKeys,
+  required Map<String, List<Map<String, dynamic>>> localEntriesByDate,
+  required ScheduleDateChecker checkDate,
+  bool Function()? canContinue,
+  int batchSize = 4,
+}) async {
+  final results = <String, ScheduleCheckDateResult>{};
+  for (var offset = 0; offset < dateKeys.length; offset += batchSize) {
+    if (canContinue != null && !canContinue()) {
+      return ScheduleInspectionOutcome(results: results, cancelled: true);
+    }
+    final batch = dateKeys.skip(offset).take(batchSize);
+    final batchResults = await Future.wait(
+      batch.map(
+        (dateKey) => checkDate(
+          dateKey,
+          localEntriesByDate[dateKey] ?? const [],
+        ),
+      ),
+    );
+    for (var index = 0; index < batchResults.length; index++) {
+      results[dateKeys[offset + index]] = batchResults[index];
+    }
+  }
+  return ScheduleInspectionOutcome(results: results, cancelled: false);
+}
