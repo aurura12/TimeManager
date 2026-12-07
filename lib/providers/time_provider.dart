@@ -51,6 +51,7 @@ import '../services/category_rename_propagation.dart';
 import '../services/schedule_diff_message.dart';
 import '../services/schedule_overwrite_journal.dart';
 import '../services/local_store.dart';
+import '../services/local_store_writer.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
 import '../services/schedule_sync_reporter.dart';
@@ -7730,35 +7731,28 @@ class TimeProvider with ChangeNotifier {
     // 1. 保存分类（仅在变化时）
     final categoriesDirtyAtStart = _categoriesDirty;
     if (categoriesDirtyAtStart) {
-      List<String> catList =
-          _categories.map((c) => json.encode(c.toJson())).toList();
-      if (!canPersist() ||
-          !await prefs.setStringList(_identityDataKey('categories'), catList) ||
-          !canPersist()) {
-        return false;
-      }
-      // 分类删除墓碑（id → 删除时间戳）与文档时间戳随分类一并持久化
-      if (!canPersist() ||
-          !await prefs.setString(_identityDataKey('deleted_categories'),
-              json.encode(_deletedCategories)) ||
-          !canPersist()) {
-        return false;
-      }
+      final catList = _categories.map((c) => json.encode(c.toJson())).toList();
       final deletedRelationList = _deletedRelations
           .map((relation) => json.encode(relation.toJson()))
           .toList();
-      if (!canPersist() ||
-          !await prefs.setStringList(
-              _identityDataKey('deleted_relations'), deletedRelationList) ||
-          !canPersist()) {
-        return false;
-      }
-      if (!canPersist() ||
-          !await prefs.setInt(_identityDataKey('categories_doc_updated_at'),
-              _categoriesDocUpdatedAt) ||
-          !canPersist()) {
-        return false;
-      }
+      final writer = LocalStoreWriter(store: prefs, canPersist: canPersist);
+      final saved = await writer.writeAll([
+        PreferenceWrite.stringList(_identityDataKey('categories'), catList),
+        // 分类删除墓碑（id → 删除时间戳）与文档时间戳随分类一并持久化
+        PreferenceWrite.string(
+          _identityDataKey('deleted_categories'),
+          json.encode(_deletedCategories),
+        ),
+        PreferenceWrite.stringList(
+          _identityDataKey('deleted_relations'),
+          deletedRelationList,
+        ),
+        PreferenceWrite.intValue(
+          _identityDataKey('categories_doc_updated_at'),
+          _categoriesDocUpdatedAt,
+        ),
+      ]);
+      if (!saved) return false;
       if (_saveRequestRevision == requestRevision) {
         _categoriesDirty = false;
       }
@@ -7767,29 +7761,20 @@ class TimeProvider with ChangeNotifier {
     // 2. 保存目标（仅在变化时）
     final targetsDirtyAtStart = _targetsDirty;
     if (targetsDirtyAtStart) {
-      List<String> targetList =
-          _targets.map((t) => json.encode(t.toJson())).toList();
-      if (!canPersist() ||
-          !await prefs.setStringList(_identityDataKey('targets'), targetList) ||
-          !canPersist()) {
-        return false;
-      }
-      if (!canPersist() ||
-          !await prefs.setString(
-            _identityDataKey('deleted_targets'),
-            json.encode(_deletedTargets),
-          ) ||
-          !canPersist()) {
-        return false;
-      }
-      if (!canPersist() ||
-          !await prefs.setInt(
-            _identityDataKey('targets_doc_updated_at'),
-            _targetsDocUpdatedAt,
-          ) ||
-          !canPersist()) {
-        return false;
-      }
+      final targetList = _targets.map((t) => json.encode(t.toJson())).toList();
+      final writer = LocalStoreWriter(store: prefs, canPersist: canPersist);
+      final saved = await writer.writeAll([
+        PreferenceWrite.stringList(_identityDataKey('targets'), targetList),
+        PreferenceWrite.string(
+          _identityDataKey('deleted_targets'),
+          json.encode(_deletedTargets),
+        ),
+        PreferenceWrite.intValue(
+          _identityDataKey('targets_doc_updated_at'),
+          _targetsDocUpdatedAt,
+        ),
+      ]);
+      if (!saved) return false;
       if (_saveRequestRevision == requestRevision) {
         _targetsDirty = false;
       }
@@ -7811,10 +7796,10 @@ class TimeProvider with ChangeNotifier {
       });
       // 大 JSON 编码移入后台 isolate，避免主线程阻塞
       final encoded = await compute(_encodeSlotsJson, slotsJson);
-      if (!canPersist()) return false;
-      if (!canPersist() ||
-          !await prefs.setString(_identityDataKey('daily_slots'), encoded) ||
-          !canPersist()) {
+      final writer = LocalStoreWriter(store: prefs, canPersist: canPersist);
+      if (!await writer.writeAll([
+        PreferenceWrite.string(_identityDataKey('daily_slots'), encoded),
+      ])) {
         return false;
       }
       slotsChanged = true;
