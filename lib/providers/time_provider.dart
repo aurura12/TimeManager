@@ -51,6 +51,7 @@ import '../services/schedule_diff_message.dart';
 import '../services/schedule_overwrite_journal.dart';
 import '../services/local_store.dart';
 import '../services/local_store_writer.dart';
+import '../services/schedule_save_writer.dart';
 import '../services/preference_decoder.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
@@ -7621,201 +7622,196 @@ class TimeProvider
     final prefs = await _store();
     if (!_isScheduleReady || !canPersist()) return false;
 
-    // 1. 保存分类（仅在变化时）
+    // 先拍下各域的脏标记：写入期间产生的新编辑要保留给下一次保存。
     final categoriesDirtyAtStart = _categoriesDirty;
-    if (categoriesDirtyAtStart) {
-      final catList = _categories.map((c) => json.encode(c.toJson())).toList();
-      final deletedRelationList = _deletedRelations
-          .map((relation) => json.encode(relation.toJson()))
-          .toList();
-      final writer = LocalStoreWriter(store: prefs, canPersist: canPersist);
-      final saved = await writer.writeAll([
-        PreferenceWrite.stringList(_identityDataKey('categories'), catList),
-        // 分类删除墓碑（id → 删除时间戳）与文档时间戳随分类一并持久化
-        PreferenceWrite.string(
-          _identityDataKey('deleted_categories'),
-          json.encode(_deletedCategories),
-        ),
-        PreferenceWrite.stringList(
-          _identityDataKey('deleted_relations'),
-          deletedRelationList,
-        ),
-        PreferenceWrite.intValue(
-          _identityDataKey('categories_doc_updated_at'),
-          _categoriesDocUpdatedAt,
-        ),
-      ]);
-      if (!saved) return false;
-      if (_saveRequestRevision == requestRevision) {
-        _categoriesDirty = false;
-      }
-    }
-
-    // 2. 保存目标（仅在变化时）
     final targetsDirtyAtStart = _targetsDirty;
-    if (targetsDirtyAtStart) {
-      final targetList = _targets.map((t) => json.encode(t.toJson())).toList();
-      final writer = LocalStoreWriter(store: prefs, canPersist: canPersist);
-      final saved = await writer.writeAll([
-        PreferenceWrite.stringList(_identityDataKey('targets'), targetList),
-        PreferenceWrite.string(
-          _identityDataKey('deleted_targets'),
-          json.encode(_deletedTargets),
-        ),
-        PreferenceWrite.intValue(
-          _identityDataKey('targets_doc_updated_at'),
-          _targetsDocUpdatedAt,
-        ),
-      ]);
-      if (!saved) return false;
-      if (_saveRequestRevision == requestRevision) {
-        _targetsDirty = false;
-      }
-    }
-
-    // 3. 保存时间块（仅保存变化的日期）
-    bool slotsChanged = false;
     final allSlotsDirtyAtStart = _allSlotsDirty;
     final dirtyDatesAtStart = Set<String>.from(_slotsDirty);
     final slotsRevisionAtStart = _slotsRevision;
-    if (allSlotsDirtyAtStart) {
-      // 全量保存所有时间块
-      Map<String, dynamic> slotsJson = {};
-      _days.forEach((dateKey, daySlots) {
-        final recordedSlots = ScheduleDayStore.encodeDay(daySlots);
-        if (recordedSlots.isNotEmpty) {
-          slotsJson[dateKey] = recordedSlots;
-        }
-      });
-      // 大 JSON 编码移入后台 isolate，避免主线程阻塞
-      final encoded = await compute(_encodeSlotsJson, slotsJson);
-      final writer = LocalStoreWriter(store: prefs, canPersist: canPersist);
-      if (!await writer.writeAll([
-        PreferenceWrite.string(_identityDataKey('daily_slots'), encoded),
-      ])) {
-        return false;
-      }
-      slotsChanged = true;
-      if (_saveRequestRevision == requestRevision &&
-          _slotsRevision == slotsRevisionAtStart) {
+    final templatesDirtyAtStart = _templatesDirty;
+    final calendarDirtyAtStart = _calendarDirty;
+    final syncDirtyAtStart = _syncDirty;
+    final expandDirtyAtStart = _categoryExpandDirty;
+
+    final writer = ScheduleSaveWriter(store: prefs, canPersist: canPersist);
+    final report = await writer.write(ScheduleSaveBatch(
+      // 1. 分类（含删除墓碑与文档时间戳）
+      categories: categoriesDirtyAtStart
+          ? () async => [
+                PreferenceWrite.stringList(
+                  _identityDataKey('categories'),
+                  _categories.map((c) => json.encode(c.toJson())).toList(),
+                ),
+                // 分类删除墓碑（id → 删除时间戳）与文档时间戳随分类一并持久化
+                PreferenceWrite.string(
+                  _identityDataKey('deleted_categories'),
+                  json.encode(_deletedCategories),
+                ),
+                PreferenceWrite.stringList(
+                  _identityDataKey('deleted_relations'),
+                  _deletedRelations
+                      .map((relation) => json.encode(relation.toJson()))
+                      .toList(),
+                ),
+                PreferenceWrite.intValue(
+                  _identityDataKey('categories_doc_updated_at'),
+                  _categoriesDocUpdatedAt,
+                ),
+              ]
+          : null,
+      // 2. 目标（含删除墓碑与文档时间戳）
+      targets: targetsDirtyAtStart
+          ? () async => [
+                PreferenceWrite.stringList(
+                  _identityDataKey('targets'),
+                  _targets.map((t) => json.encode(t.toJson())).toList(),
+                ),
+                PreferenceWrite.string(
+                  _identityDataKey('deleted_targets'),
+                  json.encode(_deletedTargets),
+                ),
+                PreferenceWrite.intValue(
+                  _identityDataKey('targets_doc_updated_at'),
+                  _targetsDocUpdatedAt,
+                ),
+              ]
+          : null,
+      // 3. 时间块：全量或按脏日期增量，大 JSON 编码放后台 isolate
+      slots: (allSlotsDirtyAtStart || dirtyDatesAtStart.isNotEmpty)
+          ? () async {
+              if (allSlotsDirtyAtStart) {
+                final slotsJson = <String, dynamic>{};
+                _days.forEach((dateKey, daySlots) {
+                  final recordedSlots = ScheduleDayStore.encodeDay(daySlots);
+                  if (recordedSlots.isNotEmpty) {
+                    slotsJson[dateKey] = recordedSlots;
+                  }
+                });
+                final encoded = await compute(_encodeSlotsJson, slotsJson);
+                return [
+                  PreferenceWrite.string(
+                    _identityDataKey('daily_slots'),
+                    encoded,
+                  ),
+                ];
+              }
+              final changedDays = <String, List<Map<String, dynamic>>>{
+                for (final dateKey in dirtyDatesAtStart)
+                  dateKey: _days[dateKey] == null
+                      ? <Map<String, dynamic>>[]
+                      : ScheduleDayStore.encodeDay(_days[dateKey]!),
+              };
+              final encoded = await compute(
+                encodeScheduleJsonPatch,
+                ScheduleJsonPatch(
+                  existingJson:
+                      prefs.getString(_identityDataKey('daily_slots')),
+                  changedDays: changedDays,
+                ),
+              );
+              return [
+                PreferenceWrite.string(
+                  _identityDataKey('daily_slots'),
+                  encoded,
+                ),
+              ];
+            }
+          : null,
+      // 4. 日程模板
+      templates: templatesDirtyAtStart
+          ? () async => [
+                PreferenceWrite.string(
+                  _identityDataKey('schedule_templates'),
+                  json.encode(_templates.map((t) => t.toJson()).toList()),
+                ),
+              ]
+          : null,
+      // 5. 已忽略的 Google 日历导入
+      calendar: calendarDirtyAtStart
+          ? () async {
+              final ignoredJson = <String, dynamic>{};
+              _ignoredCalendarImports.forEach((dateKey, ids) {
+                if (ids.isNotEmpty) ignoredJson[dateKey] = ids.toList();
+              });
+              return [
+                PreferenceWrite.string(
+                  _identityDataKey('ignored_calendar_imports'),
+                  json.encode(ignoredJson),
+                ),
+              ];
+            }
+          : null,
+      // 6. 待同步日期与身份归属
+      sync: syncDirtyAtStart
+          ? () async => [
+                PreferenceWrite.stringList(
+                  _identityDataKey('pending_gitee_sync_dates'),
+                  pendingGiteeSyncDates.toList()..sort(),
+                ),
+                PreferenceWrite.stringList(
+                  _identityDataKey('pending_google_sync_dates'),
+                  pendingGoogleSyncDates.toList()..sort(),
+                ),
+                PreferenceWrite.stringList(
+                  _identityDataKey('pending_sync_dates'),
+                  _pendingSyncState.allDates.toList()..sort(),
+                ),
+                // 每个待同步日期的身份归属（桌面端队列跨身份共享，重启后要靠它判断能否自动补推）
+                PreferenceWrite.string(
+                  _identityDataKey('pending_gitee_sync_owners'),
+                  json.encode(_pendingGiteeOwnerByDate.map(
+                    (dateKey, codes) =>
+                        MapEntry(dateKey, codes.toList()..sort()),
+                  )),
+                ),
+              ]
+          : null,
+      // 7. 分类展开状态（体积小，但只在变化时写）
+      expand: expandDirtyAtStart
+          ? () async => [
+                PreferenceWrite.string(
+                  _identityDataKey('category_expand_states'),
+                  json.encode(_categoryExpandStates),
+                ),
+              ]
+          : null,
+    ));
+    if (!report.success) return false;
+
+    if (report.completedSection(ScheduleSaveSection.categories) &&
+        _saveRequestRevision == requestRevision) {
+      _categoriesDirty = false;
+    }
+    if (report.completedSection(ScheduleSaveSection.targets) &&
+        _saveRequestRevision == requestRevision) {
+      _targetsDirty = false;
+    }
+    final slotsChanged = report.completedSection(ScheduleSaveSection.slots);
+    if (slotsChanged &&
+        _saveRequestRevision == requestRevision &&
+        _slotsRevision == slotsRevisionAtStart) {
+      if (allSlotsDirtyAtStart) {
         _allSlotsDirty = false;
         _slotsDirty.clear();
-      }
-    } else if (dirtyDatesAtStart.isNotEmpty) {
-      // 增量保存：先对本次请求的脏日期做快照，成功后再清理，
-      // 保存期间产生的新修改会保留给下一次保存。
-      final changedDays = <String, List<Map<String, dynamic>>>{
-        for (final dateKey in dirtyDatesAtStart)
-          dateKey: _days[dateKey] == null
-              ? <Map<String, dynamic>>[]
-              : ScheduleDayStore.encodeDay(_days[dateKey]!),
-      };
-      final encoded = await compute(
-        encodeScheduleJsonPatch,
-        ScheduleJsonPatch(
-          existingJson: prefs.getString(_identityDataKey('daily_slots')),
-          changedDays: changedDays,
-        ),
-      );
-      if (!canPersist() ||
-          !await prefs.setString(_identityDataKey('daily_slots'), encoded) ||
-          !canPersist()) {
-        return false;
-      }
-      slotsChanged = true;
-      if (_saveRequestRevision == requestRevision &&
-          _slotsRevision == slotsRevisionAtStart) {
+      } else {
         _slotsDirty.removeAll(dirtyDatesAtStart);
       }
     }
-
-    // 4. 日程模板（仅在变化时）
-    final templatesDirtyAtStart = _templatesDirty;
-    if (templatesDirtyAtStart) {
-      if (!canPersist() ||
-          !await prefs.setString(
-            _identityDataKey('schedule_templates'),
-            json.encode(_templates.map((t) => t.toJson()).toList()),
-          ) ||
-          !canPersist()) {
-        return false;
-      }
-      if (_saveRequestRevision == requestRevision) {
-        _templatesDirty = false;
-      }
+    if (report.completedSection(ScheduleSaveSection.templates) &&
+        _saveRequestRevision == requestRevision) {
+      _templatesDirty = false;
     }
-
-    // 5. 已忽略的 Google 日历导入（仅在变化时）
-    final calendarDirtyAtStart = _calendarDirty;
-    if (calendarDirtyAtStart) {
-      final ignoredJson = <String, dynamic>{};
-      _ignoredCalendarImports.forEach((dateKey, ids) {
-        if (ids.isNotEmpty) ignoredJson[dateKey] = ids.toList();
-      });
-      if (!canPersist() ||
-          !await prefs.setString(_identityDataKey('ignored_calendar_imports'),
-              json.encode(ignoredJson)) ||
-          !canPersist()) {
-        return false;
-      }
-      if (_saveRequestRevision == requestRevision) {
-        _calendarDirty = false;
-      }
+    if (report.completedSection(ScheduleSaveSection.calendar) &&
+        _saveRequestRevision == requestRevision) {
+      _calendarDirty = false;
     }
-
-    // 6. 待同步日期（仅在变化时）
-    final syncDirtyAtStart = _syncDirty;
-    if (syncDirtyAtStart) {
-      final allPendingDates = _pendingSyncState.allDates.toList()..sort();
-      final giteePendingDates = pendingGiteeSyncDates.toList()..sort();
-      final googlePendingDates = pendingGoogleSyncDates.toList()..sort();
-      if (!canPersist() ||
-          !await prefs.setStringList(
-              _identityDataKey('pending_gitee_sync_dates'),
-              giteePendingDates) ||
-          !canPersist()) {
-        return false;
-      }
-      if (!canPersist() ||
-          !await prefs.setStringList(
-              _identityDataKey('pending_google_sync_dates'),
-              googlePendingDates) ||
-          !canPersist()) {
-        return false;
-      }
-      if (!canPersist() ||
-          !await prefs.setStringList(
-              _identityDataKey('pending_sync_dates'), allPendingDates) ||
-          !canPersist()) {
-        return false;
-      }
-      // 每个待同步日期的身份归属（桌面端队列跨身份共享，重启后要靠它判断能否自动补推）
-      if (!canPersist() ||
-          !await prefs.setString(
-              _identityDataKey('pending_gitee_sync_owners'),
-              json.encode(_pendingGiteeOwnerByDate.map(
-                (dateKey, codes) => MapEntry(dateKey, codes.toList()..sort()),
-              ))) ||
-          !canPersist()) {
-        return false;
-      }
-      if (_saveRequestRevision == requestRevision) {
-        _syncDirty = false;
-      }
+    if (report.completedSection(ScheduleSaveSection.sync) &&
+        _saveRequestRevision == requestRevision) {
+      _syncDirty = false;
     }
-
-    // 7. 分类展开状态（仅变化时写，体积小）
-    final expandChanged = _categoryExpandDirty;
-    if (expandChanged) {
-      if (!canPersist() ||
-          !await prefs.setString(_identityDataKey('category_expand_states'),
-              json.encode(_categoryExpandStates)) ||
-          !canPersist()) {
-        return false;
-      }
-      if (_saveRequestRevision == requestRevision) {
-        _categoryExpandDirty = false;
-      }
+    final expandChanged = report.completedSection(ScheduleSaveSection.expand);
+    if (expandChanged && _saveRequestRevision == requestRevision) {
+      _categoryExpandDirty = false;
     }
 
     // 小组件只在 slots 或展开状态实际变化时刷新，
