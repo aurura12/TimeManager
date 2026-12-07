@@ -72,7 +72,9 @@ import '../contracts/schedule_query.dart';
 import '../contracts/category_sidebar_view.dart';
 import '../contracts/target_stats_query.dart';
 import '../models/daily_statistics.dart';
+import '../models/event_history_item.dart';
 import '../services/event_attribution_index.dart';
+import '../services/event_history_service.dart';
 import '../services/schedule_statistics_service.dart';
 import '../theme/app_semantic_colors.dart';
 
@@ -374,13 +376,6 @@ class CategoryMutationResult {
 
   bool get isSuccess => status == CategoryMutationStatus.success;
 }
-
-typedef EventHistoryItem = ({
-  String range,
-  String label,
-  String? parentName,
-  bool isParentEvent,
-});
 
 /// An immutable full replacement used by the serialized save queue.
 /// It keeps an overwrite candidate invisible to listeners until the save and
@@ -1502,6 +1497,14 @@ class TimeProvider
     recordedDateKeys: () => _days.dateKeys,
     categories: () => _categories,
     deletedRelations: () => _effectiveDeletedRelations(),
+  );
+
+  late final EventHistoryService _eventHistory = EventHistoryService(
+    slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
+    dateKeys: () => _days.dateKeys,
+    categories: () => _categories,
+    deletedRelations: () => _effectiveDeletedRelations(),
+    isDeletedEventName: isDeletedEventName,
   );
 
   // --- 标签到分类ID映射缓存 ---
@@ -7229,13 +7232,6 @@ class TimeProvider
         .toSet();
   }
 
-  String _deletedRelationParentName(DeletedEventRelation relation) {
-    for (final category in _categories) {
-      if (category.id == relation.categoryId) return category.name;
-    }
-    return relation.parentName;
-  }
-
   bool isDeletedEventName(String eventName) {
     if (eventName == deletedCategoryName) return true;
     if (_liveCategoryLabels().contains(eventName)) return false;
@@ -9368,117 +9364,14 @@ class TimeProvider
       _statistics.occurrenceCounts(start, end);
 
   Map<String, List<EventHistoryItem>> getEventHistory(
-      String eventName, int tabIndex,
-      {bool groupDeleted = true, bool includeDeleted = true}) {
-    final history = <String, List<EventHistoryItem>>{};
-
-    // 确定起始日期
-    DateTime now = DateTime.now();
-    DateTime start;
-    if (tabIndex == 0) {
-      start = DateTime(now.year, now.month, now.day);
-    } else if (tabIndex == 1) {
-      start = now.subtract(const Duration(days: 7));
-    } else if (tabIndex == 2) {
-      // 近一月：取上个月的同一天；若该日在上个月不存在（如 3/31 → 2 月
-      // 只有 28/29 天），则取上个月最后一天，避免 DateTime 归一化把窗口错位
-      final lastMonthLastDay = DateTime(now.year, now.month, 0); // 上个月最后一天
-      start = now.day <= lastMonthLastDay.day
-          ? DateTime(now.year, now.month - 1, now.day)
-          : lastMonthLastDay;
-    } else {
-      // 全部历史：从最早有数据的日期开始
-      if (_days.isEmpty) {
-        start = now;
-      } else {
-        final keys = _days.dateKeys.toList()..sort();
-        final first = keys.first.split('-');
-        final y = int.tryParse(first[0]) ?? now.year;
-        final m = int.tryParse(first.length > 1 ? first[1] : '') ?? 1;
-        final d = int.tryParse(first.length > 2 ? first[2] : '') ?? 1;
-        start = DateTime(y, m, d);
-      }
-    }
-
-    final index =
-        EventAttributionIndex(_categories, _effectiveDeletedRelations());
-    final deletedOnly = isDeletedEventName(eventName);
-    final eventHasLiveLabel = _liveCategoryLabels().contains(eventName);
-    Category? parentCategory;
-    for (final category in _categories) {
-      if (category.name == eventName &&
-          category.name != temporaryCategoryName) {
-        parentCategory = category;
-        break;
-      }
-    }
-    bool matches(TimeSlot slot) {
-      final label = slot.label;
-      if (!slot.recorded || label == null) return false;
-      final attribution = index.resolve(label, slot.categoryId);
-      if (eventName == temporaryCategoryName) {
-        return attribution.category == null && attribution.deleted == null;
-      }
-      if (eventName == deletedCategoryName) {
-        return attribution.deleted != null;
-      }
-      if (parentCategory != null) {
-        return attribution.category?.id == parentCategory.id;
-      }
-      if (label != eventName) return false;
-      if (deletedOnly) return attribution.deleted != null;
-      if (attribution.category != null) return true;
-      if (attribution.deleted != null) return includeDeleted && !groupDeleted;
-      return !eventHasLiveLabel;
-    }
-
-    // 遍历日期
-    for (int i = 0; i <= now.difference(start).inDays; i++) {
-      DateTime date = now.subtract(Duration(days: i));
-      String dateKey = _getDateKey(date);
-
-      if (_days.containsKey(dateKey)) {
-        List<TimeSlot> daySlots = _days[dateKey]!;
-        final ranges = <EventHistoryItem>[];
-
-        int j = 0;
-        while (j < daySlots.length) {
-          if (matches(daySlots[j])) {
-            final blockLabel = daySlots[j].label!;
-            final blockCategoryId = daySlots[j].categoryId;
-            int startIdx = j;
-            while (j < daySlots.length &&
-                matches(daySlots[j]) &&
-                daySlots[j].label == blockLabel &&
-                daySlots[j].categoryId == blockCategoryId) {
-              j++;
-            }
-            // 转换索引为时间字符串，例如 "08:00 - 08:30"
-            String startT =
-                "${(startIdx ~/ 6).toString().padLeft(2, '0')}:${(startIdx % 6 * 10).toString().padLeft(2, '0')}";
-            String endT =
-                "${(j ~/ 6).toString().padLeft(2, '0')}:${(j % 6 * 10).toString().padLeft(2, '0')}";
-            final relation = index.resolve(blockLabel, blockCategoryId).deleted;
-            ranges.add((
-              range: "$startT - $endT",
-              label: blockLabel,
-              parentName: relation == null
-                  ? null
-                  : _deletedRelationParentName(relation),
-              isParentEvent: relation?.isParentEvent ?? false,
-            ));
-          } else {
-            j++;
-          }
-        }
-
-        if (ranges.isNotEmpty) {
-          history["${date.month}月${date.day}日"] = ranges;
-        }
-      }
-    }
-    return history;
-  }
+          String eventName, int tabIndex,
+          {bool groupDeleted = true, bool includeDeleted = true}) =>
+      _eventHistory.build(
+        eventName,
+        tabIndex,
+        groupDeleted: groupDeleted,
+        includeDeleted: includeDeleted,
+      );
 
   Category? findCategoryById(String? id) {
     if (id == null || id.isEmpty) return null;

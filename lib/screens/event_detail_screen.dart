@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import '../models/event_history_item.dart';
 import '../providers/time_provider.dart';
 
 import '../theme/app_semantic_colors.dart';
