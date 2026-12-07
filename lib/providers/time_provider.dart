@@ -4,6 +4,8 @@ import '../models/backup_models.dart';
 import '../models/time_slot.dart'; // 确保导入了模型
 import '../models/time_slot_resize.dart';
 import '../models/category.dart';
+import '../models/category_state.dart';
+import '../models/category_labels.dart' as category_labels;
 import 'dart:convert';
 import '../services/google_calendar_service.dart';
 import '../models/feishu_calendar_models.dart';
@@ -622,16 +624,15 @@ class TimeProvider with ChangeNotifier {
       'schedule_overwrite_transaction_journal';
 
   /// 临时事件保留名：首页"临时"按钮分类，也是父事件视图中无归属事件的聚合项名称
-  static const String temporaryCategoryName = '临时';
+  static const String temporaryCategoryName =
+      category_labels.temporaryCategoryName;
 
   /// 已删除事件的聚合展示名，禁止作为真实分类或子事件名
-  static const String deletedCategoryName = '已删除';
+  static const String deletedCategoryName =
+      category_labels.deletedCategoryName;
 
-  static bool isReservedCategoryLabel(String label) {
-    final normalized = label.trim();
-    return normalized == temporaryCategoryName ||
-        normalized == deletedCategoryName;
-  }
+  static bool isReservedCategoryLabel(String label) =>
+      category_labels.isReservedCategoryLabel(label);
 
   Timer? _debounceTimer;
   Timer? _localSaveTimer;
@@ -1538,18 +1539,32 @@ class TimeProvider with ChangeNotifier {
   bool get hasPendingSyncForCurrentDate =>
       pendingSyncDates.contains(_getDateKey(_currentDate));
 
-  // 分类展开状态持久化（以 Category ID 为 key，避免拖动排序时错位）
-  Map<String, bool> _categoryExpandStates = {};
-  bool _categoryExpandDirty = false; // 展开状态是否已变化，变化时才写盘
+  // 分类域的状态（列表 / 墓碑 / 文档时间 / 脏标记 / 归属身份 / 展开态）由
+  // 纯状态类持有。下面是桥接：Provider 内部与备份快照仍按原字段名访问，
+  // 所以这次拆分不改任何调用点，等领域编排搬完再换成直接访问。
+  final CategoryState _categoryState = CategoryState();
+  List<Category> get _categories => _categoryState.categories;
+  set _categories(List<Category> value) => _categoryState.categories = value;
+  Map<String, int> get _deletedCategories =>
+      _categoryState.deletedCategories;
+  Map<String, bool> get _categoryExpandStates => _categoryState.expandStates;
+  set _categoryExpandStates(Map<String, bool> value) =>
+      _categoryState.expandStates = value;
+  int get _categoriesDocUpdatedAt => _categoryState.docUpdatedAt;
+  set _categoriesDocUpdatedAt(int value) => _categoryState.docUpdatedAt = value;
+  bool get _categoriesDirty => _categoryState.dirty;
+  set _categoriesDirty(bool value) => _categoryState.dirty = value;
+  String get _categoriesUserCode => _categoryState.userCode;
+  set _categoriesUserCode(String value) => _categoryState.userCode = value;
+  bool get _categoryExpandDirty => _categoryState.expandDirty;
+  set _categoryExpandDirty(bool value) => _categoryState.expandDirty = value;
 
-  bool getCategoryExpandState(String categoryId) {
-    return _categoryExpandStates[categoryId] ?? true; // 默认展开
-  }
+  bool getCategoryExpandState(String categoryId) =>
+      _categoryState.expandState(categoryId);
 
   void setCategoryExpandState(String categoryId, bool isExpanded) {
     if (!_allowScheduleMutation()) return;
-    _categoryExpandStates[categoryId] = isExpanded;
-    _categoryExpandDirty = true;
+    _categoryState.setExpandState(categoryId, isExpanded);
     _categoriesRevision++;
     notifyListeners();
     _saveData();
@@ -1611,18 +1626,16 @@ class TimeProvider with ChangeNotifier {
   /// 按稳定 ID 获取当前目标，供详情页等长生命周期页面实时解析。
   Target? targetById(String id) => _targetState.byId(id);
 
-  // 分类列表移至 Provider 管理
-  List<Category> _categories = [];
   List<Category> get categories => List.unmodifiable(_categories);
 
   /// 首页/选择器里可见的事件。归档项始终排在 [_categories] 末尾，
   /// 所以这里就是完整列表的前缀，拖拽下标可以直接复用。
   List<Category> get activeCategories =>
-      List.unmodifiable(_categories.where((category) => !category.archived));
+      List.unmodifiable(_categoryState.active);
 
   /// 「已归档」页展示的事件；归档只隐藏入口，分类本身仍参与归属与统计。
   List<Category> get archivedCategories =>
-      List.unmodifiable(_categories.where((category) => category.archived));
+      List.unmodifiable(_categoryState.archived);
 
   /// 模板域的状态（列表 / 脏标记 / 版本号）由纯状态类持有。
   ///
@@ -1640,7 +1653,6 @@ class TimeProvider with ChangeNotifier {
   int get startHour => _startHour;
 
   // --- 增量保存脏标记 ---
-  bool _categoriesDirty = false;
   int _categoriesRevision = 0;
   int get categoriesRevision => _categoriesRevision;
   int get templatesRevision => _templatesRevision;
@@ -3892,17 +3904,8 @@ class TimeProvider with ChangeNotifier {
   bool _targetsGiteeSyncing = false;
   bool _targetsGiteePending = false;
 
-  /// 分类删除墓碑：id → 删除时间戳（毫秒）
-  final Map<String, int> _deletedCategories = {};
-
   /// 已删除事件的本地父子关系快照；不参与远端分类文档同步。
   final List<DeletedEventRelation> _deletedRelations = [];
-
-  /// 分类文档最后修改时间（毫秒），用于合并顺序基准与首次同步判断
-  int _categoriesDocUpdatedAt = 0;
-
-  /// 分类修改发生时归属的身份（捕获当前 scheduleUser.code，避免切身份后错写）
-  String _categoriesUserCode = '';
 
 
 
@@ -7555,53 +7558,8 @@ class TimeProvider with ChangeNotifier {
   String? categoryValidationError(
     Category category, {
     int? editingIndex,
-  }) {
-    final normalized = _normalizeCategoryForStorage(category);
-    if (normalized.name.isEmpty) return '事件名称不能为空';
-    if (_containsReservedCategoryLabel(normalized)) {
-      return '“临时”和“已删除”为系统保留名称，不能用于真实事件';
-    }
-
-    final nameKey = _categoryLabelKey(normalized.name);
-    final existingCategory = editingIndex != null &&
-            editingIndex >= 0 &&
-            editingIndex < _categories.length
-        ? _normalizeCategoryForStorage(_categories[editingIndex])
-        : null;
-    final nameUnchanged = existingCategory != null &&
-        _categoryLabelKey(existingCategory.name) == nameKey;
-    if (!nameUnchanged) {
-      for (var i = 0; i < _categories.length; i++) {
-        if (i == editingIndex) continue;
-        if (_categoryLabelKey(_categories[i].name) == nameKey) {
-          return '事件“${normalized.name}”已存在，请使用其他名称';
-        }
-      }
-    }
-
-    final childrenUnchanged = existingCategory != null &&
-        _stringListEquals(
-          existingCategory.subCategories,
-          normalized.subCategories,
-        ) &&
-        _stringListEquals(
-          existingCategory.hiddenSubCategories,
-          normalized.hiddenSubCategories,
-        );
-    if (!childrenUnchanged) {
-      final subKeys = <String>{};
-      for (final subCategory in [
-        ...normalized.subCategories,
-        ...normalized.hiddenSubCategories,
-      ]) {
-        if (subCategory.isEmpty) return '子事件名称不能为空';
-        if (!subKeys.add(_categoryLabelKey(subCategory))) {
-          return '子事件“$subCategory”重复，请保留一个';
-        }
-      }
-    }
-    return null;
-  }
+  }) =>
+      _categoryState.validate(category, editingIndex: editingIndex);
 
   /// 返回分类新增的明确结果。
   CategoryMutationResult addCategoryWithResult(Category category) {
@@ -7616,15 +7574,8 @@ class TimeProvider with ChangeNotifier {
       return CategoryMutationResult.validationError(validationError);
     }
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final stored = normalized.updatedAt <= 0
-        ? normalized.copyWith(updatedAt: nowMs)
-        : normalized;
     // 归档项固定在列表末尾，新事件插到未归档区末尾，避免一创建就掉进归档区。
-    final insertIndex = _categories.indexWhere((category) => category.archived);
-    _categories.insert(
-      insertIndex < 0 ? _categories.length : insertIndex,
-      stored,
-    );
+    _categoryState.insert(normalized, nowMs: nowMs);
     _removeDeletedRelationsForEvent(normalized.name,
         categoryId: normalized.id, isParentEvent: true);
     for (final sub in {
@@ -7787,8 +7738,11 @@ class TimeProvider with ChangeNotifier {
           categoryId: categoryId, isParentEvent: false);
     }
 
-    _categories[index] =
-        normalized.copyWith(updatedAt: DateTime.now().millisecondsSinceEpoch);
+    _categoryState.replaceAt(
+      index,
+      normalized,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
     _markCategoriesChanged();
     _markCategoriesGiteePending();
     _invalidateLabelCategoryIdCache(); // 清除缓存
@@ -7805,13 +7759,10 @@ class TimeProvider with ChangeNotifier {
     if (!_allowScheduleMutation()) return;
     if (catIndex < 0 || catIndex >= _categories.length) return;
     final cat = _categories[catIndex];
-    final newSubs = List<String>.from(cat.subCategories)..remove(subCategory);
-    final newHidden = List<String>.from(cat.hiddenSubCategories)
-      ..add(subCategory);
-    _categories[catIndex] = cat.copyWith(
-      subCategories: newSubs,
-      hiddenSubCategories: newHidden,
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    _categoryState.hideSub(
+      catIndex,
+      subCategory,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
     );
     _removeDeletedRelationsForEvent(subCategory,
         categoryId: cat.id, isParentEvent: false);
@@ -7825,13 +7776,10 @@ class TimeProvider with ChangeNotifier {
     if (!_allowScheduleMutation()) return;
     if (catIndex < 0 || catIndex >= _categories.length) return;
     final cat = _categories[catIndex];
-    final newHidden = List<String>.from(cat.hiddenSubCategories)
-      ..remove(subCategory);
-    final newSubs = List<String>.from(cat.subCategories)..add(subCategory);
-    _categories[catIndex] = cat.copyWith(
-      subCategories: newSubs,
-      hiddenSubCategories: newHidden,
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    _categoryState.restoreSub(
+      catIndex,
+      subCategory,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
     );
     _removeDeletedRelationsForEvent(subCategory,
         categoryId: cat.id, isParentEvent: false);
@@ -7873,25 +7821,8 @@ class TimeProvider with ChangeNotifier {
   Map<String, String> _labelToCategoryIdMap() {
     if (_labelCategoryIdCache != null) return _labelCategoryIdCache!;
 
-    final map = <String, String>{};
+    final map = _categoryState.labelIndex();
     final ambiguous = <String>{};
-    void add(String label, String categoryId) {
-      if (ambiguous.contains(label)) return;
-      final previous = map[label];
-      if (previous != null && previous != categoryId) {
-        map.remove(label);
-        ambiguous.add(label);
-      } else {
-        map[label] = categoryId;
-      }
-    }
-
-    for (final cat in _categories) {
-      add(cat.name, cat.id);
-      for (final sub in [...cat.subCategories, ...cat.hiddenSubCategories]) {
-        add(sub, cat.id);
-      }
-    }
     // 缺少父 ID 的旧记录可能属于已删除的同名事件，不能擅自归给存活分类。
     for (final relation in _effectiveDeletedRelations()) {
       if (map.containsKey(relation.eventName)) {
@@ -7910,10 +7841,7 @@ class TimeProvider with ChangeNotifier {
 
   Map<String, Category> _categoryIdMap() {
     if (_categoryIdMapCache != null) return _categoryIdMapCache!;
-    final map = <String, Category>{};
-    for (final cat in _categories) {
-      map[cat.id] = cat;
-    }
+    final map = _categoryState.idIndex();
     _categoryIdMapCache = map;
     return map;
   }
@@ -8174,20 +8102,10 @@ class TimeProvider with ChangeNotifier {
         index.resolve(eventName, slot.categoryId).deleted != null));
   }
 
-  bool _containsReservedCategoryLabel(Category category) {
-    final labels = <String>{
-      category.name,
-      ...category.subCategories,
-      ...category.hiddenSubCategories,
-    };
-    return labels.any(isReservedCategoryLabel);
-  }
-
   static String _categoryLabelKey(String value) => categoryLabelKey(value);
 
-  Category _normalizeCategoryForStorage(Category category) {
-    return trimCategoryForStorage(category);
-  }
+  Category _normalizeCategoryForStorage(Category category) =>
+      CategoryState.normalize(category);
 
   static bool _stringListEquals(List<String> left, List<String> right) {
     if (left.length != right.length) return false;
@@ -8246,20 +8164,8 @@ class TimeProvider with ChangeNotifier {
   bool _hasCategoryNameConflict(
     Iterable<Category> left,
     Iterable<Category> right,
-  ) {
-    final idsByName = <String, Set<String>>{};
-    void collect(Iterable<Category> categories) {
-      for (final category in categories) {
-        final key = _categoryLabelKey(category.name);
-        if (key.isEmpty) continue;
-        idsByName.putIfAbsent(key, () => <String>{}).add(category.id);
-      }
-    }
-
-    collect(left);
-    collect(right);
-    return idsByName.values.any((ids) => ids.length > 1);
-  }
+  ) =>
+      CategoryState.hasNameConflict(left, right);
 
   bool _remapCategoryIdsInSlots(
     Map<String, List<TimeSlot>> dailySlots,
@@ -9613,93 +9519,22 @@ class TimeProvider with ChangeNotifier {
       );
   }
 
-  bool _isTemporaryCategory(Category category) =>
-      _categoryLabelKey(category.name) ==
-      _categoryLabelKey(temporaryCategoryName);
-
-  /// 旧版 App 新装时会一次性写入默认分类——`学习[阅读,编程]` / `工作[会议,文档]` /
-  /// `运动`——它们的 `updatedAt` 完全相同（同一次 `nowMs` 生成）。这批分类不是
-  /// 用户数据，参与同步会把远端同名的真实分类（及其子事件）覆盖掉，必须按空处理。
-  ///
-  /// 判定刻意收紧到「同一个 `updatedAt` 下同时出现种子版的『学习』与『工作』」，
-  /// 以免把用户自建的 `学习[阅读,编程]` 误判为种子；命中后连同同刻的「运动」一起剔除。
-  Set<String> _legacySeedCategoryIds() {
-    const seedSubCategories = <String, List<String>>{
-      '学习': ['阅读', '编程'],
-      '工作': ['会议', '文档'],
-      '运动': <String>[],
-    };
-    final byUpdatedAt = <int, List<Category>>{};
-    for (final category in _categories) {
-      final expected = seedSubCategories[_categoryLabelKey(category.name)];
-      if (expected == null) continue;
-      if (category.hiddenSubCategories.isNotEmpty) continue;
-      if (!listEquals(category.subCategories, expected)) continue;
-      byUpdatedAt
-          .putIfAbsent(category.updatedAt, () => <Category>[])
-          .add(category);
-    }
-    final ids = <String>{};
-    for (final group in byUpdatedAt.values) {
-      final names =
-          group.map((category) => _categoryLabelKey(category.name)).toSet();
-      if (names.contains('学习') && names.contains('工作')) {
-        ids.addAll(group.map((category) => category.id));
-      }
-    }
-    return ids;
-  }
 
   /// 可同步的分类：剔除「临时」（仅本机入口）与历史默认种子（被污染设备需被远端治愈）。
   /// 所有同步边界——合并、冲突判定、推送编码——都必须用它，而不是直接用 `_categories`。
-  List<Category> _syncableCategories(Iterable<Category> categories) {
-    final seedIds = _legacySeedCategoryIds();
-    return categories
-        .where((category) =>
-            !_isTemporaryCategory(category) && !seedIds.contains(category.id))
-        .toList();
-  }
+  List<Category> _syncableCategories(Iterable<Category> categories) =>
+      _categoryState.syncable(categories);
 
   /// 把归档分类稳定地挪到 [_categories] 末尾。
   ///
   /// 首页只渲染未归档前缀，拖拽/删除用的下标就是完整列表下标；
   /// 远端文档允许归档项夹在中间，所以每次载入或合并后都要规整一次。
-  bool _partitionArchivedLast() {
-    if (_categories.length < 2) return false;
-    if (!_categories.any((category) => category.archived)) return false;
-    final next = <Category>[
-      ..._categories.where((category) => !category.archived),
-      ..._categories.where((category) => category.archived),
-    ];
-    var changed = false;
-    for (var i = 0; i < next.length; i++) {
-      if (!identical(next[i], _categories[i])) {
-        changed = true;
-        break;
-      }
-    }
-    if (changed) {
-      _categories
-        ..clear()
-        ..addAll(next);
-    }
-    return changed;
-  }
+  bool _partitionArchivedLast() =>
+      _categoryState.partitionArchivedLast();
 
-  bool _ensureTempCategory() {
-    if (_categories.any(
-      (c) =>
-          _categoryLabelKey(c.name) == _categoryLabelKey(temporaryCategoryName),
-    )) {
-      return false;
-    }
-    _categories.add(Category(
-      name: temporaryCategoryName,
-      color: AppSemanticColors.neutral,
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
-    ));
-    return true;
-  }
+  bool _ensureTempCategory() => _categoryState.ensureTempCategory(
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+      );
 
   /// 解析并载入每日时间块 JSON。
   ///
@@ -10195,15 +10030,13 @@ class TimeProvider with ChangeNotifier {
   void reorderCategories(int oldIndex, int newIndex) {
     if (!_allowScheduleMutation()) return;
     // 只允许在未归档前缀内换位；归档区固定排在末尾，不参与排序。
-    final activeCount =
-        _categories.where((category) => !category.archived).length;
-    if (oldIndex < 0 || oldIndex >= activeCount) return;
-    final target = newIndex.clamp(0, activeCount - 1);
-    final Category item = _categories.removeAt(oldIndex);
-    _categories.insert(target, item);
-
-    // 排序不改变分类自身时间戳，但需更新文档时间戳以传播顺序
-    _categoriesDocUpdatedAt = DateTime.now().millisecondsSinceEpoch;
+    // 排序不改变分类自身时间戳，但需更新文档时间戳以传播顺序。
+    final moved = _categoryState.reorder(
+      oldIndex,
+      newIndex,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    if (!moved) return;
     _markCategoriesChanged(); // 标记分类为脏
     _markCategoriesGiteePending();
     notifyListeners();
@@ -10224,19 +10057,11 @@ class TimeProvider with ChangeNotifier {
     if (isReservedCategoryLabel(category.name)) return false;
     if (category.archived == archived) return true;
 
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final updated = category.copyWith(archived: archived, updatedAt: nowMs);
-    _categories.removeAt(index);
-    if (archived) {
-      _categories.add(updated);
-    } else {
-      final firstArchived =
-          _categories.indexWhere((category) => category.archived);
-      _categories.insert(
-        firstArchived < 0 ? _categories.length : firstArchived,
-        updated,
-      );
-    }
+    _categoryState.setArchivedAt(
+      index,
+      archived,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
 
     _markCategoriesChanged();
     _markCategoriesGiteePending();
