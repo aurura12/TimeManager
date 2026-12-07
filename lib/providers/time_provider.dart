@@ -47,6 +47,7 @@ import '../services/backup_codec.dart';
 import '../services/schedule_check_planner.dart';
 import '../services/schedule_day_pull.dart';
 import '../services/schedule_day_push.dart';
+import '../services/category_rename_propagation.dart';
 import '../services/schedule_overwrite_journal.dart';
 import '../services/local_store.dart';
 import '../services/schedule_day_store.dart';
@@ -7300,59 +7301,20 @@ class TimeProvider with ChangeNotifier {
 
   void _propagateLabelRenames(String categoryId, Map<String, String> renames) {
     if (renames.isEmpty) return;
-    _days.forEach((dateKey, daySlots) {
-      var changed = false;
-      for (final slot in daySlots) {
-        final newLabel = renames[slot.label];
-        if (slot.categoryId == categoryId && newLabel != null) {
-          slot.label = newLabel;
-          // 批量改名基于本机见过的版本；未拉取到的远端新编辑仍应胜出。
-          final previous = slot.modifiedAt?.millisecondsSinceEpoch ?? 0;
-          slot.modifiedAt = DateTime.fromMillisecondsSinceEpoch(previous + 1);
-          changed = true;
-        }
-      }
-      if (changed) {
-        _editor.bumpEditVersion(dateKey);
-        _markSlotsDirty(dateKey);
-        _targetStatsCache.invalidateDate(dateKey);
-        _markPendingSync(dateKey);
-      }
-    });
-
-    var targetsChanged = false;
-    for (int i = 0; i < _targets.length; i++) {
-      final target = _targets[i];
-      final newLabel = renames[target.name];
-      if (target.categoryId == categoryId && newLabel != null) {
-        _targets[i] = target.copyWith(
-          name: newLabel,
-          updatedAt: target.updatedAt + 1,
-        );
-        targetsChanged = true;
-      }
+    for (final dateKey in _days.renameCategoryLabels(categoryId, renames)) {
+      _editor.bumpEditVersion(dateKey);
+      _markSlotsDirty(dateKey);
+      _targetStatsCache.invalidateDate(dateKey);
+      _markPendingSync(dateKey);
     }
 
-    for (int i = 0; i < _templates.length; i++) {
-      final template = _templates[i];
-      var changed = false;
-      final newSlots = template.slots.map((entry) {
-        final newLabel = renames[entry.label];
-        if (entry.categoryId == categoryId && newLabel != null) {
-          changed = true;
-          return TemplateSlot(
-            index: entry.index,
-            label: newLabel,
-            categoryId: entry.categoryId,
-            colorArgb: entry.colorArgb,
-          );
-        }
-        return entry;
-      }).toList();
-      if (changed) {
-        _templates[i] = template.copyWith(slots: newSlots);
-      }
-    }
+    final propagation = propagateCategoryRename(
+      categoryId: categoryId,
+      renames: renames,
+      targets: _targets,
+      templates: _templates,
+    );
+    final targetsChanged = propagation.targetsChanged;
 
     // 日程撤销快照也要用新名称，避免撤销旧编辑时把旧名称带回来。
     _editor.rewriteSnapshots((slot) {

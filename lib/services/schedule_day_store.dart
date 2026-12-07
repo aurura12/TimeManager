@@ -70,6 +70,32 @@ class ScheduleDayStore {
     return result;
   }
 
+  /// 分类改名后同步更新槽位标签，返回改动过的日期集合。
+  ///
+  /// 只改属于该分类、且标签命中改名映射的槽位；修改时间 +1ms 表示「本机见过
+  /// 的版本」，未拉取到的远端新编辑仍然凭更大的 ts 胜出。
+  Set<String> renameCategoryLabels(
+    String categoryId,
+    Map<String, String> renames,
+  ) {
+    final changedDates = <String>{};
+    if (renames.isEmpty) return changedDates;
+    for (final entry in _days.entries) {
+      var changed = false;
+      for (final slot in entry.value) {
+        final newLabel = renames[slot.label];
+        if (slot.categoryId == categoryId && newLabel != null) {
+          slot.label = newLabel;
+          final previous = slot.modifiedAt?.millisecondsSinceEpoch ?? 0;
+          slot.modifiedAt = DateTime.fromMillisecondsSinceEpoch(previous + 1);
+          changed = true;
+        }
+      }
+      if (changed) changedDates.add(entry.key);
+    }
+    return changedDates;
+  }
+
   /// 把每一格的分类引用按 [resolve] 重映射；返回是否真的改过。
   ///
   /// 分类 id 迁移、合并后的引用修复都走这里，避免调用方直接遍历裸 map。

@@ -349,4 +349,33 @@ void main() {
       expect(day[3].modifiedAt, isNull);
     });
   });
+
+  group('renameCategoryLabels', () {
+    test('只改命中分类与标签的槽位，时间戳 +1ms', () {
+      final store = ScheduleDayStore();
+      final day = store.ensure('2026-10-01');
+      _slot(day, 0, label: '旧名', categoryId: 'cat-1');
+      _slot(day, 1, label: '别的', categoryId: 'cat-1');
+      _slot(day, 2, label: '旧名', categoryId: 'cat-2');
+      day[0].modifiedAt = DateTime.fromMillisecondsSinceEpoch(1000);
+
+      final changed = store.renameCategoryLabels('cat-1', {'旧名': '新名'});
+
+      expect(changed, {'2026-10-01'});
+      expect(day[0].label, '新名');
+      expect(day[0].modifiedAt?.millisecondsSinceEpoch, 1001);
+      expect(day[1].label, '别的');
+      expect(day[2].label, '旧名');
+    });
+
+    test('没有命中时不回报日期，空映射直接返回空集', () {
+      final store = ScheduleDayStore();
+      final day = store.ensure('2026-10-02');
+      _slot(day, 0, label: '保持', categoryId: 'cat-1');
+
+      expect(store.renameCategoryLabels('cat-9', {'保持': '新'}), isEmpty);
+      expect(store.renameCategoryLabels('cat-1', const {}), isEmpty);
+      expect(day[0].label, '保持');
+    });
+  });
 }
