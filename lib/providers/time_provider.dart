@@ -46,6 +46,7 @@ import '../models/parsed_backup.dart';
 import '../services/app_log_service.dart';
 import '../services/backup_codec.dart';
 import '../services/schedule_check_planner.dart';
+import '../services/schedule_editor.dart';
 import '../services/schedule_sync_baseline.dart';
 import '../services/calendar_block_merge.dart';
 import '../models/diary_kind.dart';
@@ -57,7 +58,6 @@ import 'target_stats_cache.dart';
 import '../utils/schedule_view_dates.dart';
 import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
-import '../utils/time_block_resize.dart';
 
 import '../theme/app_semantic_colors.dart';
 
@@ -1232,10 +1232,7 @@ class TimeProvider with ChangeNotifier {
     _stopScheduleAutoRefreshTimer();
     _pendingScheduleGiteeDateKeys.clear();
     _scheduleGiteeDateRevisions.clear();
-    _undoStacks.clear();
-    _redoStacks.clear();
-    _editVersionByDate.clear();
-    _lastEditedDateKey = null;
+    _editor.clearHistory();
     _remoteViewBackup.clear();
     _clearRemoteViewCache();
     _remoteViewEnabled = false;
@@ -2040,13 +2037,8 @@ class TimeProvider with ChangeNotifier {
 
   DateTime get currentDate => _currentDate;
 
-  final Map<String, List<List<TimeSlot>>> _undoStacks = {};
-  final Map<String, List<List<TimeSlot>>> _redoStacks = {};
-
-  /// 每个日期被编辑（含撤销 / 重做）的次数，供提示条撤销校验
-  /// 「栈顶还是我删掉的那一次」，见 [undoLastChangeOnDate]。
-  final Map<String, int> _editVersionByDate = {};
-  final int _maxStackSize = 20; // 最大支持撤回 20 步
+  /// 槽位编辑与撤销历史。本类只保留校验、落盘、同步标记这些编排职责。
+  final ScheduleEditor _editor = ScheduleEditor();
 
   List<TimeSlot> get slots {
     if (!_isInitialLoadFinished) return _generateInitialSlots();
@@ -2071,13 +2063,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   // 生成一天 144 个初始槽位对象
-  List<TimeSlot> _generateInitialSlots() {
-    return List.generate(144, (index) {
-      int h = index ~/ 6;
-      int m10 = index % 6;
-      return TimeSlot(hour: h, minute10: m10, recorded: false);
-    });
-  }
+  List<TimeSlot> _generateInitialSlots() => ScheduleEditor.emptyDaySlots();
 
   String _getDateKey(DateTime date) {
     return "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
@@ -2492,24 +2478,19 @@ class TimeProvider with ChangeNotifier {
     if (!_allowScheduleMutation() || _remoteViewEnabled) {
       return; // 恢复失败或远程视图只读，禁止编辑本地数据
     }
-    final targetSlot = slots[index];
-    if (!targetSlot.recorded &&
-        (targetSlot.label == null || targetSlot.label!.isEmpty)) {
-      // 空槽不能直接标记为"已记录"：没有内容却置 recorded 会在序列化时
-      // 产出 l:null 空标签，必须先以"选择分类"等方式填入内容。
+    final dateKey = _getDateKey(_currentDate);
+    final daySlots = slots;
+    if (!_editor.isToggleable(daySlots, index)) {
       _addScheduleSyncStatus('空时段不能直接记录，请先选择分类');
       return;
     }
-    _saveSnapshot();
-    List<TimeSlot> currentSlots = slots;
-    currentSlots[index].recorded = !currentSlots[index].recorded;
-    if (currentSlots[index].recorded) {
-      currentSlots[index].modifiedAt = DateTime.now();
-      currentSlots[index].deletedAt = null;
-    } else {
-      currentSlots[index].deletedAt = DateTime.now();
-    }
-    final dateKey = _getDateKey(_currentDate);
+    _saveSnapshot(dateKey);
+    final outcome = _editor.toggle(
+      daySlots,
+      index,
+      now: DateTime.now(),
+    );
+    if (outcome != ScheduleToggleOutcome.changed) return;
     _markSlotsDirty(dateKey);
     _targetStatsCache.invalidateDate(dateKey);
     _markPendingSync(dateKey);
@@ -2519,16 +2500,12 @@ class TimeProvider with ChangeNotifier {
 
   void clearAll() {
     if (!_allowScheduleMutation() || _remoteViewEnabled) return;
-    _saveSnapshot();
     final dateKey = _getDateKey(_currentDate);
     final daySlots = _dailySlots.putIfAbsent(dateKey, _generateInitialSlots);
-    for (int i = 0; i < daySlots.length; i++) {
-      if (daySlots[i].recorded) {
-        // 自记录槽写墓碑，保证整日清空跨设备可传播；
-        // 日历块不写墓碑（其显示由 Google pull + 忽略列表管理）
-        _clearSlotAt(daySlots, i, markDeleted: !daySlots[i].isFromCalendar);
-      }
-    }
+    _saveSnapshot(dateKey);
+    // 自记录槽写墓碑，保证整日清空跨设备可传播；
+    // 日历块不写墓碑（其显示由 Google pull + 忽略列表管理）
+    _editor.clearRecorded(daySlots, now: DateTime.now());
     _markSlotsDirty(dateKey);
     _targetStatsCache.invalidateDate(dateKey);
     _markPendingSync();
@@ -2537,58 +2514,27 @@ class TimeProvider with ChangeNotifier {
     _scheduleCalendarSync();
   }
 
-  static const int _maxUndoDayCount = 7;
-
-  List<TimeSlot> _copySlots(List<TimeSlot> slots) => slots
-      .map((s) => TimeSlot(
-            hour: s.hour,
-            minute10: s.minute10,
-            recorded: s.recorded,
-            label: s.label,
-            categoryId: s.categoryId,
-            color: s.color,
-            isFromCalendar: s.isFromCalendar,
-            calendarEventId: s.calendarEventId,
-            modifiedAt: s.modifiedAt,
-            deletedAt: s.deletedAt,
-          ))
-      .toList();
-
-  String get _historyDateKey => _lastEditedDateKey ?? _getDateKey(_currentDate);
+  String get _historyDateKey =>
+      _editor.lastEditedDateKey ?? _getDateKey(_currentDate);
   bool get canUndo =>
       _scheduleMutationBlockedMessage() == null &&
-      (_undoStacks[_historyDateKey]?.isNotEmpty ?? false);
+      _editor.canUndoFor(_historyDateKey);
   bool get canRedo =>
       _scheduleMutationBlockedMessage() == null &&
-      (_redoStacks[_historyDateKey]?.isNotEmpty ?? false);
+      _editor.canRedoFor(_historyDateKey);
 
   /// 该日期自上次清空历史以来被编辑过多少次（含撤销 / 重做）。
   ///
   /// 提示条撤销靠它确认「栈顶仍然是我删掉的那一次编辑」：删除之后用户
   /// 又刷了一格或拖了边界，版本就会变，撤销应该拒绝而不是撤掉新编辑。
-  int editVersionOn(String dateKey) => _editVersionByDate[dateKey] ?? 0;
+  int editVersionOn(String dateKey) => _editor.editVersionOn(dateKey);
 
   void _saveSnapshot([String? dateKey]) {
     final key = dateKey ?? _getDateKey(_currentDate);
-    _lastEditedDateKey = key;
-    // 新编辑开启新的历史分支，不再允许恢复旧分支。
-    _redoStacks.clear();
-    final stack = _undoStacks.remove(key) ?? [];
-    _undoStacks[key] = stack;
-    while (_undoStacks.length > _maxUndoDayCount) {
-      _undoStacks.remove(_undoStacks.keys.first);
-    }
-    stack.add(_copySlots(_dailySlots.putIfAbsent(key, _generateInitialSlots)));
-    if (stack.length > _maxStackSize) stack.removeAt(0);
-    _bumpEditVersion(key);
-  }
-
-  void _bumpEditVersion(String dateKey) {
-    _editVersionByDate[dateKey] = editVersionOn(dateKey) + 1;
-    // 与撤销栈同步裁剪，避免长期使用后无限增长。
-    if (_editVersionByDate.length > _maxUndoDayCount) {
-      _editVersionByDate.removeWhere((key, _) => !_undoStacks.containsKey(key));
-    }
+    _editor.pushSnapshot(
+      key,
+      _dailySlots.putIfAbsent(key, _generateInitialSlots),
+    );
   }
 
   /// 撤销指定日期的最近一次编辑（SnackBar 撤销按钮专用）。
@@ -2599,11 +2545,11 @@ class TimeProvider with ChangeNotifier {
   /// 编辑（[expectedVersion] 不匹配），此时不能把别人的编辑撤掉。
   bool undoLastChangeOnDate(String dateKey, {int? expectedVersion}) {
     if (!_allowScheduleMutation()) return false;
-    if ((_undoStacks[dateKey]?.isEmpty ?? true)) return false;
+    if (!_editor.canUndoFor(dateKey)) return false;
     if (expectedVersion != null && editVersionOn(dateKey) != expectedVersion) {
       return false;
     }
-    _lastEditedDateKey = dateKey;
+    _editor.markLastEdited(dateKey);
     undo();
     return true;
   }
@@ -2612,42 +2558,23 @@ class TimeProvider with ChangeNotifier {
     if (!_allowScheduleMutation() || !canUndo) return;
     final dateKey = _historyDateKey;
     final current = _dailySlots.putIfAbsent(dateKey, _generateInitialSlots);
-    _redoStacks.putIfAbsent(dateKey, () => []).add(_copySlots(current));
-    _restoreHistory(dateKey, _undoStacks[dateKey]!.removeLast());
+    final restored = _editor.undo(dateKey, current);
+    if (restored == null) return;
+    _applyRestoredSlots(dateKey, restored);
   }
 
   void redo() {
     if (!_allowScheduleMutation() || !canRedo) return;
     final dateKey = _historyDateKey;
     final current = _dailySlots.putIfAbsent(dateKey, _generateInitialSlots);
-    _undoStacks.putIfAbsent(dateKey, () => []).add(_copySlots(current));
-    _restoreHistory(dateKey, _redoStacks[dateKey]!.removeLast());
+    final restored = _editor.redo(dateKey, current);
+    if (restored == null) return;
+    _applyRestoredSlots(dateKey, restored);
   }
 
-  void _restoreHistory(String dateKey, List<TimeSlot> snapshot) {
-    final previous = _dailySlots[dateKey]!;
-    final restored = _copySlots(snapshot);
-    final now = DateTime.now();
-    for (var index = 0; index < restored.length; index++) {
-      final before = previous[index];
-      final after = restored[index];
-      if (before.recorded == after.recorded &&
-          before.label == after.label &&
-          before.categoryId == after.categoryId &&
-          before.color == after.color &&
-          before.isFromCalendar == after.isFromCalendar &&
-          before.calendarEventId == after.calendarEventId) {
-        // 未编辑的槽位保留现有同步版本。
-        after.modifiedAt = before.modifiedAt;
-        after.deletedAt = before.deletedAt;
-        continue;
-      }
-      // 撤销 / 重做本身是一次新编辑，不能恢复旧版本时间戳。
-      after.modifiedAt = now;
-      after.deletedAt = after.recorded ? null : now;
-    }
+  /// 把撤销 / 重做算出的槽位表换回存储并走完整生效链路。
+  void _applyRestoredSlots(String dateKey, List<TimeSlot> restored) {
     _dailySlots[dateKey] = restored;
-    _bumpEditVersion(dateKey);
     _targetStatsCache.invalidateDate(dateKey);
     _markSlotsDirty(dateKey);
     _markPendingSync(dateKey);
@@ -2670,17 +2597,14 @@ class TimeProvider with ChangeNotifier {
 
     _saveSnapshot(dateKey);
 
-    final now = DateTime.now();
-    for (var index in indices) {
-      daySlots[index].recorded = true;
-      daySlots[index].label = label;
-      daySlots[index].categoryId = category.id;
-      daySlots[index].color = category.color;
-      daySlots[index].isFromCalendar = false;
-      daySlots[index].calendarEventId = null;
-      daySlots[index].modifiedAt = now;
-      daySlots[index].deletedAt = null;
-    }
+    _editor.assign(
+      daySlots,
+      indices,
+      label: label,
+      categoryId: category.id,
+      color: category.color,
+      now: DateTime.now(),
+    );
     _markSlotsDirty(dateKey);
     _targetStatsCache.invalidateDate(dateKey);
     // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
@@ -2703,60 +2627,14 @@ class TimeProvider with ChangeNotifier {
   /// 直接放弃写入而不是把别的块拉长。
   bool resizeTimeBlock(TimeSlotResizeRequest request) {
     if (!_allowScheduleMutation() || _remoteViewEnabled) return false;
-    if (request.expectedLabel.trim().isEmpty) return false;
-
     final dateKey = _getDateKey(request.date);
     final daySlots = slotsForDate(request.date);
-    if (daySlots.length != kDaySlotCount) return false;
-
-    final anchorIndex = request.anchorIndex;
-    if (anchorIndex < 0 || anchorIndex >= daySlots.length) return false;
-    final range = findTimeBlockRange(daySlots, anchorIndex);
-    if (range == null) return false;
-
-    final first = daySlots[range.start];
-    if (first.isFromCalendar) return false;
-    // UI 传回的范围和身份只用来校验，真正的位置以当前数据为准
-    if (range.start != request.expectedStart ||
-        range.end != request.expectedEnd ||
-        first.label != request.expectedLabel ||
-        first.categoryId != request.expectedCategoryId ||
-        first.color != request.expectedColor) {
-      return false;
-    }
-
-    final target = clampTimeBlockResizeTarget(
-      edge: request.edge,
-      originalStart: range.start,
-      originalEnd: range.end,
-      targetIndex: request.targetIndex,
-      slotCount: daySlots.length,
-    );
-    final newStart =
-        request.edge == TimeSlotResizeEdge.start ? target : range.start;
-    final newEnd = request.edge == TimeSlotResizeEdge.end ? target : range.end;
-    if (newStart == range.start && newEnd == range.end) return false;
+    // 先校验再存快照：无效拖拽不该产生历史记录。
+    final plan = _editor.planResize(daySlots, request);
+    if (plan == null) return false;
 
     _saveSnapshot(dateKey);
-
-    final now = DateTime.now();
-    // 先给被裁掉的那一端写墓碑
-    for (var index = range.start; index <= range.end; index++) {
-      if (index < newStart || index > newEnd) {
-        _clearSlotAt(daySlots, index, markDeleted: true);
-      }
-    }
-    // 再按新范围写入（含被覆盖的相邻记录）
-    for (var index = newStart; index <= newEnd; index++) {
-      daySlots[index].recorded = true;
-      daySlots[index].label = request.expectedLabel;
-      daySlots[index].categoryId = request.expectedCategoryId;
-      daySlots[index].color = request.expectedColor;
-      daySlots[index].isFromCalendar = false;
-      daySlots[index].calendarEventId = null;
-      daySlots[index].modifiedAt = now;
-      daySlots[index].deletedAt = null;
-    }
+    _editor.applyResize(daySlots, request, plan, now: DateTime.now());
 
     _markSlotsDirty(dateKey);
     _targetStatsCache.invalidateDate(dateKey);
@@ -3033,7 +2911,6 @@ class TimeProvider with ChangeNotifier {
   int _googleCalendarPullsInProgress = 0;
   final Set<String> _pendingScheduleGiteeDateKeys = {};
   final Map<String, int> _scheduleGiteeDateRevisions = {};
-  String? _lastEditedDateKey;
   ScheduleSyncProgress? get scheduleSyncProgress => _scheduleSyncProgress;
   bool get hasPendingScheduleGiteeUpload =>
       _pendingScheduleGiteeDateKeys.isNotEmpty;
@@ -4563,14 +4440,11 @@ class TimeProvider with ChangeNotifier {
       _dailySlots
         ..clear()
         ..addAll(nextDailySlots);
-      _undoStacks.clear();
-      _redoStacks.clear();
-      _editVersionByDate.clear();
+      _editor.clearHistory();
       _pendingSyncState.replace();
       _pendingGiteeOwnerByDate.clear();
       _pendingScheduleGiteeDateKeys.clear();
       _scheduleGiteeDateRevisions.clear();
-      _lastEditedDateKey = null;
       // 快照已一次性持久化；状态保持为干净，避免后续保存覆写它。
       _allSlotsDirty = false;
       _slotsDirty.clear();
@@ -6876,7 +6750,7 @@ class TimeProvider with ChangeNotifier {
     if (wasFromCalendar) {
       _dismissCalendarImportAt(index, date: targetDate);
     } else {
-      _clearSlotAt(daySlots, index, markDeleted: true);
+      _editor.clearSlotAt(daySlots, index, markDeleted: true);
       _markSlotsDirty(dateKey);
       _targetStatsCache.invalidateDate(dateKey);
       // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
@@ -6890,23 +6764,6 @@ class TimeProvider with ChangeNotifier {
       notifyListeners();
     }
     return true;
-  }
-
-  void _clearSlotAt(List<TimeSlot> daySlots, int index,
-      {bool markDeleted = false}) {
-    final wasFromCalendar = daySlots[index].isFromCalendar;
-    daySlots[index].recorded = false;
-    daySlots[index].label = null;
-    daySlots[index].categoryId = null;
-    daySlots[index].color = null;
-    // Google 导入的墓碑保留来源，合并时只能清理 Google 副本。
-    daySlots[index].isFromCalendar = markDeleted && wasFromCalendar;
-    daySlots[index].calendarEventId = null;
-    if (markDeleted) {
-      daySlots[index].deletedAt = DateTime.now();
-    } else {
-      daySlots[index].deletedAt = null;
-    }
   }
 
   Future<void> _dismissCalendarImportAt(int index, {DateTime? date}) async {
@@ -6941,7 +6798,7 @@ class TimeProvider with ChangeNotifier {
           daySlots[i].isFromCalendar &&
           daySlots[i].label == label;
       if (sameEvent || inRange) {
-        _clearSlotAt(daySlots, i, markDeleted: true);
+        _editor.clearSlotAt(daySlots, i, markDeleted: true);
       }
     }
 
@@ -7491,24 +7348,12 @@ class TimeProvider with ChangeNotifier {
       }
     }
 
-    final daySlots = slots;
-    for (final entry in entries) {
-      if (entry.index < 0 || entry.index >= daySlots.length) continue;
-      if (mode == ApplyTemplateMode.fillEmptyOnly &&
-          daySlots[entry.index].recorded) {
-        continue;
-      }
-      daySlots[entry.index].recorded = true;
-      daySlots[entry.index].label = entry.label;
-      daySlots[entry.index].categoryId =
-          entry.categoryId ?? resolveCategoryIdForLabel(entry.label);
-      daySlots[entry.index].isFromCalendar = false;
-      daySlots[entry.index].calendarEventId = null;
-      if (entry.colorArgb != null) {
-        daySlots[entry.index].color =
-            AppSemanticColors.opaque(Color(entry.colorArgb!));
-      }
-    }
+    _editor.applyEntries(
+      slots,
+      entries,
+      mode,
+      resolveCategoryId: resolveCategoryIdForLabel,
+    );
 
     _markSlotsDirty(dateKey);
     _targetStatsCache.invalidateDate(dateKey);
@@ -7861,7 +7706,7 @@ class TimeProvider with ChangeNotifier {
         }
       }
       if (changed) {
-        _bumpEditVersion(dateKey);
+        _editor.bumpEditVersion(dateKey);
         _markSlotsDirty(dateKey);
         _targetStatsCache.invalidateDate(dateKey);
         _markPendingSync(dateKey);
@@ -7903,18 +7748,12 @@ class TimeProvider with ChangeNotifier {
     }
 
     // 日程撤销快照也要用新名称，避免撤销旧编辑时把旧名称带回来。
-    for (final stacks in [_undoStacks, _redoStacks]) {
-      for (final snapshots in stacks.values) {
-        for (final snapshot in snapshots) {
-          for (final slot in snapshot) {
-            final newLabel = renames[slot.label];
-            if (slot.categoryId == categoryId && newLabel != null) {
-              slot.label = newLabel;
-            }
-          }
-        }
+    _editor.rewriteSnapshots((slot) {
+      final newLabel = renames[slot.label];
+      if (slot.categoryId == categoryId && newLabel != null) {
+        slot.label = newLabel;
       }
-    }
+    });
     if (targetsChanged) {
       _targetsDocUpdatedAt = DateTime.now().millisecondsSinceEpoch;
       _targetsDirty = true;
@@ -9265,10 +9104,7 @@ class TimeProvider with ChangeNotifier {
         throw StateError('备份导入保存失败，已保留原有数据');
       }
       // 备份替换的是整份数据，旧历史不能在导入后复活上一份时间块。
-      _undoStacks.clear();
-      _redoStacks.clear();
-      _editVersionByDate.clear();
-      _lastEditedDateKey = null;
+      _editor.clearHistory();
       if (!_isDisposed) notifyListeners();
     } catch (_) {
       await snapshot.restore(this);
