@@ -62,4 +62,46 @@ void main() {
           '${violations.join('\n')}',
     );
   });
+
+  test('TimeProvider 不得直接依赖 shared_preferences', () {
+    // 其余轻量 Provider（主题、布局等）尚未迁移到 LocalStore，先只守住日程
+    // 主状态；它们迁完后再把范围扩到整个 lib/providers。
+    final file = File('lib/providers/time_provider.dart');
+    final violations = dependencyTargets(file)
+        .where((line) => line.contains('shared_preferences'))
+        .toList();
+    expect(
+      violations,
+      isEmpty,
+      reason: '状态层必须经由 LocalStore 端口持久化，不能直接依赖具体实现：\n'
+          '${violations.join('\n')}',
+    );
+  });
+
+  test('槽位存储不得把内部 map 暴露出去', () {
+    final file = File('lib/services/schedule_day_store.dart');
+    expect(file.existsSync(), isTrue);
+    final leaks = file
+        .readAsLinesSync()
+        .where((line) =>
+            line.contains('Map<String, List<TimeSlot>> get ') ||
+            line.contains('Map<String, List<TimeSlot>> get'))
+        .toList();
+    expect(
+      leaks,
+      isEmpty,
+      reason: '结构变更只能走 ensure/remove/replaceAll，读只能走 operator[] 与 '
+          'dateKeys/days/entries：\n${leaks.join('\n')}',
+    );
+  });
+
+  test('Provider 不再自己持有 StreamController', () {
+    final source = File('lib/providers/time_provider.dart').readAsStringSync();
+    expect(
+      source.contains('StreamController<'),
+      isFalse,
+      reason: '状态与进度播报应交给 ScheduleSyncReporter 之类的服务，'
+          'Provider 只转发流',
+    );
+  });
 }
