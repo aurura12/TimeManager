@@ -222,4 +222,44 @@ void main() {
       expect(store['2026-06-01']!.length, 144);
     });
   });
+
+  group('分类引用与统计', () {
+    test('remapCategoryIds 只改匹配的引用并返回是否变更', () {
+      final store = ScheduleDayStore();
+      final day = store.ensure('2026-07-01');
+      _slot(day, 0, categoryId: 'old');
+      _slot(day, 1, categoryId: 'keep');
+
+      final changed = store.remapCategoryIds(
+        (id) => id == 'old' ? 'new' : id,
+      );
+
+      expect(changed, isTrue);
+      expect(day[0].categoryId, 'new');
+      expect(day[1].categoryId, 'keep');
+      expect(
+        store.remapCategoryIds((id) => id),
+        isFalse,
+        reason: '没有实际改动时不应报告变更',
+      );
+    });
+
+    test('earliestRecordedDay 只算有内容且非墓碑的日期', () {
+      final store = ScheduleDayStore();
+      final empty = store.ensure('2026-01-01');
+      empty[0].recorded = true; // 无标签不算
+      final early = store.ensure('2026-03-05');
+      _slot(early, 10);
+      final late = store.ensure('2026-04-01');
+      _slot(late, 10);
+      final tombOnly = store.ensure('2026-02-01');
+      tombOnly[3]
+        ..recorded = false
+        ..deletedAt = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+
+      expect(store.earliestRecordedDay(), DateTime(2026, 3, 5));
+      expect(ScheduleDayStore.earliestRecordedDayIn({}), isNull);
+    });
+  });
 }
+

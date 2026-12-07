@@ -6613,10 +6613,9 @@ class TimeProvider with ChangeNotifier {
           return cancellationResult();
         }
         final result = await synchronizePendingGoogleDay(
-          dailySlots: _days.rawDays,
+          days: _days,
           dateKey: dateKey,
           explicitlyPending: explicitlyPending,
-          createSlots: _generateInitialSlots,
           pull: () => pullGoogleCalendarForDate(date, notify: false),
           canContinue: () =>
               _isInitialLoadFinished &&
@@ -8055,7 +8054,8 @@ class TimeProvider with ChangeNotifier {
     bool scheduleRemoteSync = true,
   }) {
     if (remap.isEmpty) return false;
-    final slotsChanged = _remapCategoryIdsInSlots(_days.rawDays, remap);
+    final slotsChanged =
+        _days.remapCategoryIds((id) => _remappedCategoryId(id, remap));
     final targetsChanged = _remapCategoryIdsInTargets(_targets, remap);
     final templatesChanged = _remapCategoryIdsInTemplates(_templates, remap);
     final relationsChanged =
@@ -10311,39 +10311,13 @@ class TimeProvider with ChangeNotifier {
   ///
   /// 「总览」统计用它做区间起点，避免把某个年份写死成全部历史。
   /// 口径与 [_addDayStatistics] 一致：删除墓碑（recorded=false）和空白天不算。
-  DateTime? get earliestRecordedDay => earliestRecordedDayOf(_days.rawDays);
+  DateTime? get earliestRecordedDay => _days.earliestRecordedDay();
 
   @visibleForTesting
   static DateTime? earliestRecordedDayOf(
     Map<String, List<TimeSlot>> dailySlots,
-  ) {
-    DateTime? earliest;
-    for (final entry in dailySlots.entries) {
-      var hasRecord = false;
-      for (final slot in entry.value) {
-        if (slot.recorded && slot.label != null) {
-          hasRecord = true;
-          break;
-        }
-      }
-      if (!hasRecord) continue;
-      final day = _dayFromDateKey(entry.key);
-      if (day == null) continue;
-      if (earliest == null || day.isBefore(earliest)) earliest = day;
-    }
-    return earliest;
-  }
-
-  /// 解析 yyyy-M-d / yyyy-MM-dd 形式的日期键，坏键返回 null。
-  static DateTime? _dayFromDateKey(String key) {
-    final parts = _normalizeDateKey(key).split('-');
-    if (parts.length != 3) return null;
-    final year = int.tryParse(parts[0]);
-    final month = int.tryParse(parts[1]);
-    final day = int.tryParse(parts[2]);
-    if (year == null || month == null || day == null) return null;
-    return DateTime(year, month, day);
-  }
+  ) =>
+      ScheduleDayStore.earliestRecordedDayIn(dailySlots);
 
   Map<String, double> getStatistics(DateTime start, DateTime end) {
     final cacheKey = '${_getDateKey(start)}_${_getDateKey(end)}';

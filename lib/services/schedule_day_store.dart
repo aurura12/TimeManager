@@ -29,9 +29,6 @@ class ScheduleDayStore {
   Iterable<List<TimeSlot>> get days => _days.values;
   Iterable<MapEntry<String, List<TimeSlot>>> get entries => _days.entries;
 
-  /// 只读视图，供按 map 遍历的旧工具函数使用；不要在外部持有或改写结构。
-  Map<String, List<TimeSlot>> get rawDays => _days;
-
   List<TimeSlot>? operator [](String dateKey) => _days[dateKey];
 
   void operator []=(String dateKey, List<TimeSlot> slots) {
@@ -56,6 +53,58 @@ class ScheduleDayStore {
   /// 取某天的槽位，没有就生成一张空表并放入存储。
   List<TimeSlot> ensure(String dateKey) =>
       _days.putIfAbsent(dateKey, emptyDay);
+
+  /// 把每一格的分类引用按 [resolve] 重映射；返回是否真的改过。
+  ///
+  /// 分类 id 迁移、合并后的引用修复都走这里，避免调用方直接遍历裸 map。
+  bool remapCategoryIds(String? Function(String? current) resolve) {
+    var changed = false;
+    for (final daySlots in _days.values) {
+      for (final slot in daySlots) {
+        final mapped = resolve(slot.categoryId);
+        if (mapped != slot.categoryId) {
+          slot.categoryId = mapped;
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
+  /// 最早一条有内容的记录所在日期。
+  DateTime? earliestRecordedDay() => earliestRecordedDayIn(_days);
+
+  /// [earliestRecordedDay] 的纯函数版本，供仍以 map 传入的旧调用点使用。
+  static DateTime? earliestRecordedDayIn(
+    Map<String, List<TimeSlot>> days,
+  ) {
+    DateTime? earliest;
+    for (final entry in days.entries) {
+      var hasRecord = false;
+      for (final slot in entry.value) {
+        if (slot.recorded && slot.label != null) {
+          hasRecord = true;
+          break;
+        }
+      }
+      if (!hasRecord) continue;
+      final day = _dayFromDateKey(entry.key);
+      if (day == null) continue;
+      if (earliest == null || day.isBefore(earliest)) earliest = day;
+    }
+    return earliest;
+  }
+
+  /// 解析 yyyy-M-d / yyyy-MM-dd 形式的日期键，坏键返回 null。
+  static DateTime? _dayFromDateKey(String key) {
+    final parts = normalizeScheduleDateKey(key).split('-');
+    if (parts.length != 3) return null;
+    final year = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    final day = int.tryParse(parts[2]);
+    if (year == null || month == null || day == null) return null;
+    return DateTime(year, month, day);
+  }
 
   /// 编码一天的记录。
   ///

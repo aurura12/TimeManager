@@ -1,4 +1,5 @@
 import '../models/time_slot.dart';
+import 'schedule_day_store.dart';
 
 class PendingGoogleDaySyncResult {
   final bool pullSucceeded;
@@ -11,15 +12,14 @@ class PendingGoogleDaySyncResult {
 }
 
 Future<PendingGoogleDaySyncResult> synchronizePendingGoogleDay({
-  required Map<String, List<TimeSlot>> dailySlots,
+  required ScheduleDayStore days,
   required String dateKey,
   required bool explicitlyPending,
-  required List<TimeSlot> Function() createSlots,
   required Future<bool> Function() pull,
   required Future<bool> Function(List<TimeSlot> slots) push,
   bool Function()? canContinue,
 }) async {
-  final hadLocalScheduleState = _hasLocalScheduleState(dailySlots[dateKey]);
+  final hadLocalScheduleState = _hasLocalScheduleState(days[dateKey]);
   final pullSucceeded = await pull();
   if (canContinue != null && !canContinue()) {
     return PendingGoogleDaySyncResult(
@@ -35,7 +35,7 @@ Future<PendingGoogleDaySyncResult> synchronizePendingGoogleDay({
       pushSucceeded: false,
     );
   }
-  final pulledSlots = dailySlots[dateKey];
+  final pulledSlots = days[dateKey];
   final hasLocalScheduleState = _hasLocalScheduleState(pulledSlots);
 
   if (!explicitlyPending && !hadLocalScheduleState && !hasLocalScheduleState) {
@@ -45,7 +45,7 @@ Future<PendingGoogleDaySyncResult> synchronizePendingGoogleDay({
     );
   }
 
-  final slotsForDay = dailySlots.putIfAbsent(dateKey, createSlots);
+  final slotsForDay = days.ensure(dateKey);
   final pushSucceeded = await push(slotsForDay);
   return PendingGoogleDaySyncResult(
     pullSucceeded: pullSucceeded,

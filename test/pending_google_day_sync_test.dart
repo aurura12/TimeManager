@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:time_manager/models/time_slot.dart';
 import 'package:time_manager/services/pending_google_day_sync.dart';
+import 'package:time_manager/services/schedule_day_store.dart';
 
 List<TimeSlot> _emptyDay() {
   return List.generate(
@@ -13,7 +14,7 @@ void main() {
   test('push uses the day list inserted by pull instead of a temporary list',
       () async {
     const dateKey = '2026-08-23';
-    final dailySlots = <String, List<TimeSlot>>{};
+    final days = ScheduleDayStore();
     final pulledSlots = _emptyDay();
     pulledSlots[42]
       ..recorded = true
@@ -21,12 +22,11 @@ void main() {
     List<TimeSlot>? pushedSlots;
 
     final result = await synchronizePendingGoogleDay(
-      dailySlots: dailySlots,
+      days: days,
       dateKey: dateKey,
       explicitlyPending: true,
-      createSlots: _emptyDay,
       pull: () async {
-        dailySlots[dateKey] = pulledSlots;
+        days[dateKey] = pulledSlots;
         return true;
       },
       push: (slots) async {
@@ -42,21 +42,20 @@ void main() {
   test('calendar-only non-pending day does not trigger destructive push',
       () async {
     const dateKey = '2026-08-23';
-    final dailySlots = <String, List<TimeSlot>>{};
+    final days = ScheduleDayStore();
     var pushCalls = 0;
 
     final result = await synchronizePendingGoogleDay(
-      dailySlots: dailySlots,
+      days: days,
       dateKey: dateKey,
       explicitlyPending: false,
-      createSlots: _emptyDay,
       pull: () async {
         final slots = _emptyDay();
         slots[48]
           ..recorded = true
           ..label = '外部会议'
           ..isFromCalendar = true;
-        dailySlots[dateKey] = slots;
+        days[dateKey] = slots;
         return true;
       },
       push: (_) async {
@@ -72,18 +71,17 @@ void main() {
   test('explicitly pending empty day still pushes an intentional clear',
       () async {
     const dateKey = '2026-08-23';
-    final dailySlots = <String, List<TimeSlot>>{};
+    final days = ScheduleDayStore();
     var pushCalls = 0;
 
     final result = await synchronizePendingGoogleDay(
-      dailySlots: dailySlots,
+      days: days,
       dateKey: dateKey,
       explicitlyPending: true,
-      createSlots: _emptyDay,
       pull: () async => true,
       push: (slots) async {
         pushCalls++;
-        expect(identical(slots, dailySlots[dateKey]), isTrue);
+        expect(identical(slots, days[dateKey]), isTrue);
         return true;
       },
     );
@@ -98,14 +96,13 @@ void main() {
     slots[42]
       ..recorded = true
       ..label = '本地修改';
-    final dailySlots = <String, List<TimeSlot>>{dateKey: slots};
+    final days = ScheduleDayStore()..[dateKey] = slots;
     var pushCalls = 0;
 
     final result = await synchronizePendingGoogleDay(
-      dailySlots: dailySlots,
+      days: days,
       dateKey: dateKey,
       explicitlyPending: true,
-      createSlots: _emptyDay,
       pull: () async => false,
       push: (_) async {
         pushCalls++;
@@ -122,14 +119,13 @@ void main() {
     const dateKey = '2026-08-23';
     final slots = _emptyDay();
     slots[54].deletedAt = DateTime.fromMillisecondsSinceEpoch(1787443200123);
-    final dailySlots = <String, List<TimeSlot>>{dateKey: slots};
+    final days = ScheduleDayStore()..[dateKey] = slots;
     var pushCalls = 0;
 
     final result = await synchronizePendingGoogleDay(
-      dailySlots: dailySlots,
+      days: days,
       dateKey: dateKey,
       explicitlyPending: false,
-      createSlots: _emptyDay,
       pull: () async => true,
       push: (_) async {
         pushCalls++;
@@ -148,14 +144,13 @@ void main() {
     slots[55]
       ..deletedAt = DateTime.fromMillisecondsSinceEpoch(1787443200123)
       ..isFromCalendar = true;
-    final dailySlots = <String, List<TimeSlot>>{dateKey: slots};
+    final days = ScheduleDayStore()..[dateKey] = slots;
     var pushCalls = 0;
 
     final result = await synchronizePendingGoogleDay(
-      dailySlots: dailySlots,
+      days: days,
       dateKey: dateKey,
       explicitlyPending: false,
-      createSlots: _emptyDay,
       pull: () async => true,
       push: (_) async {
         pushCalls++;
@@ -178,16 +173,15 @@ void main() {
       ..recorded = true
       ..label = '外部会议'
       ..isFromCalendar = true;
-    final dailySlots = <String, List<TimeSlot>>{dateKey: beforePull};
+    final days = ScheduleDayStore()..[dateKey] = beforePull;
     List<TimeSlot>? pushedSlots;
 
     final result = await synchronizePendingGoogleDay(
-      dailySlots: dailySlots,
+      days: days,
       dateKey: dateKey,
       explicitlyPending: false,
-      createSlots: _emptyDay,
       pull: () async {
-        dailySlots[dateKey] = afterPull;
+        days[dateKey] = afterPull;
         return true;
       },
       push: (slots) async {
@@ -203,15 +197,14 @@ void main() {
   test('continuation guard prevents slot creation after pull invalidation',
       () async {
     const dateKey = '2026-08-23';
-    final dailySlots = <String, List<TimeSlot>>{};
+    final days = ScheduleDayStore();
     var canContinue = true;
     var pushCalls = 0;
 
     final result = await synchronizePendingGoogleDay(
-      dailySlots: dailySlots,
+      days: days,
       dateKey: dateKey,
       explicitlyPending: true,
-      createSlots: _emptyDay,
       pull: () async {
         canContinue = false;
         return true;
@@ -226,6 +219,6 @@ void main() {
     expect(result.pullSucceeded, isTrue);
     expect(result.pushSucceeded, isFalse);
     expect(pushCalls, 0);
-    expect(dailySlots, isEmpty);
+    expect(days.isEmpty, isTrue);
   });
 }
