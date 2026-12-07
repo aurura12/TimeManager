@@ -68,6 +68,7 @@ import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
 
 import '../contracts/schedule_query.dart';
+import '../contracts/category_sidebar_view.dart';
 import '../contracts/target_stats_query.dart';
 import '../theme/app_semantic_colors.dart';
 
@@ -518,7 +519,7 @@ class _RemoteViewCacheEntry {
 }
 
 class TimeProvider with ChangeNotifier
-    implements ScheduleQuery, TargetStatsQuery {
+    implements ScheduleQuery, TargetStatsQuery, CategorySidebarView {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -1465,9 +1466,11 @@ class TimeProvider with ChangeNotifier
   bool get _categoryExpandDirty => _categoryState.expandDirty;
   set _categoryExpandDirty(bool value) => _categoryState.expandDirty = value;
 
+  @override
   bool getCategoryExpandState(String categoryId) =>
       _categoryState.expandState(categoryId);
 
+  @override
   void setCategoryExpandState(String categoryId, bool isExpanded) {
     if (!_allowScheduleMutation()) return;
     _categoryState.setExpandState(categoryId, isExpanded);
@@ -1539,10 +1542,12 @@ class TimeProvider with ChangeNotifier
 
   /// 首页/选择器里可见的事件。归档项始终排在 [_categories] 末尾，
   /// 所以这里就是完整列表的前缀，拖拽下标可以直接复用。
+  @override
   List<Category> get activeCategories =>
       List.unmodifiable(_categoryState.active);
 
   /// 「已归档」页展示的事件；归档只隐藏入口，分类本身仍参与归属与统计。
+  @override
   List<Category> get archivedCategories =>
       List.unmodifiable(_categoryState.archived);
 
@@ -1557,6 +1562,7 @@ class TimeProvider with ChangeNotifier
   int get _templatesRevision => _templateState.revision;
   set _templatesRevision(int value) => _templateState.revision = value;
 
+  @override
   List<ScheduleTemplate> get templates => List.unmodifiable(_templates);
   final int _startHour = 7; // 默认从 7 点开始
   int get startHour => _startHour;
@@ -9148,6 +9154,7 @@ class TimeProvider with ChangeNotifier
     notifyListeners();
   }
 
+  @override
   void reorderCategories(int oldIndex, int newIndex) {
     if (!_allowScheduleMutation()) return;
     // 只允许在未归档前缀内换位；归档区固定排在末尾，不参与排序。

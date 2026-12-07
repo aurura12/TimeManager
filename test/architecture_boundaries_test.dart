@@ -140,6 +140,26 @@ void main() {
     );
   });
 
+  test('分类侧栏与模板条只依赖 CategorySidebarView', () {
+    final sidebar =
+        File('lib/widgets/home/category_sidebar.dart').readAsStringSync();
+    final templateBar = File('lib/widgets/template_bar.dart').readAsStringSync();
+    expect(
+      sidebar.contains('TimeProvider'),
+      isFalse,
+      reason: '侧栏只该通过 contracts/category_sidebar_view.dart 取数据与回传交互',
+    );
+    expect(
+      sidebar.contains('contracts/category_sidebar_view.dart'),
+      isTrue,
+    );
+    expect(
+      templateBar.contains('TimeProvider'),
+      isFalse,
+      reason: '模板条只接收模板列表，不该持有整个 Provider',
+    );
+  });
+
   test('TimeProvider 实现 ScheduleQuery 窄接口', () {
     final source = File('lib/providers/time_provider.dart').readAsStringSync();
     expect(source.contains('implements ScheduleQuery'), isTrue);

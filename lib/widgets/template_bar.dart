@@ -1,11 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/schedule_template.dart';
-import '../providers/time_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 
 class TemplateBar extends StatelessWidget {
-  final TimeProvider provider;
+  final List<ScheduleTemplate> templates;
   final void Function(ScheduleTemplate template) onTemplateTap;
   final VoidCallback onManageTap;
   final VoidCallback onCopyYesterdayTap;
@@ -17,7 +16,7 @@ class TemplateBar extends StatelessWidget {
 
   const TemplateBar({
     super.key,
-    required this.provider,
+    required this.templates,
     required this.onTemplateTap,
     required this.onManageTap,
     required this.onCopyYesterdayTap,
@@ -31,7 +30,6 @@ class TemplateBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final templates = provider.templates;
     final colorScheme = Theme.of(context).colorScheme;
     final surfaces = AppSurfaces.of(context);
     final wallpaperEnabled = AppWallpaperTheme.of(context).enabled;

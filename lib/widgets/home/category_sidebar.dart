@@ -5,11 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:reorderables/reorderables.dart';
 
+import '../../contracts/category_sidebar_view.dart';
 import '../../models/category.dart';
+import '../../models/category_labels.dart';
 import '../../models/event_label_style.dart';
 import '../../models/schedule_template.dart';
 import '../../providers/event_label_style_provider.dart';
-import '../../providers/time_provider.dart';
 import '../../theme/app_semantic_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
@@ -61,7 +62,7 @@ class CategorySidebarActions {
 
 /// 首页左侧事件栏：模板栏 + 事件列表（桌面端是分组网格）+ 添加 / 已归档入口。
 class CategorySidebar extends StatefulWidget {
-  final TimeProvider provider;
+  final CategorySidebarView provider;
   final CategorySidebarActions actions;
 
   /// 刷子模式：模板栏标题行换成刷子卡片。
@@ -111,7 +112,7 @@ class _CategorySidebarState extends State<CategorySidebar> {
       child: Column(
         children: [
           TemplateBar(
-            provider: provider,
+            templates: provider.templates,
             // 刷子模式替换掉「模板 + 设置」标题行，语音/昨天/模板都不受影响
             headerOverride: widget.brushMode
                 ? BrushModeCard(
@@ -277,7 +278,7 @@ class _CategorySidebarState extends State<CategorySidebar> {
       enabled: !isDesktopPlatform,
 
       // 配置左滑删除按钮
-      endActionPane: category.name == TimeProvider.temporaryCategoryName
+      endActionPane: category.name == temporaryCategoryName
           ? null
           : ActionPane(
               motion: const DrawerMotion(),
@@ -304,7 +305,7 @@ class _CategorySidebarState extends State<CategorySidebar> {
   Widget _buildCategoryItem(int catIndex, Category cat) {
     final provider = widget.provider;
     final actions = widget.actions;
-    final isTemporary = cat.name == TimeProvider.temporaryCategoryName;
+    final isTemporary = cat.name == temporaryCategoryName;
     // 事件名显示方式：本机偏好，未注册 Provider 时按默认两行
     final labelStyle = context.watch<EventLabelStyleProvider?>()?.style ??
         EventLabelStyle.twoLines;
