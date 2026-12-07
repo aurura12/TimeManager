@@ -2263,7 +2263,7 @@ class TimeProvider with ChangeNotifier {
 
       // 只需要可见日期的本地指纹，不必序列化全部历史。
       final localEntriesByDate =
-          _localScheduleEntriesByDate(onlyDates: visibleDates);
+          _days.encodedDays(onlyDates: visibleDates);
       final previousManifest =
           await ScheduleSyncManifestStore.load(selectedUserCode);
       if (!_canContinueScheduleSync(selectedUserCode)) return localChanged;
@@ -2347,7 +2347,7 @@ class TimeProvider with ChangeNotifier {
 
       // 只序列化本次真的对过账的日期（通常只有 1~3 天）
       final reconciledEntries =
-          _localScheduleEntriesByDate(onlyDates: reconciledDates.toSet());
+          _days.encodedDays(onlyDates: reconciledDates.toSet());
       for (final dateKey in reconciledDates) {
         localFingerprintByDate[dateKey] = scheduleEntriesFingerprint(
           reconciledEntries[dateKey] ?? const [],
@@ -3106,7 +3106,7 @@ class TimeProvider with ChangeNotifier {
         remoteShaByDate[dateKey] = entry.value;
       }
 
-      final localEntriesByDate = _localScheduleEntriesByDate();
+      final localEntriesByDate = _days.encodedDays();
       final previousManifest =
           await ScheduleSyncManifestStore.load(selectedUserCode);
       if (!_canContinueScheduleSync(selectedUserCode)) {
@@ -3218,7 +3218,7 @@ class TimeProvider with ChangeNotifier {
         notifyListeners();
       }
 
-      final finalLocalEntriesByDate = _localScheduleEntriesByDate();
+      final finalLocalEntriesByDate = _days.encodedDays();
       final finalDates = <String>{
         ...allDates,
         ...finalLocalEntriesByDate.keys,
@@ -3277,21 +3277,6 @@ class TimeProvider with ChangeNotifier {
       _scheduleSyncChecking = false;
       notifyListeners();
     }
-  }
-
-  /// 序列化本地日程。传 [onlyDates] 时只处理这些日期——后台轮询只关心可见
-  /// 日期与本次对账过的日期，没必要把全部历史日期都序列化一遍。
-  Map<String, List<Map<String, dynamic>>> _localScheduleEntriesByDate({
-    Set<String>? onlyDates,
-  }) {
-    final result = <String, List<Map<String, dynamic>>>{};
-    for (final entry in _days.entries) {
-      final dateKey = _normalizeDateKey(entry.key);
-      if (onlyDates != null && !onlyDates.contains(dateKey)) continue;
-      final serialized = ScheduleDayStore.encodeDay(entry.value);
-      if (serialized.isNotEmpty) result[dateKey] = serialized;
-    }
-    return result;
   }
 
   void _markScheduleGiteePendingWithoutScheduling(String dateKey) {
@@ -4440,7 +4425,7 @@ class TimeProvider with ChangeNotifier {
       await rebuildScheduleBaselineAfterOverwrite(
         userCode: selectedUserCode,
         pathShaMap: listResult.pathShaMap,
-        localEntriesByDate: _localScheduleEntriesByDate(),
+        localEntriesByDate: _days.encodedDays(),
       );
       if (_isDisposed) return false;
       // Removal is cleanup only. If the platform reports a failed/ambiguous

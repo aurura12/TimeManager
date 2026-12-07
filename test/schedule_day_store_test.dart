@@ -223,6 +223,28 @@ void main() {
     });
   });
 
+  group('encodedDays', () {
+    test('只输出有内容的日期，空日期不出现', () {
+      final store = ScheduleDayStore();
+      _slot(store.ensure('2026-01-01'), 0);
+      store.ensure('2026-01-02'); // 全空
+
+      final encoded = store.encodedDays();
+      expect(encoded.keys, ['2026-01-01']);
+      expect(encoded['2026-01-01']!.single['l'], '工作');
+    });
+
+    test('onlyDates 过滤，旧格式键会被规范化', () {
+      final store = ScheduleDayStore();
+      _slot(store.ensure('2026-7-24'), 1);
+      _slot(store.ensure('2026-07-25'), 1);
+
+      final onlyOne = store.encodedDays(onlyDates: {'2026-07-24'});
+      expect(onlyOne.keys, ['2026-07-24']);
+      expect(onlyOne['2026-07-24']!.single['i'], 1);
+    });
+  });
+
   group('分类引用与统计', () {
     test('remapCategoryIds 只改匹配的引用并返回是否变更', () {
       final store = ScheduleDayStore();

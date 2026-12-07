@@ -53,6 +53,23 @@ class ScheduleDayStore {
   /// 取某天的槽位，没有就生成一张空表并放入存储。
   List<TimeSlot> ensure(String dateKey) => _days.putIfAbsent(dateKey, emptyDay);
 
+  /// 把所有有内容的日期编码成同步载荷（空日期不出现）。
+  ///
+  /// 传 [onlyDates] 时只处理这些日期——后台轮询只看可见日期，没必要序列化
+  /// 整份历史。日期键会先规范化，旧格式（不补零）也会归到同一键下。
+  Map<String, List<Map<String, dynamic>>> encodedDays({
+    Set<String>? onlyDates,
+  }) {
+    final result = <String, List<Map<String, dynamic>>>{};
+    for (final entry in _days.entries) {
+      final dateKey = normalizeScheduleDateKey(entry.key);
+      if (onlyDates != null && !onlyDates.contains(dateKey)) continue;
+      final serialized = encodeDay(entry.value);
+      if (serialized.isNotEmpty) result[dateKey] = serialized;
+    }
+    return result;
+  }
+
   /// 把每一格的分类引用按 [resolve] 重映射；返回是否真的改过。
   ///
   /// 分类 id 迁移、合并后的引用修复都走这里，避免调用方直接遍历裸 map。
