@@ -7,10 +7,9 @@ import '../models/category.dart';
 import 'dart:convert';
 import '../services/google_calendar_service.dart';
 import '../models/feishu_calendar_models.dart';
-import '../services/feishu_calendar_log.dart';
 import '../services/feishu_calendar_sync_service.dart';
+import '../services/feishu_sync_queue.dart';
 import '../services/feishu_credentials_store.dart';
-import '../services/feishu_oauth_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import '../models/target.dart';
@@ -704,6 +703,7 @@ class TimeProvider with ChangeNotifier {
   final Duration _feishuCalendarDebounce;
   final Duration _feishuRetryDelay;
   final FeishuCalendarSyncService _feishuSyncService;
+  late final FeishuSyncQueue _feishuQueue;
   final bool? _identityModePlatformOverride;
   final bool? _googleCalendarSyncPlatformOverride;
   final bool? _googleCalendarSignedInOverride;
@@ -1257,16 +1257,7 @@ class TimeProvider with ChangeNotifier {
 
   void _invalidateIdentityScopedOperations() {
     _googleSyncGeneration++;
-    _feishuSyncGeneration++;
-    _feishuCalendarTimer?.cancel();
-    _feishuCalendarTimer = null;
-    _feishuRetryTimer?.cancel();
-    _feishuRetryTimer = null;
-    _pendingFeishuDateKeys.clear();
-    _retryFeishuDateKeys.clear();
-    _feishuInFlightDateKeys.clear();
-    _feishuAutoSyncCache = null;
-    _feishuAuthLost = false;
+    _feishuQueue.resetForIdentityChange();
     _debounceTimer?.cancel();
     _localSaveTimer?.cancel();
     _localSaveTimer = null;
@@ -1732,9 +1723,7 @@ class TimeProvider with ChangeNotifier {
     _categoriesGiteeTimer?.cancel();
     _targetsGiteeTimer?.cancel();
     _scheduleSyncProgressClearTimer?.cancel();
-    _feishuCalendarTimer?.cancel();
-    _feishuRetryTimer?.cancel();
-    _feishuSyncGeneration++;
+    _feishuQueue.dispose();
     _googleAuthSubscription?.cancel();
     _syncStatusController.close();
     _scheduleGiteeSyncController?.close();
@@ -1806,6 +1795,17 @@ class TimeProvider with ChangeNotifier {
             scheduleSnapshotJournalRemoveOverride,
         _onScheduleCommitted = onScheduleCommitted {
     _lastKnownToday = localDayOf(_currentDate);
+    _feishuQueue = FeishuSyncQueue(
+      pusher: _feishuSyncService,
+      log: _appLogService,
+      currentKind: () => _hasSelectedScheduleUser ? _scheduleUser : null,
+      slotsForDate: (dateKey) => _dailySlots[dateKey],
+      isAlive: () => !_isDisposed,
+      remoteViewEnabled: () => _remoteViewEnabled,
+      onStateChanged: notifyListeners,
+      debounce: _feishuCalendarDebounce,
+      retryDelay: _feishuRetryDelay,
+    );
     if (_googleCalendarSyncPlatformOverride != null) {
       _googleCalendarSyncEnabled = _googleCalendarSyncPlatformOverride!;
     }
@@ -2884,407 +2884,32 @@ class TimeProvider with ChangeNotifier {
   }
 
   // --- 飞书日历同步（单向：时间块 → 飞书） ---
+  //
+  // 队列、失败重试、授权失效停推、启动自检都在 FeishuSyncQueue 里；
+  // 这里只剩状态转发和手动补同步两个入口。
 
-  Timer? _feishuCalendarTimer;
-  final Set<String> _pendingFeishuDateKeys = {};
-
-  /// 上一轮推送失败（网络类，非授权失效）的日期，等 [_feishuRetryDelay] 后再推。
-  /// 失败后必须保留：否则那条编辑在飞书上永久丢失，只能等下次再编辑那天。
-  final Set<String> _retryFeishuDateKeys = {};
-  Timer? _feishuRetryTimer;
-
-  /// 正在推送的日期。它们已经不在待推集合里，落盘时必须并回来，否则这一轮
-  /// flush 期间新排队的编辑会把它们的磁盘记录冲掉，进程被杀就永久丢失。
-  final Set<String> _feishuInFlightDateKeys = {};
-  bool _feishuSyncing = false;
-  int _feishuSyncGeneration = 0;
-  bool? _feishuAutoSyncCache;
-
-  /// 授权失效（含令牌缺权限）后停推，直到重新授权 / 重启 / 切身份。
-  /// 停推期间不能把待推日期写空，否则那些日期再也补不回来。
-  bool _feishuAuthLost = false;
-
-  /// 上一次记录过的“跳过推送”原因。手动批量同步占线时这个入口每 3 秒进一次，
-  /// 只在原因变化时写日志，否则运行日志会被重复行淹没。
-  String? _feishuSkipLogReason;
-
-  /// 每个待推日期的入队原因。批量开始日志只汇总一次原因，避免分类改名等
-  /// 批量操作把几百行“入队”日志塞进运行日志。
-  final Map<String, String> _feishuEnqueueReasons = {};
-
-  /// 落盘用的完整待推集合：在途 + 新排队 + 等待重试。
-  Set<String> get _feishuPendingForDisk => {
-        ..._feishuInFlightDateKeys,
-        ..._pendingFeishuDateKeys,
-        ..._retryFeishuDateKeys,
-      };
-
-  /// 自动同步开关；null 表示还没从本地读过。
-  bool get feishuAutoSyncEnabled => _feishuAutoSyncCache ?? false;
+  bool get feishuAutoSyncEnabled => _feishuQueue.autoSyncEnabled;
 
   DiaryKind? get _feishuKind => _hasSelectedScheduleUser ? _scheduleUser : null;
 
-  Future<void> setFeishuAutoSyncEnabled(bool enabled) async {
-    final droppedPending = enabled ? 0 : _feishuPendingForDisk.length;
-    _feishuAutoSyncCache = enabled;
-    final kind = _feishuKind;
-    if (kind != null) {
-      await FeishuCredentialStore.saveAutoSync(kind, enabled);
-      // 开关也写进同步仓库：另一台设备第一次打开时直接继承，不用再拨一次。
-      unawaited(_publishFeishuAutoSync(kind, enabled));
-    }
-    if (enabled) {
-      _feishuAuthLost = false;
-      _scheduleFeishuFlush();
-    } else {
-      _feishuCalendarTimer?.cancel();
-      _feishuCalendarTimer = null;
-      _feishuRetryTimer?.cancel();
-      _feishuRetryTimer = null;
-      _pendingFeishuDateKeys.clear();
-      _retryFeishuDateKeys.clear();
-      _feishuInFlightDateKeys.clear();
-      _feishuEnqueueReasons.clear();
-      _feishuSyncGeneration++;
-    }
-    feishuLog(
-      '飞书自动同步${enabled ? '已开启' : '已关闭'}'
-      '（身份 ${kind?.code ?? '未选'}）'
-      '${droppedPending > 0 ? '，丢弃 $droppedPending 天待推' : ''}',
-    );
-    notifyListeners();
-  }
+  Future<void> setFeishuAutoSyncEnabled(bool enabled) =>
+      _feishuQueue.setEnabled(enabled);
 
-  Future<void> _publishFeishuAutoSync(DiaryKind kind, bool enabled) async {
-    try {
-      await FeishuOAuthService().publishAutoSync(kind, enabled);
-    } catch (e, stackTrace) {
-      // 只影响另一台设备能不能继承开关，本机照常同步。
-      feishuLogWarning(
-        '飞书自动同步开关没能写进同步仓库',
-        error: e,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-
-  /// 设置页从同步仓库拉回授权后调用：本机缓存可能还是旧值（另一台设备
-  /// 开着自动同步时本机刚继承过来），重新读一遍，变成开着就补上待推日期。
-  Future<void> refreshFeishuAutoSyncFromStore() async {
-    final kind = _feishuKind;
-    if (kind == null || _isDisposed) return;
-    final bool enabled;
-    try {
-      enabled = await FeishuCredentialStore.loadAutoSync(kind);
-    } catch (_) {
-      return;
-    }
-    if (_isDisposed || _feishuAutoSyncCache == enabled) return;
-    _feishuAutoSyncCache = enabled;
-    if (enabled) {
-      _feishuAuthLost = false;
-      await resumeFeishuSyncAfterAuth();
-    }
-    if (!_isDisposed) notifyListeners();
-  }
+  /// 设置页从同步仓库拉回授权后调用。
+  Future<void> refreshFeishuAutoSyncFromStore() =>
+      _feishuQueue.refreshFromStore();
 
   /// 重新授权成功后调用：解除停推，把磁盘上留着的待推日期重新排上。
-  Future<void> resumeFeishuSyncAfterAuth() async {
-    _feishuAuthLost = false;
-    _feishuSkipLogReason = null;
-    final kind = _feishuKind;
-    if (kind == null) return;
-    final stored = await FeishuCredentialStore.loadPendingDates(kind);
-    if (stored.isNotEmpty) {
-      _pendingFeishuDateKeys.addAll(stored);
-      feishuLog('飞书授权恢复：重新排队 ${stored.length} 天待推');
-    }
-    if (_pendingFeishuDateKeys.isNotEmpty) _scheduleFeishuFlush();
-  }
+  Future<void> resumeFeishuSyncAfterAuth() => _feishuQueue.resumeAfterAuth();
 
-  /// 本地编辑后排队；真正推送在 [_feishuCalendarDebounce] 之后。
-  void _markFeishuCalendarPending(String dateKey, {String reason = '本地编辑'}) {
-    if (_isDisposed || _feishuKind == null) return;
-    if (_feishuAutoSyncCache == false) return;
-    final wasEmpty = _pendingFeishuDateKeys.isEmpty;
-    _feishuEnqueueReasons[dateKey] = reason;
-    final added = _pendingFeishuDateKeys.add(dateKey);
-    if (added && wasEmpty) {
-      feishuLog(
-        '飞书待推入队 $dateKey（$reason），队列 ${_pendingFeishuDateKeys.length} 天',
-      );
-    }
-    if (wasEmpty) {
-      // 只在新一轮排队时落盘，避免连续拖拽时反复写偏好设置。
-      // 写完整集合而不是这一个日期：否则会把正在推送的那批日期从磁盘上抹掉。
-      final kind = _feishuKind;
-      if (kind != null) {
-        unawaited(
-          FeishuCredentialStore.savePendingDates(kind, _feishuPendingForDisk),
-        );
-      }
-    }
-    _scheduleFeishuFlush();
-  }
+  /// 本地编辑后排队；真正推送由队列防抖后触发。
+  void _markFeishuCalendarPending(String dateKey, {String reason = '本地编辑'}) =>
+      _feishuQueue.markPending(dateKey, reason: reason);
 
-  /// 远端内容真的改动了本地时，把这一天重新排进飞书待推队列。
-  ///
-  /// 飞书是「全天镜像」：本地快照缺某条日程就会把它当孤儿删掉。另一台设备的
-  /// 修改只能从同步仓库拉回来；拉回来不补推，飞书就会一直缺着（或一直留着
-  /// 已删的日程）。每次远端落地都触发一次幂等重推，多设备才能最终收敛。
-  void _markFeishuPendingAfterRemoteApply(String dateKey) {
-    if (_remoteViewEnabled) return;
-    _markFeishuCalendarPending(dateKey, reason: '远端合并');
-  }
+  void _markFeishuPendingAfterRemoteApply(String dateKey) =>
+      _feishuQueue.markPendingAfterRemoteApply(dateKey);
 
-  void _scheduleFeishuFlush() {
-    _feishuCalendarTimer?.cancel();
-    _feishuCalendarTimer = Timer(_feishuCalendarDebounce, () {
-      _feishuCalendarTimer = null;
-      unawaited(_flushPendingFeishuSync());
-    });
-  }
-
-  /// 把排队的日期推到飞书。同一时刻只跑一个；期间新来的编辑会再排一轮。
-  Future<void> _flushPendingFeishuSync() async {
-    try {
-      await _flushPendingFeishuSyncUnsafe();
-    } catch (e, stackTrace) {
-      // 测试环境没有偏好设置/钥匙串插件，或网络层异常：不能让它冒成未捕获异常。
-      _appLogService.warning(
-        '飞书自动同步失败',
-        source: 'feishu_calendar',
-        error: e,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-
-  /// 跳过推送的原因只在变化时记一条：手动同步占线时这里每 3 秒会进来一次。
-  void _logFeishuSkip(String reason) {
-    if (_feishuSkipLogReason == reason) return;
-    _feishuSkipLogReason = reason;
-    feishuLog('飞书自动推送跳过：$reason');
-  }
-
-  Future<void> _flushPendingFeishuSyncUnsafe() async {
-    if (_isDisposed || _feishuSyncing) return;
-    if (_feishuAuthLost) {
-      _logFeishuSkip('授权已失效，等待重新授权');
-      return;
-    }
-    final kind = _feishuKind;
-    if (kind == null || _pendingFeishuDateKeys.isEmpty) return;
-    _feishuAutoSyncCache ??= await FeishuCredentialStore.loadAutoSync(kind);
-    if (_feishuAutoSyncCache != true) {
-      final dropped = _feishuPendingForDisk.length;
-      _pendingFeishuDateKeys.clear();
-      _retryFeishuDateKeys.clear();
-      if (dropped > 0) {
-        _logFeishuSkip('自动同步开关已关闭，丢弃 $dropped 天待推');
-      }
-      return;
-    }
-    if (await FeishuCredentialStore.loadTokens(kind) == null) {
-      // 本机还没授权：同一身份的其它设备授权过就直接继承，不必先打开设置页。
-      final tokenResult = await FeishuOAuthService().ensureAccessToken(kind);
-      if (tokenResult.tokens == null) {
-        _logFeishuSkip('拿不到飞书令牌：${tokenResult.error ?? '本机未授权'}');
-        return;
-      }
-    }
-    if (_isDisposed) return;
-    if (_feishuSyncService.syncing) {
-      // 手动全量同步正在进行，等它结束再推，避免两边同时建出重复日程。
-      _logFeishuSkip('手动批量同步进行中，等它结束再推');
-      _scheduleFeishuFlush();
-      return;
-    }
-
-    _feishuSyncing = true;
-    _feishuSkipLogReason = null;
-    final startedAt = DateTime.now();
-    final generation = _feishuSyncGeneration;
-    final dates = _pendingFeishuDateKeys.toList()..sort();
-    _pendingFeishuDateKeys.clear();
-    _feishuInFlightDateKeys.addAll(dates);
-    final failed = <String>[];
-    var succeeded = 0;
-    var skippedNoSlots = 0;
-    final reasonCounts = <String, int>{};
-    for (final key in dates) {
-      final reason = _feishuEnqueueReasons.remove(key) ?? '离线补推';
-      reasonCounts.update(reason, (value) => value + 1, ifAbsent: () => 1);
-    }
-    feishuLog(
-      '飞书自动推送开始：${dates.length} 天（身份 ${kind.code}）'
-      '，入队原因 ${reasonCounts.entries.map((e) => '${e.key} ${e.value}').join('、')}',
-    );
-    await FeishuCredentialStore.savePendingDates(
-      kind,
-      _feishuPendingForDisk,
-    );
-    try {
-      for (final dateKey in dates) {
-        if (_isDisposed || generation != _feishuSyncGeneration) break;
-        final date = _parseFeishuDateKey(dateKey);
-        final slots = _dailySlots[dateKey];
-        if (date == null || slots == null) {
-          skippedNoSlots++;
-          continue;
-        }
-        final outcome = await _feishuSyncService.syncDay(
-          kind: kind,
-          date: date,
-          slots: slots,
-        );
-        if (outcome.success) {
-          succeeded++;
-        } else {
-          feishuLogWarning(
-            '飞书自动同步失败：$dateKey · ${outcome.message ?? '未知原因'}',
-          );
-          if (outcome.needReauth) {
-            _pauseFeishuQueueAfterAuthLoss();
-            break;
-          }
-          // 网络类失败：不能把日期丢掉，否则那天的编辑在飞书上永久缺失。
-          failed.add(dateKey);
-        }
-      }
-    } finally {
-      _feishuSyncing = false;
-      _feishuInFlightDateKeys.clear();
-      // 这一轮已经推完（或被打断），磁盘上留还没推的日期与等待重试的日期。
-      // 授权失效时内存队列已清空，写盘会把待补推的日期抹掉，必须跳过。
-      if (!_isDisposed && !_feishuAuthLost) {
-        _retryFeishuDateKeys.addAll(failed);
-        await FeishuCredentialStore.savePendingDates(
-          kind,
-          _feishuPendingForDisk,
-        );
-      }
-    }
-    if (!_feishuAuthLost) {
-      feishuLog(
-        '飞书自动推送结束：成功 $succeeded/${dates.length} 天'
-        '${failed.isEmpty ? '' : '，失败 ${failed.length} 天'}'
-        '${skippedNoSlots > 0 ? '，无数据跳过 $skippedNoSlots 天' : ''}'
-        '，耗时 ${DateTime.now().difference(startedAt).inSeconds}s',
-      );
-    }
-    if (!_feishuAuthLost && failed.isNotEmpty) {
-      feishuLog(
-        '飞书自动推送等待重试：${failed.length} 天'
-        '（${_feishuRetryDelay.inSeconds}s 后）',
-      );
-      _scheduleFeishuRetry();
-    }
-    if (!_feishuAuthLost && _pendingFeishuDateKeys.isNotEmpty) {
-      _scheduleFeishuFlush();
-    }
-  }
-
-  /// 推送失败后延迟重投。
-  ///
-  /// 不用 3 秒防抖重试：网络持续不可用时每 3 秒打一次接口没有意义，还会
-  /// 反复唤醒。固定间隔重试，期间新的编辑仍走正常的 3 秒队列。
-  void _scheduleFeishuRetry() {
-    if (_isDisposed) return;
-    _feishuRetryTimer?.cancel();
-    _feishuRetryTimer = Timer(_feishuRetryDelay, () {
-      _feishuRetryTimer = null;
-      if (_isDisposed || _feishuAuthLost) return;
-      if (_retryFeishuDateKeys.isEmpty) return;
-      _pendingFeishuDateKeys.addAll(_retryFeishuDateKeys);
-      _retryFeishuDateKeys.clear();
-      unawaited(_flushPendingFeishuSync());
-    });
-  }
-
-  /// 启动时的飞书自检。
-  ///
-  /// 顺序很重要：先把同一身份在仓库里的授权（含自动同步开关）继承下来，
-  /// 否则本机第一次运行时会因为「没有令牌 / 开关是关的」把待推日期丢掉。
-  Future<void> _bootstrapFeishuCalendar() async {
-    final kind = _feishuKind;
-    if (kind == null) return;
-    try {
-      if (await FeishuCredentialStore.loadTokens(kind) == null) {
-        final adopted = await FeishuOAuthService().syncFromRemote(kind);
-        if (adopted) feishuLog('启动时从同步仓库继承了飞书授权');
-      }
-    } catch (e, stackTrace) {
-      feishuLogWarning(
-        '启动时继承飞书授权失败',
-        error: e,
-        stackTrace: stackTrace,
-      );
-    }
-    await _restoreFeishuPendingDates();
-    await _keepFeishuTokenAlive();
-  }
-
-  /// App 启动时补推上次没推成功的日期。
-  Future<void> _restoreFeishuPendingDates() async {
-    final kind = _feishuKind;
-    if (kind == null) return;
-    try {
-      _feishuAutoSyncCache = await FeishuCredentialStore.loadAutoSync(kind);
-      if (_feishuAutoSyncCache != true) return;
-      final stored = await FeishuCredentialStore.loadPendingDates(kind);
-      if (stored.isEmpty) return;
-      _feishuAuthLost = false;
-      _pendingFeishuDateKeys.addAll(stored);
-      feishuLog('启动时恢复飞书待推：${stored.length} 天');
-      _scheduleFeishuFlush();
-    } catch (e, stackTrace) {
-      feishuLogWarning(
-        '读取飞书待同步日期失败',
-        error: e,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-
-  /// 启动时检查一次飞书授权：access token 快过期就刷新，顺带续 30 天窗口。
-  ///
-  /// 不做网络请求以外的事；离线或插件不可用时静默跳过，下次启动再试。
-  Future<void> _keepFeishuTokenAlive() async {
-    final kind = _feishuKind;
-    if (kind == null) return;
-    try {
-      if (await FeishuCredentialStore.loadTokens(kind) == null) return;
-      final result = await FeishuOAuthService().ensureAccessToken(kind);
-      // 只有真的需要重新授权才清队列；网络失败留给下次启动重试。
-      if (result.tokens == null && result.needReauth) {
-        _pauseFeishuQueueAfterAuthLoss();
-      }
-    } catch (e, stackTrace) {
-      feishuLogWarning(
-        '飞书授权续期失败（不影响其它同步）',
-        error: e,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-
-  /// 授权失效（含令牌缺权限）时暂停推送。
-  ///
-  /// 只清内存队列，避免 3 秒重试空转；**磁盘上的待推日期必须保留**——
-  /// 重新授权后还要靠它们补推，写空就永久丢失（权限类失败尤其常见）。
-  /// 不动自动同步开关本身：重新授权后不用重启 App 就能继续同步，
-  /// 期间新编辑会正常重新排队，只是推不上去。
-  void _pauseFeishuQueueAfterAuthLoss() {
-    final kept = _feishuPendingForDisk.length;
-    _feishuAuthLost = true;
-    _pendingFeishuDateKeys.clear();
-    _retryFeishuDateKeys.clear();
-    _feishuInFlightDateKeys.clear();
-    _feishuEnqueueReasons.clear();
-    feishuLog('飞书推送暂停：授权失效（$kept 天待推已保留在本地）');
-    if (!_isDisposed) notifyListeners();
-  }
+  Future<void> _bootstrapFeishuCalendar() => _feishuQueue.bootstrap();
 
   /// 手动补同步最近 [days] 天（含今天）。
   Future<FeishuSyncSummary?> syncFeishuRecentDays({int days = 7}) async {
@@ -3328,15 +2953,6 @@ class TimeProvider with ChangeNotifier {
     );
   }
 
-  static DateTime? _parseFeishuDateKey(String key) {
-    final parts = key.split('-');
-    if (parts.length != 3) return null;
-    final year = int.tryParse(parts[0]);
-    final month = int.tryParse(parts[1]);
-    final day = int.tryParse(parts[2]);
-    if (year == null || month == null || day == null) return null;
-    return DateTime(year, month, day);
-  }
 
   // --- Gitee 日程同步 ---
 
@@ -6834,13 +6450,7 @@ class TimeProvider with ChangeNotifier {
     await pullCategoriesFromGitee();
     // 切后台时被取消的飞书推送、以及上一轮失败待重试的日期，回前台补一次。
     // 放在日程拉取之后：这样补推用的是刚合并过的本地数据。
-    if (!_isDisposed && !_feishuAuthLost) {
-      _feishuRetryTimer?.cancel();
-      _feishuRetryTimer = null;
-      _pendingFeishuDateKeys.addAll(_retryFeishuDateKeys);
-      _retryFeishuDateKeys.clear();
-      if (_pendingFeishuDateKeys.isNotEmpty) _scheduleFeishuFlush();
-    }
+    _feishuQueue.requeueRetriesAndFlush();
   }
 
   /// 统一同步：始终同步到 Gitee，若开启 Google 日历同步则同时同步 Google。
