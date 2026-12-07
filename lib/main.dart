@@ -734,6 +734,8 @@ class _TimeManagerAppState extends State<TimeManagerApp> {
         context: context,
         navigator: navigator,
         request: request,
+        onTodayRecords: () =>
+            context.read<TimeProvider>().goToDate(DateTime.now()),
       ),
     );
   }

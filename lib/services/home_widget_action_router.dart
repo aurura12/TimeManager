@@ -1,9 +1,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
-
-import '../providers/time_provider.dart';
 import '../screens/home_screen.dart';
 import '../screens/global_search_screen.dart';
 import '../screens/sync_center_screen.dart';
@@ -17,16 +14,19 @@ import 'home_widget_service.dart';
 class HomeWidgetActionRouter {
   HomeWidgetActionRouter._();
 
+  /// [onTodayRecords] 由宿主页面提供（通常是回到今天的 Provider 方法），
+  /// 本路由不直接读取任何 Provider。
   static Future<void> dispatch({
     required BuildContext context,
     required NavigatorState navigator,
     required HomeWidgetActionRequest request,
+    required void Function() onTodayRecords,
   }) {
     switch (request.action) {
       case HomeWidgetAction.todayRecords:
         // HomeScreen 默认显示当前日期；这里显式回到今天，处理用户之前
         // 正在查看其他日期的场景。
-        context.read<TimeProvider>().goToDate(DateTime.now());
+        onTodayRecords();
         _report('已打开今日记录');
         return navigator.push<void>(
           MaterialPageRoute<void>(
