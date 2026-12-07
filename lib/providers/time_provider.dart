@@ -48,6 +48,7 @@ import '../services/schedule_check_planner.dart';
 import '../services/local_store.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
+import '../services/schedule_sync_reporter.dart';
 import '../services/schedule_sync_baseline.dart';
 import '../services/calendar_block_merge.dart';
 import '../models/diary_kind.dart';
@@ -805,7 +806,7 @@ class TimeProvider with ChangeNotifier {
   bool _allowScheduleMutation() {
     final message = _scheduleMutationBlockedMessage();
     if (message == null) return true;
-    if (_isScheduleReady) _addScheduleSyncStatus(message);
+    if (_isScheduleReady) _reporter.addScheduleStatus(message);
     return false;
   }
 
@@ -819,7 +820,7 @@ class TimeProvider with ChangeNotifier {
     if (_scheduleOverwriteInProgress ||
         _scheduleOverwriteCleanupInProgress ||
         _scheduleOverwriteJournalCleanupPending) {
-      _addScheduleSyncStatus(
+      _reporter.addScheduleStatus(
         _scheduleOverwriteJournalCleanupPending
             ? '覆盖日程清理未完成，身份切换已忽略'
             : '覆盖拉取进行中，身份切换已忽略',
@@ -1342,9 +1343,7 @@ class TimeProvider with ChangeNotifier {
       _googleSyncGeneration++;
       _debounceTimer?.cancel();
       _debounceTimer = null;
-      if (!_syncStatusController.isClosed) {
-        _addSyncStatus('Google 日历同步已关闭');
-      }
+      _reporter.addStatus('Google 日历同步已关闭');
     }
     final prefs = await _store();
     if (!_isScheduleReady || _scheduleOverwriteCleanupInProgress) return false;
@@ -1396,7 +1395,7 @@ class TimeProvider with ChangeNotifier {
       final resolved = AppIdentityResolver.google(googleUser);
       if (resolved == null) {
         await GoogleCalendarService.logout(clearManualIdentity: false);
-        _addScheduleSyncStatus('该 Google 账号未绑定到乖乖或晶晶');
+        _reporter.addScheduleStatus('该 Google 账号未绑定到乖乖或晶晶');
         return false;
       }
       acceptedGoogleLogin = true;
@@ -1686,10 +1685,10 @@ class TimeProvider with ChangeNotifier {
   Map<String, String>? _labelCategoryIdCache;
   Map<String, Category>? _categoryIdMapCache;
 
-  // 用于发送同步状态消息的 Stream
-  final StreamController<String> _syncStatusController =
-      StreamController<String>.broadcast();
-  Stream<String> get syncStatusStream => _syncStatusController.stream;
+  /// 同步过程对外的状态与进度播报。
+  late final ScheduleSyncReporter _reporter;
+
+  Stream<String> get syncStatusStream => _reporter.statusStream;
 
   StreamSubscription<void>? _googleAuthSubscription;
 
@@ -1703,11 +1702,9 @@ class TimeProvider with ChangeNotifier {
     _scheduleAutoRefreshTimer?.cancel();
     _categoriesGiteeTimer?.cancel();
     _targetsGiteeTimer?.cancel();
-    _scheduleSyncProgressClearTimer?.cancel();
     _feishuQueue.dispose();
     _googleAuthSubscription?.cancel();
-    _syncStatusController.close();
-    _scheduleGiteeSyncController?.close();
+    _reporter.dispose();
     _clearRemoteViewCache();
     super.dispose();
   }
@@ -1777,6 +1774,10 @@ class TimeProvider with ChangeNotifier {
         _scheduleSnapshotJournalRemoveOverride =
             scheduleSnapshotJournalRemoveOverride,
         _onScheduleCommitted = onScheduleCommitted {
+    _reporter = ScheduleSyncReporter(
+      isAlive: () => !_isDisposed,
+      onChanged: notifyListeners,
+    );
     _lastKnownToday = localDayOf(_currentDate);
     _feishuQueue = FeishuSyncQueue(
       pusher: _feishuSyncService,
@@ -1897,7 +1898,7 @@ class TimeProvider with ChangeNotifier {
     _scheduleGiteeTimer = null;
     _categoriesGiteeTimer = null;
     _targetsGiteeTimer = null;
-    _addScheduleSyncStatus(message);
+    _reporter.addScheduleStatus(message);
     if (!wasFailed) notifyListeners();
   }
 
@@ -2488,7 +2489,7 @@ class TimeProvider with ChangeNotifier {
     final dateKey = _getDateKey(_currentDate);
     final daySlots = slots;
     if (!_editor.isToggleable(daySlots, index)) {
-      _addScheduleSyncStatus('空时段不能直接记录，请先选择分类');
+      _reporter.addScheduleStatus('空时段不能直接记录，请先选择分类');
       return;
     }
     _saveSnapshot(dateKey);
@@ -2799,84 +2800,7 @@ class TimeProvider with ChangeNotifier {
 
   // --- Gitee 日程同步 ---
 
-  StreamController<String>? _scheduleGiteeSyncController;
-  Stream<String> get scheduleGiteeSyncStream {
-    _scheduleGiteeSyncController ??= StreamController<String>.broadcast();
-    return _scheduleGiteeSyncController!.stream;
-  }
-
-  /// 安全地向 scheduleGiteeSyncController 发送状态消息
-  void _addScheduleSyncStatus(String message) {
-    if (_isDisposed) return;
-    final c = _scheduleGiteeSyncController;
-    if (c != null && !c.isClosed) c.add(message);
-  }
-
-  void _setScheduleSyncProgress({
-    required String message,
-    required int completed,
-    required int total,
-    bool isFinished = false,
-    bool isError = false,
-  }) {
-    if (_isDisposed) return;
-    _scheduleSyncProgressClearTimer?.cancel();
-    _scheduleSyncProgressClearTimer = null;
-    _scheduleSyncProgress = ScheduleSyncProgress(
-      message: message,
-      completed: completed,
-      total: total,
-      isFinished: isFinished,
-      isError: isError,
-    );
-    notifyListeners();
-    if (isFinished || isError) {
-      _scheduleSyncProgressClearTimer = Timer(
-        Duration(seconds: isError ? 5 : 3),
-        () {
-          _scheduleSyncProgressClearTimer = null;
-          if (_isDisposed) return;
-          _scheduleSyncProgress = null;
-          notifyListeners();
-        },
-      );
-    }
-  }
-
-  void _startScheduleSyncProgress(String message, {int total = 0}) {
-    _setScheduleSyncProgress(message: message, completed: 0, total: total);
-  }
-
-  void _finishScheduleSyncProgress(
-    String message, {
-    required int completed,
-    required int total,
-  }) {
-    _setScheduleSyncProgress(
-      message: message,
-      completed: completed,
-      total: total,
-      isFinished: true,
-    );
-  }
-
-  void _failScheduleSyncProgress(
-    String message, {
-    int completed = 0,
-    int total = 0,
-  }) {
-    _setScheduleSyncProgress(
-      message: message,
-      completed: completed,
-      total: total,
-      isError: true,
-    );
-  }
-
-  void _addSyncStatus(String message) {
-    if (_isDisposed || _syncStatusController.isClosed) return;
-    _syncStatusController.add(message);
-  }
+  Stream<String> get scheduleGiteeSyncStream => _reporter.scheduleStatusStream;
 
   /// 目标"本身"发生变化（新增/改名/改类别/删除）时调用。
   ///
@@ -2888,8 +2812,6 @@ class TimeProvider with ChangeNotifier {
 
   Timer? _scheduleGiteeTimer;
   Timer? _scheduleAutoRefreshTimer;
-  Timer? _scheduleSyncProgressClearTimer;
-  ScheduleSyncProgress? _scheduleSyncProgress;
   bool _scheduleGiteeSyncing = false;
   bool _scheduleSyncChecking = false;
 
@@ -2917,7 +2839,7 @@ class TimeProvider with ChangeNotifier {
   int _googleCalendarPullsInProgress = 0;
   final Set<String> _pendingScheduleGiteeDateKeys = {};
   final Map<String, int> _scheduleGiteeDateRevisions = {};
-  ScheduleSyncProgress? get scheduleSyncProgress => _scheduleSyncProgress;
+  ScheduleSyncProgress? get scheduleSyncProgress => _reporter.progress;
   bool get hasPendingScheduleGiteeUpload =>
       _pendingScheduleGiteeDateKeys.isNotEmpty;
 
@@ -3339,11 +3261,11 @@ class TimeProvider with ChangeNotifier {
     }
     if (_remoteViewEnabled) {
       // 远程视图下本地是对方数据，禁止推送覆盖自己的文件
-      _addScheduleSyncStatus('远程视图下不推送');
+      _reporter.addScheduleStatus('远程视图下不推送');
       return;
     }
     if (!_hasSelectedScheduleUser) {
-      _addScheduleSyncStatus('请先选择身份');
+      _reporter.addScheduleStatus('请先选择身份');
       return;
     }
     if (_scheduleOverwriteInProgress || _remoteViewTransitionInProgress) return;
@@ -3360,15 +3282,15 @@ class TimeProvider with ChangeNotifier {
       scope: selectedUserCode,
       source: '日程页',
     );
-    _startScheduleSyncProgress('正在同步日程 $effectiveDateKey', total: 1);
+    _reporter.startProgress('正在同步日程 $effectiveDateKey', total: 1);
     try {
       final token = await _scheduleSyncDependencies.loadToken();
       if (!_canContinueScheduleSync(selectedUserCode) ||
           token == null ||
           token.isEmpty) {
-        _addScheduleSyncStatus('未配置同步 Token');
-        _addSyncStatus("未配置同步 Token");
-        _failScheduleSyncProgress('同步失败：未配置同步 Token');
+        _reporter.addScheduleStatus('未配置同步 Token');
+        _reporter.addStatus("未配置同步 Token");
+        _reporter.failProgress('同步失败：未配置同步 Token');
         _reportSyncResult(
           SyncModule.schedule,
           const SyncOperationResult.offline(
@@ -3383,15 +3305,13 @@ class TimeProvider with ChangeNotifier {
 
       final slots = _days.ensure(effectiveDateKey);
 
-      _addScheduleSyncStatus('同步中...');
-      _setScheduleSyncProgress(
+      _reporter.addScheduleStatus('同步中...');
+      _reporter.setProgress(
         message: '正在同步日程 $effectiveDateKey',
         completed: 0,
         total: 1,
       );
-      if (!_syncStatusController.isClosed) {
-        _addSyncStatus("SYNCING");
-      }
+      _reporter.addStatus("SYNCING");
       final ok = await _pushScheduleDay(
         effectiveDateKey,
         slots,
@@ -3401,8 +3321,8 @@ class TimeProvider with ChangeNotifier {
       );
       if (!_canContinueScheduleSync(selectedUserCode)) return;
       if (ok) {
-        _addScheduleSyncStatus('已同步');
-        _finishScheduleSyncProgress(
+        _reporter.addScheduleStatus('已同步');
+        _reporter.finishProgress(
           '日程同步完成：$effectiveDateKey',
           completed: 1,
           total: 1,
@@ -3412,9 +3332,7 @@ class TimeProvider with ChangeNotifier {
           _pendingScheduleGiteeDateKeys.remove(effectiveDateKey);
           _clearPendingGiteeForDate(effectiveDateKey, selectedUserCode);
         }
-        if (!_syncStatusController.isClosed) {
-          _addSyncStatus("日程同步成功");
-        }
+        _reporter.addStatus("日程同步成功");
         _reportSyncResult(
           SyncModule.schedule,
           SyncOperationResult.success(
@@ -3425,18 +3343,16 @@ class TimeProvider with ChangeNotifier {
           source: '日程页',
         );
         Future.delayed(const Duration(seconds: 3), () {
-          _addScheduleSyncStatus('');
+          _reporter.addScheduleStatus('');
         });
       } else {
-        _addScheduleSyncStatus('同步失败');
-        _failScheduleSyncProgress(
+        _reporter.addScheduleStatus('同步失败');
+        _reporter.failProgress(
           '日程同步失败：$effectiveDateKey',
           completed: 0,
           total: 1,
         );
-        if (!_syncStatusController.isClosed) {
-          _addSyncStatus("日程同步失败");
-        }
+        _reporter.addStatus("日程同步失败");
         _reportSyncResult(
           SyncModule.schedule,
           SyncOperationResult.failed(
@@ -3448,12 +3364,10 @@ class TimeProvider with ChangeNotifier {
         );
       }
     } catch (e, stackTrace) {
-      _addScheduleSyncStatus('同步失败: $e');
-      _failScheduleSyncProgress('日程同步失败：$e', completed: 0, total: 1);
+      _reporter.addScheduleStatus('同步失败: $e');
+      _reporter.failProgress('日程同步失败：$e', completed: 0, total: 1);
       _recordAppError('日程同步失败', e, stackTrace);
-      if (!_syncStatusController.isClosed) {
-        _addSyncStatus("日程同步失败: $e");
-      }
+      _reporter.addStatus("日程同步失败: $e");
       _reportSyncResult(
         SyncModule.schedule,
         SyncOperationResult.failed(
@@ -3464,15 +3378,11 @@ class TimeProvider with ChangeNotifier {
         source: '日程页',
       );
     } finally {
-      if (_scheduleSyncProgress != null &&
-          !_scheduleSyncProgress!.isFinished &&
-          !_scheduleSyncProgress!.isError) {
-        _failScheduleSyncProgress('日程同步已取消', completed: 0, total: 1);
+      if (_reporter.isProgressRunning) {
+        _reporter.failProgress('日程同步已取消', completed: 0, total: 1);
       }
       _scheduleGiteeSyncing = false;
-      if (!_syncStatusController.isClosed) {
-        _addSyncStatus("IDLE");
-      }
+      _reporter.addStatus("IDLE");
     }
   }
 
@@ -3529,7 +3439,7 @@ class TimeProvider with ChangeNotifier {
     if (!pullResult.success && !pullResult.notFound) {
       // 远端读不到（网络/限流/权限）时不能当成"远端为空"继续推送，
       // 否则会用本地内容覆盖远端的更新。
-      _addScheduleSyncStatus('远端日程读取失败（$dateKey），已中止同步');
+      _reporter.addScheduleStatus('远端日程读取失败（$dateKey），已中止同步');
       _appLogService.warning(
         '日程推送中止：$dateKey 远端读取失败：${pullResult.error ?? '未知错误'}',
         source: 'schedule_sync',
@@ -3547,7 +3457,7 @@ class TimeProvider with ChangeNotifier {
     if (!remote.isValid) {
       // 远端含有非法记录（如 l:null 空标签）：拒绝本次推送，
       // 不应用、不合并、不上传，保留待同步状态，避免把坏数据继续传播。
-      _addScheduleSyncStatus('远端日程数据异常（$dateKey）：${remote.error}，已中止同步');
+      _reporter.addScheduleStatus('远端日程数据异常（$dateKey）：${remote.error}，已中止同步');
       _appLogService.warning(
         '日程推送中止：$dateKey 远端数据异常：${remote.error}',
         source: 'schedule_sync',
@@ -3561,7 +3471,7 @@ class TimeProvider with ChangeNotifier {
     final mergedError = scheduleDayEntriesError(merged);
     if (mergedError != null) {
       // 兜底：合并结果含非法记录则绝不上传。
-      _addScheduleSyncStatus('合并结果数据异常（$dateKey）：$mergedError，已中止同步');
+      _reporter.addScheduleStatus('合并结果数据异常（$dateKey）：$mergedError，已中止同步');
       _appLogService.warning(
         '日程推送中止：$dateKey 合并结果异常：$mergedError',
         source: 'schedule_sync',
@@ -3708,11 +3618,11 @@ class TimeProvider with ChangeNotifier {
       return null;
     }
     if (_remoteViewEnabled) {
-      _addScheduleSyncStatus('远程视图下不推送');
+      _reporter.addScheduleStatus('远程视图下不推送');
       return const SyncOperationResult.skipped('远程视图下不推送');
     }
     if (!_hasSelectedScheduleUser) {
-      _addScheduleSyncStatus('请先选择身份');
+      _reporter.addScheduleStatus('请先选择身份');
       return const SyncOperationResult.skipped('尚未选择日程身份');
     }
     if (_scheduleOverwriteInProgress || hasScheduleModuleSyncInFlight) {
@@ -3724,7 +3634,7 @@ class TimeProvider with ChangeNotifier {
       '全量日程同步开始（身份 $selectedUserCode）',
       source: 'schedule_sync',
     );
-    _startScheduleSyncProgress('正在准备同步所有日程');
+    _reporter.startProgress('正在准备同步所有日程');
     _reportSyncBegin(
       SyncModule.schedule,
       message: '正在同步全部日程',
@@ -3750,8 +3660,8 @@ class TimeProvider with ChangeNotifier {
         return cancellationResult();
       }
       if (token == null || token.isEmpty) {
-        _addScheduleSyncStatus('未配置同步 Token');
-        _failScheduleSyncProgress('同步失败：未配置同步 Token');
+        _reporter.addScheduleStatus('未配置同步 Token');
+        _reporter.failProgress('同步失败：未配置同步 Token');
         _reportSyncResult(
           SyncModule.schedule,
           const SyncOperationResult.offline(
@@ -3778,8 +3688,8 @@ class TimeProvider with ChangeNotifier {
       dateKeys.addAll(_pendingScheduleGiteeDateKeys);
 
       if (dateKeys.isEmpty) {
-        _addScheduleSyncStatus('无日程');
-        _finishScheduleSyncProgress('无日程', completed: 0, total: 0);
+        _reporter.addScheduleStatus('无日程');
+        _reporter.finishProgress('无日程', completed: 0, total: 0);
         _reportSyncResult(
           SyncModule.schedule,
           const SyncOperationResult.success(message: '暂无日程需要同步'),
@@ -3793,7 +3703,7 @@ class TimeProvider with ChangeNotifier {
       final total = sortedDateKeys.length;
       var done = 0;
       final failedDateKeys = <String>[];
-      _setScheduleSyncProgress(
+      _reporter.setProgress(
         message: '准备同步日程 0/$total',
         completed: 0,
         total: total,
@@ -3804,8 +3714,8 @@ class TimeProvider with ChangeNotifier {
         }
         final syncRevision = _scheduleGiteeDateRevisions[dateKey] ?? 0;
         final slots = _days[dateKey] ?? _generateInitialSlots();
-        _addScheduleSyncStatus('同步中 ${done + 1}/$total...');
-        _setScheduleSyncProgress(
+        _reporter.addScheduleStatus('同步中 ${done + 1}/$total...');
+        _reporter.setProgress(
           message: '正在同步日程 ${done + 1}/$total',
           completed: done,
           total: total,
@@ -3822,7 +3732,7 @@ class TimeProvider with ChangeNotifier {
         }
         if (ok) {
           done++;
-          _setScheduleSyncProgress(
+          _reporter.setProgress(
             message: '已同步日程 $done/$total',
             completed: done,
             total: total,
@@ -3846,8 +3756,8 @@ class TimeProvider with ChangeNotifier {
       }
       if (!saved) {
         const message = '日程同步状态保存失败，请稍后重试';
-        _addScheduleSyncStatus(message);
-        _failScheduleSyncProgress(
+        _reporter.addScheduleStatus(message);
+        _reporter.failProgress(
           message,
           completed: done,
           total: total,
@@ -3871,15 +3781,15 @@ class TimeProvider with ChangeNotifier {
           ? '日程同步完成 $done/$total，${failedDateKeys.length} 天失败'
           : '全部同步完成 ($total 天)';
       if (!hasFailures) {
-        _addScheduleSyncStatus('全部同步完成 ($total 天)');
-        _finishScheduleSyncProgress(
+        _reporter.addScheduleStatus('全部同步完成 ($total 天)');
+        _reporter.finishProgress(
           '全部同步完成 ($total 天)',
           completed: done,
           total: total,
         );
       } else {
-        _addScheduleSyncStatus(message);
-        _failScheduleSyncProgress(
+        _reporter.addScheduleStatus(message);
+        _reporter.failProgress(
           message,
           completed: done,
           total: total,
@@ -3905,12 +3815,12 @@ class TimeProvider with ChangeNotifier {
         source: '日程页',
       );
       Future.delayed(const Duration(seconds: 3), () {
-        _addScheduleSyncStatus('');
+        _reporter.addScheduleStatus('');
       });
       return result;
     } catch (e, stackTrace) {
-      _addScheduleSyncStatus('全量同步失败: $e');
-      _failScheduleSyncProgress('全量同步失败：$e');
+      _reporter.addScheduleStatus('全量同步失败: $e');
+      _reporter.failProgress('全量同步失败：$e');
       _recordAppError('全量日程同步失败', e, stackTrace);
       final result = SyncOperationResult.failed(
         '日程同步失败：$e',
@@ -3924,10 +3834,8 @@ class TimeProvider with ChangeNotifier {
       );
       return result;
     } finally {
-      if (_scheduleSyncProgress != null &&
-          !_scheduleSyncProgress!.isFinished &&
-          !_scheduleSyncProgress!.isError) {
-        _failScheduleSyncProgress('全量同步已取消');
+      if (_reporter.isProgressRunning) {
+        _reporter.failProgress('全量同步已取消');
       }
       _allScheduleSyncing = false;
     }
@@ -3945,11 +3853,11 @@ class TimeProvider with ChangeNotifier {
       return;
     }
     if (_remoteViewEnabled) {
-      _addScheduleSyncStatus('远程视图下不拉取');
+      _reporter.addScheduleStatus('远程视图下不拉取');
       return;
     }
     if (!_hasSelectedScheduleUser) {
-      _addScheduleSyncStatus('请先选择身份');
+      _reporter.addScheduleStatus('请先选择身份');
       return;
     }
     if (_scheduleOverwriteInProgress || hasScheduleModuleSyncInFlight) {
@@ -3961,7 +3869,7 @@ class TimeProvider with ChangeNotifier {
       '全量日程拉取开始（身份 $selectedUserCode）',
       source: 'schedule_sync',
     );
-    _startScheduleSyncProgress('正在准备拉取所有日程');
+    _reporter.startProgress('正在准备拉取所有日程');
     // 取消等待中的当日自动推送，避免与全量拉取并发
     _scheduleGiteeTimer?.cancel();
     try {
@@ -3969,15 +3877,15 @@ class TimeProvider with ChangeNotifier {
       if (!_canContinueScheduleSync(selectedUserCode) ||
           token == null ||
           token.isEmpty) {
-        _addScheduleSyncStatus('未配置同步 Token');
+        _reporter.addScheduleStatus('未配置同步 Token');
         _appLogService.warning('全量日程拉取未开始：未配置同步 Token',
             source: 'schedule_sync');
-        _failScheduleSyncProgress('全量拉取失败：未配置同步 Token');
+        _reporter.failProgress('全量拉取失败：未配置同步 Token');
         return;
       }
 
       // 1) 列出远端当前用户所有日程文件
-      _setScheduleSyncProgress(
+      _reporter.setProgress(
         message: '正在读取远端日程列表',
         completed: 0,
         total: 0,
@@ -3988,9 +3896,9 @@ class TimeProvider with ChangeNotifier {
       );
       if (!_canContinueScheduleSync(selectedUserCode) || !listResult.success) {
         final message = listResult.error ?? '读取远端日程列表失败';
-        _addScheduleSyncStatus(message);
+        _reporter.addScheduleStatus(message);
         _appLogService.warning('全量日程拉取失败：$message', source: 'schedule_sync');
-        _failScheduleSyncProgress('全量拉取失败：$message');
+        _reporter.failProgress('全量拉取失败：$message');
         return;
       }
 
@@ -4010,10 +3918,10 @@ class TimeProvider with ChangeNotifier {
       );
 
       if (dateKeys.isEmpty) {
-        _addScheduleSyncStatus('远端无日程');
-        _finishScheduleSyncProgress('远端无日程', completed: 0, total: 0);
+        _reporter.addScheduleStatus('远端无日程');
+        _reporter.finishProgress('远端无日程', completed: 0, total: 0);
         Future.delayed(const Duration(seconds: 3), () {
-          _addScheduleSyncStatus('');
+          _reporter.addScheduleStatus('');
         });
         return;
       }
@@ -4022,7 +3930,7 @@ class TimeProvider with ChangeNotifier {
       final total = dateKeys.length;
       var done = 0;
       var changedDays = 0;
-      _setScheduleSyncProgress(
+      _reporter.setProgress(
         message: '准备拉取日程 0/$total',
         completed: 0,
         total: total,
@@ -4030,8 +3938,8 @@ class TimeProvider with ChangeNotifier {
       for (final dateKey in dateKeys) {
         if (!_canContinueScheduleSync(selectedUserCode)) return;
         final current = done + 1;
-        _addScheduleSyncStatus('拉取中 $current/$total...');
-        _setScheduleSyncProgress(
+        _reporter.addScheduleStatus('拉取中 $current/$total...');
+        _reporter.setProgress(
           message: '正在拉取日程 $current/$total',
           completed: done,
           total: total,
@@ -4045,7 +3953,7 @@ class TimeProvider with ChangeNotifier {
         if (outcome.success) {
           done++;
           if (outcome.changed) changedDays++;
-          _setScheduleSyncProgress(
+          _reporter.setProgress(
             message: '已拉取日程 $done/$total',
             completed: done,
             total: total,
@@ -4061,39 +3969,37 @@ class TimeProvider with ChangeNotifier {
       }
 
       if (done == total) {
-        _addScheduleSyncStatus('全部拉取完成 ($total 天)');
-        _finishScheduleSyncProgress(
+        _reporter.addScheduleStatus('全部拉取完成 ($total 天)');
+        _reporter.finishProgress(
           '全部拉取完成 ($total 天)',
           completed: done,
           total: total,
         );
       } else if (done > 0) {
-        _addScheduleSyncStatus('拉取完成 $done/$total');
-        _finishScheduleSyncProgress(
+        _reporter.addScheduleStatus('拉取完成 $done/$total');
+        _reporter.finishProgress(
           '拉取完成 $done/$total',
           completed: done,
           total: total,
         );
       } else {
-        _addScheduleSyncStatus('拉取失败');
-        _failScheduleSyncProgress('全量拉取失败', completed: done, total: total);
+        _reporter.addScheduleStatus('拉取失败');
+        _reporter.failProgress('全量拉取失败', completed: done, total: total);
       }
       _appLogService.info(
         '全量日程拉取完成：$done/$total 天',
         source: 'schedule_sync',
       );
       Future.delayed(const Duration(seconds: 3), () {
-        _addScheduleSyncStatus('');
+        _reporter.addScheduleStatus('');
       });
     } catch (e, stackTrace) {
-      _addScheduleSyncStatus('全量拉取失败: $e');
-      _failScheduleSyncProgress('全量拉取失败：$e');
+      _reporter.addScheduleStatus('全量拉取失败: $e');
+      _reporter.failProgress('全量拉取失败：$e');
       _recordAppError('全量日程拉取失败', e, stackTrace);
     } finally {
-      if (_scheduleSyncProgress != null &&
-          !_scheduleSyncProgress!.isFinished &&
-          !_scheduleSyncProgress!.isError) {
-        _failScheduleSyncProgress('全量拉取已取消');
+      if (_reporter.isProgressRunning) {
+        _reporter.failProgress('全量拉取已取消');
       }
       _allSchedulePulling = false;
     }
@@ -4151,7 +4057,7 @@ class TimeProvider with ChangeNotifier {
       '覆盖拉取开始（身份 $selectedUserCode）',
       source: 'schedule_sync',
     );
-    _startScheduleSyncProgress('覆盖拉取：准备读取远端文件');
+    _reporter.startProgress('覆盖拉取：准备读取远端文件');
     _googleSyncGeneration++;
     _scheduleGiteeTimer?.cancel();
     _scheduleGiteeTimer = null;
@@ -4170,16 +4076,16 @@ class TimeProvider with ChangeNotifier {
     var succeeded = false;
 
     try {
-      _addScheduleSyncStatus('覆盖拉取中...');
+      _reporter.addScheduleStatus('覆盖拉取中...');
       final token = await _scheduleSyncDependencies.loadToken();
       if (!overwriteIsStillValid() || token == null || token.isEmpty) {
         _lastScheduleOverwriteFailure = '覆盖拉取未开始或失败，请稍后重试';
         _appLogService.warning('覆盖拉取失败：未配置同步 Token', source: 'schedule_sync');
-        _failScheduleSyncProgress('覆盖拉取失败：未配置同步 Token');
+        _reporter.failProgress('覆盖拉取失败：未配置同步 Token');
         return false;
       }
 
-      _setScheduleSyncProgress(
+      _reporter.setProgress(
         message: '覆盖拉取：正在读取远端文件列表',
         completed: 0,
         total: 0,
@@ -4191,7 +4097,7 @@ class TimeProvider with ChangeNotifier {
       if (!overwriteIsStillValid() || !listResult.success) {
         final message = listResult.error ?? '读取远端日程列表失败';
         _appLogService.warning('覆盖拉取失败：$message', source: 'schedule_sync');
-        _failScheduleSyncProgress('覆盖拉取失败：$message');
+        _reporter.failProgress('覆盖拉取失败：$message');
         return false;
       }
 
@@ -4207,7 +4113,7 @@ class TimeProvider with ChangeNotifier {
         '覆盖拉取远端文件列表完成：${canonicalPaths.length} 个文件',
         source: 'schedule_sync',
       );
-      _setScheduleSyncProgress(
+      _reporter.setProgress(
         message: '覆盖拉取：准备拉取 ${canonicalPaths.length} 天日程',
         completed: 0,
         total: canonicalPaths.length,
@@ -4222,7 +4128,7 @@ class TimeProvider with ChangeNotifier {
         );
         if (dateKey == null) continue;
         if (!overwriteIsStillValid()) return false;
-        _setScheduleSyncProgress(
+        _reporter.setProgress(
           message: '覆盖拉取：正在拉取日程 ${index + 1}/${canonicalPaths.length}',
           completed: index,
           total: canonicalPaths.length,
@@ -4246,7 +4152,7 @@ class TimeProvider with ChangeNotifier {
             '覆盖拉取失败：$dateKey，$reason',
             source: 'schedule_sync',
           );
-          _failScheduleSyncProgress(
+          _reporter.failProgress(
             '覆盖拉取失败：第 ${index + 1}/${canonicalPaths.length} 天，$reason',
             completed: index,
             total: canonicalPaths.length,
@@ -4258,14 +4164,14 @@ class TimeProvider with ChangeNotifier {
           '覆盖拉取远端日程成功：$dateKey（${index + 1}/${canonicalPaths.length}）',
           source: 'schedule_sync',
         );
-        _setScheduleSyncProgress(
+        _reporter.setProgress(
           message: '覆盖拉取：已拉取日程 ${index + 1}/${canonicalPaths.length}',
           completed: index + 1,
           total: canonicalPaths.length,
         );
       }
 
-      _setScheduleSyncProgress(
+      _reporter.setProgress(
         message: '覆盖拉取：正在校验远端日程快照',
         completed: canonicalPaths.length,
         total: canonicalPaths.length,
@@ -4276,7 +4182,7 @@ class TimeProvider with ChangeNotifier {
       );
       if (!snapshot.isValid) {
         _appLogService.warning('覆盖拉取失败：远端日程快照校验失败', source: 'schedule_sync');
-        _failScheduleSyncProgress(
+        _reporter.failProgress(
           '覆盖拉取失败：远端日程快照校验失败',
           completed: canonicalPaths.length,
           total: canonicalPaths.length,
@@ -4295,7 +4201,7 @@ class TimeProvider with ChangeNotifier {
         nextDailySlots[entry.key] = daySlots;
       }
 
-      _setScheduleSyncProgress(
+      _reporter.setProgress(
         message: '覆盖拉取：正在保存到本地',
         completed: canonicalPaths.length,
         total: canonicalPaths.length,
@@ -4318,7 +4224,7 @@ class TimeProvider with ChangeNotifier {
           !overwriteIsStillValid() ||
           _slotsRevision != startSlotsRevision) {
         if (persisted) await _rollbackCommittedScheduleOverwrite();
-        _failScheduleSyncProgress(
+        _reporter.failProgress(
           '覆盖拉取失败：本地保存未完成',
           completed: canonicalPaths.length,
           total: canonicalPaths.length,
@@ -4388,7 +4294,7 @@ class TimeProvider with ChangeNotifier {
         _lastScheduleOverwriteFailure = _scheduleOverwriteJournalCleanupPending
             ? '覆盖拉取已写入，但提交日志清理未完成，请稍后重试'
             : '覆盖拉取提交后状态发生变化，请重新确认';
-        _failScheduleSyncProgress(
+        _reporter.failProgress(
           _lastScheduleOverwriteFailure!,
           completed: canonicalPaths.length,
           total: canonicalPaths.length,
@@ -4396,12 +4302,12 @@ class TimeProvider with ChangeNotifier {
         return false;
       }
       succeeded = true;
-      _addScheduleSyncStatus('覆盖拉取完成');
+      _reporter.addScheduleStatus('覆盖拉取完成');
       _appLogService.info(
         '覆盖拉取完成：${canonicalPaths.length}/${canonicalPaths.length} 天',
         source: 'schedule_sync',
       );
-      _finishScheduleSyncProgress(
+      _reporter.finishProgress(
         '覆盖拉取完成',
         completed: canonicalPaths.length,
         total: canonicalPaths.length,
@@ -4409,7 +4315,7 @@ class TimeProvider with ChangeNotifier {
       return true;
     } catch (e, stackTrace) {
       debugPrint('覆盖拉取失败: $e');
-      _failScheduleSyncProgress('覆盖拉取失败：$e');
+      _reporter.failProgress('覆盖拉取失败：$e');
       _recordAppError('覆盖拉取失败', e, stackTrace);
       _lastScheduleOverwriteFailure = '覆盖拉取未开始或失败，请稍后重试';
       return false;
@@ -4425,14 +4331,12 @@ class TimeProvider with ChangeNotifier {
       }
       if (!_isDisposed && !succeeded) {
         _lastScheduleOverwriteFailure ??= '覆盖拉取未开始或失败，请稍后重试';
-        if (_scheduleSyncProgress == null ||
-            (!_scheduleSyncProgress!.isFinished &&
-                !_scheduleSyncProgress!.isError)) {
-          _failScheduleSyncProgress(_lastScheduleOverwriteFailure!);
+        if (!_reporter.isProgressRunning) {
+          _reporter.failProgress(_lastScheduleOverwriteFailure!);
         }
-        _addScheduleSyncStatus('覆盖拉取失败');
+        _reporter.addScheduleStatus('覆盖拉取失败');
       }
-      if (!_isDisposed) _addScheduleSyncStatus('');
+      if (!_isDisposed) _reporter.addScheduleStatus('');
     }
   }
 
@@ -4440,13 +4344,13 @@ class TimeProvider with ChangeNotifier {
     if (_isDisposed) return false;
     _lastScheduleOverwriteFailure = message;
     _appLogService.warning(message, source: 'schedule_sync');
-    _addScheduleSyncStatus(message);
-    _addSyncStatus(message);
-    final current = _scheduleSyncProgress;
+    _reporter.addScheduleStatus(message);
+    _reporter.addStatus(message);
+    final current = _reporter.progress;
     if (current == null || current.isFinished || current.isError) {
-      _failScheduleSyncProgress(message);
+      _reporter.failProgress(message);
     }
-    _addScheduleSyncStatus('');
+    _reporter.addScheduleStatus('');
     return false;
   }
 
@@ -4954,7 +4858,7 @@ class TimeProvider with ChangeNotifier {
             '分类同步中止：远端分类文件格式无效',
             source: 'schedule_sync',
           );
-          _addScheduleSyncStatus('分类同步中止：远端数据格式无效');
+          _reporter.addScheduleStatus('分类同步中止：远端数据格式无效');
           final result = const SyncOperationResult.failed(
             '分类同步失败：远端分类文件格式无效',
             pendingUploadCount: 1,
@@ -4977,7 +4881,7 @@ class TimeProvider with ChangeNotifier {
           '分类同步中止：${pullResult.error ?? '远端分类不可读'}',
           source: 'schedule_sync',
         );
-        _addScheduleSyncStatus('分类同步中止：远端读取失败');
+        _reporter.addScheduleStatus('分类同步中止：远端读取失败');
         final result = SyncOperationResult.failed(
           '分类同步失败：${pullResult.error ?? '远端分类不可读'}',
           pendingUploadCount: 1,
@@ -5065,7 +4969,7 @@ class TimeProvider with ChangeNotifier {
           '分类同步失败：${pushResult.error ?? '推送失败'}',
           source: 'schedule_sync',
         );
-        _addScheduleSyncStatus('分类推送失败：${pushResult.error ?? '未知错误'}');
+        _reporter.addScheduleStatus('分类推送失败：${pushResult.error ?? '未知错误'}');
         final result = SyncOperationResult.failed(
           '分类同步失败：${pushResult.error ?? '推送失败'}',
           pendingUploadCount: 1,
@@ -5090,7 +4994,7 @@ class TimeProvider with ChangeNotifier {
         scheduleRemoteRepair: false,
       );
       if (!applied) {
-        _addScheduleSyncStatus('分类同步状态已变化，本地结果未应用');
+        _reporter.addScheduleStatus('分类同步状态已变化，本地结果未应用');
         final result = const SyncOperationResult.failed(
           '分类同步状态已变化，本地结果未应用',
           pendingUploadCount: 1,
@@ -5104,7 +5008,7 @@ class TimeProvider with ChangeNotifier {
         return result;
       }
       _categoriesGiteePending = false;
-      _addScheduleSyncStatus('分类已同步');
+      _reporter.addScheduleStatus('分类已同步');
       final result = const SyncOperationResult.success(message: '分类同步完成');
       _reportSyncResult(
         SyncModule.categories,
@@ -5113,13 +5017,13 @@ class TimeProvider with ChangeNotifier {
         source: '日程页',
       );
       Future.delayed(const Duration(seconds: 3), () {
-        _addScheduleSyncStatus('');
+        _reporter.addScheduleStatus('');
       });
       return result;
     } catch (e, stackTrace) {
       debugPrint('分类同步失败: $e');
       _recordAppError('分类同步失败', e, stackTrace);
-      _addScheduleSyncStatus('分类同步失败: $e');
+      _reporter.addScheduleStatus('分类同步失败: $e');
       final result = SyncOperationResult.failed(
         '分类同步失败：$e',
         pendingUploadCount: 1,
@@ -5392,7 +5296,7 @@ class TimeProvider with ChangeNotifier {
     }
     if (_scheduleOverwriteInProgress) return false;
     if (!_hasSelectedScheduleUser) {
-      _addScheduleSyncStatus('请先选择身份');
+      _reporter.addScheduleStatus('请先选择身份');
       return false;
     }
     final dateKey = _getDateKey(date ?? _currentDate);
@@ -5404,7 +5308,7 @@ class TimeProvider with ChangeNotifier {
       source: 'schedule_sync',
     );
     if (showProgress) {
-      _startScheduleSyncProgress('正在拉取日程 $dateKey', total: 1);
+      _reporter.startProgress('正在拉取日程 $dateKey', total: 1);
     }
     try {
       final token = await _scheduleSyncDependencies.loadToken();
@@ -5415,16 +5319,16 @@ class TimeProvider with ChangeNotifier {
           _scheduleOverwriteInProgress ||
           token == null ||
           token.isEmpty) {
-        _addScheduleSyncStatus('未配置同步 Token');
+        _reporter.addScheduleStatus('未配置同步 Token');
         _appLogService.warning('日程拉取未开始：未配置同步 Token', source: 'schedule_sync');
         if (showProgress) {
-          _failScheduleSyncProgress('拉取失败：未配置同步 Token');
+          _reporter.failProgress('拉取失败：未配置同步 Token');
         }
         return false;
       }
-      _addScheduleSyncStatus('拉取中...');
+      _reporter.addScheduleStatus('拉取中...');
       if (showProgress) {
-        _setScheduleSyncProgress(
+        _reporter.setProgress(
           message: '正在拉取日程 $dateKey',
           completed: 0,
           total: 1,
@@ -5443,17 +5347,17 @@ class TimeProvider with ChangeNotifier {
         return false;
       }
       if (result.notFound) {
-        _addScheduleSyncStatus('远端无数据');
+        _reporter.addScheduleStatus('远端无数据');
         _appLogService.warning('日程拉取无数据：$dateKey', source: 'schedule_sync');
         if (showProgress) {
-          _finishScheduleSyncProgress(
+          _reporter.finishProgress(
             '远端无数据：$dateKey',
             completed: 1,
             total: 1,
           );
         }
         Future.delayed(const Duration(seconds: 3), () {
-          _addScheduleSyncStatus('');
+          _reporter.addScheduleStatus('');
         });
         if (allowRemoteViewTransition &&
             (requestRevision == null ||
@@ -5465,11 +5369,11 @@ class TimeProvider with ChangeNotifier {
       }
       if (!result.success || result.content == null) {
         final message = result.error ?? '拉取失败';
-        _addScheduleSyncStatus(message);
+        _reporter.addScheduleStatus(message);
         _appLogService.warning('日程拉取失败：$dateKey，$message',
             source: 'schedule_sync');
         if (showProgress) {
-          _failScheduleSyncProgress(
+          _reporter.failProgress(
             '拉取失败：$message',
             completed: 0,
             total: 1,
@@ -5488,13 +5392,13 @@ class TimeProvider with ChangeNotifier {
       if (!remote.isValid) {
         // 远端含非法记录（如 l:null 空标签）：拒绝合并/应用，本地保持原状。
         final message = '远端日程数据异常（$dateKey）：${remote.error}';
-        _addScheduleSyncStatus(message);
+        _reporter.addScheduleStatus(message);
         _appLogService.warning(
           '日程拉取拒绝：$dateKey 远端数据异常：${remote.error}',
           source: 'schedule_sync',
         );
         if (showProgress) {
-          _failScheduleSyncProgress(
+          _reporter.failProgress(
             '拉取失败：$message',
             completed: 0,
             total: 1,
@@ -5538,26 +5442,26 @@ class TimeProvider with ChangeNotifier {
         _markFeishuPendingAfterRemoteApply(dateKey);
       }
       notifyListeners();
-      _addScheduleSyncStatus('已同步');
+      _reporter.addScheduleStatus('已同步');
       _appLogService.info(
         '日程拉取成功：$dateKey（远端 ${remote.slots.length} 条，合并后 ${merged.length} 条）',
         source: 'schedule_sync',
       );
       if (showProgress) {
-        _finishScheduleSyncProgress(
+        _reporter.finishProgress(
           '日程拉取完成：$dateKey',
           completed: 1,
           total: 1,
         );
       }
       Future.delayed(const Duration(seconds: 3), () {
-        _addScheduleSyncStatus('');
+        _reporter.addScheduleStatus('');
       });
       return true;
     } catch (e, stackTrace) {
-      _addScheduleSyncStatus('拉取失败: $e');
+      _reporter.addScheduleStatus('拉取失败: $e');
       if (showProgress) {
-        _failScheduleSyncProgress(
+        _reporter.failProgress(
           '拉取失败：$e',
           completed: 0,
           total: 1,
@@ -5566,11 +5470,8 @@ class TimeProvider with ChangeNotifier {
       _recordAppError('日程拉取失败', e, stackTrace);
       return false;
     } finally {
-      if (showProgress &&
-          _scheduleSyncProgress != null &&
-          !_scheduleSyncProgress!.isFinished &&
-          !_scheduleSyncProgress!.isError) {
-        _failScheduleSyncProgress('日程拉取已取消', completed: 0, total: 1);
+      if (showProgress && _reporter.isProgressRunning) {
+        _reporter.failProgress('日程拉取已取消', completed: 0, total: 1);
       }
       _scheduleMergePullsInProgress--;
     }
@@ -5756,11 +5657,11 @@ class TimeProvider with ChangeNotifier {
       return false;
     }
     if (!_hasSelectedScheduleUser) {
-      _addScheduleSyncStatus('请先选择身份');
+      _reporter.addScheduleStatus('请先选择身份');
       return false;
     }
     if (_hasScheduleSyncInFlight) {
-      _addScheduleSyncStatus('已有日程同步任务，远程视图切换已忽略');
+      _reporter.addScheduleStatus('已有日程同步任务，远程视图切换已忽略');
       return false;
     }
     return true;
@@ -6135,7 +6036,7 @@ class TimeProvider with ChangeNotifier {
         _remoteViewEnabled ||
         !googleCalendarSyncEnabled) {
       if (!delay) {
-        _addSyncStatus('Google 日历同步已关闭');
+        _reporter.addStatus('Google 日历同步已关闭');
         _statusCoordinator?.reportDisabled(
           SyncModule.googleCalendar,
           'Google 日历同步已关闭',
@@ -6183,7 +6084,7 @@ class TimeProvider with ChangeNotifier {
           final msg = GoogleCalendarService.needsCalendarReconnect
               ? '日历未连接，请在设置中重新连接'
               : '未登录 Google 账号，无法同步';
-          _addSyncStatus(msg);
+          _reporter.addStatus(msg);
         }
         return result;
       }
@@ -6209,7 +6110,7 @@ class TimeProvider with ChangeNotifier {
       }
 
       try {
-        _addSyncStatus("开始同步");
+        _reporter.addStatus("开始同步");
         if (delay) await Future.delayed(const Duration(milliseconds: 500));
         if (_isDisposed ||
             _initializationFailed ||
@@ -6222,9 +6123,7 @@ class TimeProvider with ChangeNotifier {
           return cancellationResult();
         }
 
-        if (!_syncStatusController.isClosed) {
-          _addSyncStatus("SYNCING");
-        }
+        _reporter.addStatus("SYNCING");
 
         bool pullOk = await pullGoogleCalendarForDate(
           _currentDate,
@@ -6264,7 +6163,7 @@ class TimeProvider with ChangeNotifier {
             scope: _googleSyncScope,
             source: 'Google 日历',
           );
-          if (!delay) _addSyncStatus('从 Google 日历拉取失败');
+          if (!delay) _reporter.addStatus('从 Google 日历拉取失败');
           return result;
         }
         final pushGoogleDay = _scheduleSyncDependencies.pushGoogleDay ??
@@ -6321,7 +6220,7 @@ class TimeProvider with ChangeNotifier {
           source: 'Google 日历',
         );
         if (!delay) {
-          _addSyncStatus(
+          _reporter.addStatus(
             result.succeeded
                 ? '同步成功'
                 : (pullOk ? '同步失败，请稍后重试' : '从 Google 日历拉取失败'),
@@ -6330,9 +6229,7 @@ class TimeProvider with ChangeNotifier {
 
         // 延迟重置状态
         Future.delayed(const Duration(seconds: 3), () {
-          if (!_syncStatusController.isClosed) {
-            _addSyncStatus("IDLE");
-          }
+          _reporter.addStatus("IDLE");
         });
         return result;
       } catch (e, stackTrace) {
@@ -6351,7 +6248,7 @@ class TimeProvider with ChangeNotifier {
           scope: _googleSyncScope,
           source: 'Google 日历',
         );
-        if (!delay) _addSyncStatus('同步失败，请稍后重试');
+        if (!delay) _reporter.addStatus('同步失败，请稍后重试');
         return result;
       } finally {
         _isSyncing = false;
@@ -6379,7 +6276,7 @@ class TimeProvider with ChangeNotifier {
         _remoteViewTransitionInProgress ||
         _remoteViewEnabled ||
         !googleCalendarSyncEnabled) {
-      _addSyncStatus('Google 日历同步已关闭');
+      _reporter.addStatus('Google 日历同步已关闭');
       return googleCalendarSyncEnabled
           ? const SyncOperationResult.skipped('Google 日历同步未执行')
           : const SyncOperationResult.disabled('Google 日历同步已关闭');
@@ -6403,12 +6300,12 @@ class TimeProvider with ChangeNotifier {
         _remoteViewEnabled ||
         _isSyncing ||
         _scheduleOverwriteInProgress) {
-      _addSyncStatus("同步进行中，请稍后重试");
+      _reporter.addStatus("同步进行中，请稍后重试");
       return const SyncOperationResult.busy('已有日历同步任务正在进行，请稍后再试');
     }
 
     if (!_isGoogleCalendarSignedIn) {
-      _addSyncStatus("未登录 Google 账号，无法同步");
+      _reporter.addStatus("未登录 Google 账号，无法同步");
       final result = SyncOperationResult.offline(
         '未登录 Google 账号，无法同步',
         pendingUploadCount: pendingGoogleSyncDates.length,
@@ -6440,7 +6337,7 @@ class TimeProvider with ChangeNotifier {
     }
 
     try {
-      _addSyncStatus("SYNCING");
+      _reporter.addStatus("SYNCING");
 
       var allSuccess = true;
       final failedDates = <String>[];
@@ -6574,9 +6471,9 @@ class TimeProvider with ChangeNotifier {
               pendingUploadCount: pendingGoogleSyncDates.length,
             );
       if (isComplete) {
-        _addSyncStatus("同步成功");
+        _reporter.addStatus("同步成功");
       } else {
-        _addSyncStatus("部分同步失败（剩余${pendingGoogleSyncDates.length}天）");
+        _reporter.addStatus("部分同步失败（剩余${pendingGoogleSyncDates.length}天）");
       }
       _reportSyncResult(
         SyncModule.googleCalendar,
@@ -6597,14 +6494,12 @@ class TimeProvider with ChangeNotifier {
         scope: _googleSyncScope,
         source: 'Google 日历',
       );
-      _addSyncStatus('同步失败，请稍后重试');
+      _reporter.addStatus('同步失败，请稍后重试');
       return result;
     } finally {
       _isSyncing = false;
       Future.delayed(const Duration(seconds: 3), () {
-        if (!_syncStatusController.isClosed) {
-          _addSyncStatus("IDLE");
-        }
+        _reporter.addStatus("IDLE");
       });
     }
   }
@@ -6717,9 +6612,7 @@ class TimeProvider with ChangeNotifier {
             .putIfAbsent(dateKey, () => {})
             .add(resolvedEventId);
         needsSecondSave = true;
-        if (!_syncStatusController.isClosed) {
-          _addSyncStatus("删除 Google 日历事件失败");
-        }
+        _reporter.addStatus("删除 Google 日历事件失败");
       }
     } else {
       _ignoredCalendarImports.putIfAbsent(dateKey, () => {}).add(
@@ -8412,7 +8305,7 @@ class TimeProvider with ChangeNotifier {
         return false;
       }
       if (!await _removeScheduleOverwriteJournal(prefs)) {
-        _addScheduleSyncStatus('覆盖日程清理未完成，已暂停本地保存');
+        _reporter.addScheduleStatus('覆盖日程清理未完成，已暂停本地保存');
         return false;
       }
       if (_isDisposed || _initializationFailed) return false;
@@ -8421,7 +8314,7 @@ class TimeProvider with ChangeNotifier {
     } catch (e, stackTrace) {
       debugPrint('覆盖日程提交日志重试清理失败: $e');
       _recordAppError('覆盖日程提交日志重试清理失败', e, stackTrace);
-      _addScheduleSyncStatus('覆盖日程清理未完成，已暂停本地保存');
+      _reporter.addScheduleStatus('覆盖日程清理未完成，已暂停本地保存');
       return false;
     }
   }
