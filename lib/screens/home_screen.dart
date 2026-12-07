@@ -28,6 +28,10 @@ import '../widgets/event_label_text.dart';
 import '../widgets/legacy_material_bridge.dart';
 import '../widgets/motion_transitions.dart';
 import '../widgets/sync_status_button.dart';
+import '../widgets/home/date_nav_label.dart';
+import '../widgets/home/day_header.dart';
+import '../widgets/home/expand_button.dart';
+import '../widgets/home/reorderable_chip_wrap.dart';
 import '../widgets/template_bar.dart';
 import '../widgets/time_grid.dart';
 import '../widgets/voice_schedule_sheet.dart';
@@ -45,8 +49,6 @@ import '../utils/local_day_range.dart';
 import '../utils/timeline_geometry.dart';
 
 /// Windows 三列视图下列头高度，与左侧时间标签占位共用，保证对齐。
-const double _kDayHeaderHeight = 40;
-const List<String> _kWeekdayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 enum _HomeToolbarAction { keyboardHelp, undo, redo, remoteView }
 
@@ -537,7 +539,7 @@ class HomeScreenState extends State<HomeScreen> {
                                 children: [
                                   // Windows 下与右侧列头对齐的占位
                                   if (isDesktopPlatform)
-                                    const SizedBox(height: _kDayHeaderHeight),
+                                    const SizedBox(height: kDayHeaderHeight),
                                   Expanded(
                                     child: ListView.builder(
                                       key: const ValueKey('home-time-axis'),
@@ -566,14 +568,14 @@ class HomeScreenState extends State<HomeScreen> {
                                         children: [
                                           Expanded(
                                               child:
-                                                  _DayHeader(date: prevDate)),
+                                                  DayHeader(date: prevDate)),
                                           VerticalDivider(
                                             width: 1,
                                             thickness: 1,
                                             color: surfaces.joinDivider,
                                           ),
                                           Expanded(
-                                              child: _DayHeader(
+                                              child: DayHeader(
                                                   date: currentDate)),
                                           VerticalDivider(
                                             width: 1,
@@ -582,7 +584,7 @@ class HomeScreenState extends State<HomeScreen> {
                                           ),
                                           Expanded(
                                               child:
-                                                  _DayHeader(date: nextDate)),
+                                                  DayHeader(date: nextDate)),
                                         ],
                                       ),
                                       // 三列网格：昨天 / 今天 / 明天
@@ -1235,7 +1237,7 @@ class HomeScreenState extends State<HomeScreen> {
               // 展开按钮 - 使用 Listener 处理原始点击，避免与 Slidable/Reorderable 手势冲突
               // 通过记录 down 位置过滤拖动操作，只有 down/up 位置接近才视为点击
               if (!isTemporary)
-                _ExpandButton(
+                ExpandButton(
                   isExpanded: isExpanded,
                   onTap: () {
                     final currentExpanded =
@@ -1937,7 +1939,7 @@ class HomeScreenState extends State<HomeScreen> {
 
                     // 子事件列表
                     if (tempSubCategories.isNotEmpty)
-                      _ReorderableChipWrap(
+                      ReorderableChipWrap(
                         items: tempSubCategories,
                         color: selectedColor,
                         onReorder: (oldIndex, newIndex) {
@@ -2269,7 +2271,7 @@ class HomeScreenState extends State<HomeScreen> {
           child: GestureDetector(
             onTap: () => _showDatePicker(),
             child: Platform.isWindows
-                ? _WindowsDateNavLabel(
+                ? WindowsDateNavLabel(
                     text: dateLabel,
                     underlineColor: colorScheme.onSurfaceVariant,
                   )
@@ -2911,141 +2913,6 @@ class HomeScreenState extends State<HomeScreen> {
   }
 }
 
-/// Windows 的中文与数字会命中不同字体回退，TextDecoration.underline
-/// 可能按字体段落画出高低不齐的线。按整行基线统一绘制可保持下划线水平。
-class _WindowsDateNavLabel extends StatelessWidget {
-  final String text;
-  final Color underlineColor;
-
-  const _WindowsDateNavLabel({
-    required this.text,
-    required this.underlineColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final defaultStyle = DefaultTextStyle.of(context);
-    final textStyle = defaultStyle.style.copyWith(
-      decoration: TextDecoration.none,
-    );
-    final textDirection = Directionality.of(context);
-    final textScaler = MediaQuery.textScalerOf(context);
-
-    return CustomPaint(
-      foregroundPainter: _DateNavUnderlinePainter(
-        text: text,
-        textStyle: textStyle,
-        textDirection: textDirection,
-        textScaler: textScaler,
-        color: underlineColor,
-      ),
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: textStyle,
-      ),
-    );
-  }
-}
-
-class _DateNavUnderlinePainter extends CustomPainter {
-  final String text;
-  final TextStyle textStyle;
-  final TextDirection textDirection;
-  final TextScaler textScaler;
-  final Color color;
-
-  const _DateNavUnderlinePainter({
-    required this.text,
-    required this.textStyle,
-    required this.textDirection,
-    required this.textScaler,
-    required this.color,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final textPainter = TextPainter(
-      text: TextSpan(text: text, style: textStyle),
-      textDirection: textDirection,
-      textScaler: textScaler,
-      maxLines: 1,
-      ellipsis: '\u2026',
-    )..layout(maxWidth: size.width);
-
-    final lineMetrics = textPainter.computeLineMetrics();
-    if (lineMetrics.isNotEmpty) {
-      final line = lineMetrics.first;
-      final underlineY = (line.baseline + 1.5).clamp(0.0, size.height);
-      final underlineWidth = line.width.clamp(0.0, size.width);
-      canvas.drawLine(
-        Offset(0, underlineY),
-        Offset(underlineWidth, underlineY),
-        Paint()
-          ..color = color
-          ..strokeWidth = 1
-          ..strokeCap = StrokeCap.butt,
-      );
-    }
-    textPainter.dispose();
-  }
-
-  @override
-  bool shouldRepaint(_DateNavUnderlinePainter oldDelegate) =>
-      text != oldDelegate.text ||
-      textStyle != oldDelegate.textStyle ||
-      textDirection != oldDelegate.textDirection ||
-      textScaler != oldDelegate.textScaler ||
-      color != oldDelegate.color;
-}
-
-/// Windows 三列布局中单个日期列：接收父页面统一的拖选/高亮状态，并与共享时间轴联动滚动。
-/// Windows 三列视图下的单列日期头：显示日期 + 星期，今天的列高亮。
-class _DayHeader extends StatelessWidget {
-  final DateTime date;
-
-  const _DayHeader({required this.date});
-
-  bool get _isToday {
-    final now = DateTime.now();
-    return now.year == date.year &&
-        now.month == date.month &&
-        now.day == date.day;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final today = _isToday;
-    final pageSurface = AppSurfaces.of(context).page;
-    // primary 压在 12% primary 淡底上要压深才够对比
-    final todayBg =
-        AppSemanticColors.tint(colorScheme.primary, pageSurface, 0.12);
-    final onTodayBg =
-        AppSemanticColors.onTint(colorScheme.primary, pageSurface, alpha: 0.12);
-    return SizedBox(
-      height: _kDayHeaderHeight,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: today ? todayBg : null,
-          borderRadius: AppRadius.badgeAll,
-        ),
-        child: Text(
-          '${date.month}月${date.day}日 ${_kWeekdayLabels[date.weekday - 1]}',
-          style: AppText.caption.copyWith(
-            fontWeight: today ? FontWeight.bold : FontWeight.w500,
-            color: today ? onTodayBg : colorScheme.onSurfaceVariant,
-          ),
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    );
-  }
-}
-
 /// 待分配选区（不可变）：拖选期间只驱动网格高亮，不参与业务判断。
 class _SlotSelection {
   const _SlotSelection({this.start, this.end, this.date});
@@ -3088,6 +2955,7 @@ class _BrushStrokePreview {
   }
 }
 
+/// Windows 三列布局中单个日期列：接收父页面统一的拖选/高亮状态，并与共享时间轴联动滚动。
 class _DayGrid extends StatefulWidget {
   final DateTime date;
   final ScrollController timeAxisController;
@@ -3345,196 +3213,5 @@ class _DayGridState extends State<_DayGrid> {
         onResizeTimeBlock: widget.onResizeTimeBlock,
       ),
     );
-  }
-}
-
-/// 展开/折叠按钮，通过记录按下位置过滤拖动手势
-class _ExpandButton extends StatefulWidget {
-  final bool isExpanded;
-  final VoidCallback onTap;
-
-  const _ExpandButton({required this.isExpanded, required this.onTap});
-
-  @override
-  State<_ExpandButton> createState() => _ExpandButtonState();
-}
-
-class _ExpandButtonState extends State<_ExpandButton> {
-  Offset? _downPosition;
-
-  @override
-  Widget build(BuildContext context) {
-    return Listener(
-      behavior: HitTestBehavior.opaque,
-      onPointerDown: (event) => _downPosition = event.position,
-      onPointerUp: (event) {
-        if (_downPosition != null) {
-          final distance = (event.position - _downPosition!).distance;
-          if (distance < 10.0) {
-            widget.onTap();
-          }
-        }
-        _downPosition = null;
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-        child: Icon(
-          widget.isExpanded ? Icons.expand_less : Icons.expand_more,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-          size: 16,
-        ),
-      ),
-    );
-  }
-}
-
-/// 可排序的 Chip Wrap 组件
-/// 支持自动换行 + 拖动排序动画
-class _ReorderableChipWrap extends StatefulWidget {
-  final List<String> items;
-  final Color color;
-  final Function(int oldIndex, int newIndex) onReorder;
-  final Function(String item, int index) onTap;
-  final Function(String item, int index)? onSecondaryTap;
-
-  const _ReorderableChipWrap({
-    required this.items,
-    required this.color,
-    required this.onReorder,
-    required this.onTap,
-    this.onSecondaryTap,
-  });
-
-  @override
-  State<_ReorderableChipWrap> createState() => _ReorderableChipWrapState();
-}
-
-class _ReorderableChipWrapState extends State<_ReorderableChipWrap> {
-  int? _draggedIndex;
-  final GlobalKey _wrapKey = GlobalKey();
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      key: _wrapKey,
-      spacing: 8.0,
-      runSpacing: 8.0,
-      children: widget.items.asMap().entries.map((entry) {
-        final index = entry.key;
-        final item = entry.value;
-
-        final draggableChild = _buildChip(item, index);
-        if (useImmediateDrag) {
-          return Draggable<String>(
-            data: item,
-            dragAnchorStrategy: pointerDragAnchorStrategy,
-            feedback: _buildFeedback(item),
-            childWhenDragging: Opacity(
-              opacity: 0.2,
-              child: draggableChild,
-            ),
-            onDragStarted: () => _onDragStarted(index),
-            onDragUpdate: _onDragUpdate,
-            onDragEnd: _onDragEnd,
-            child: draggableChild,
-          );
-        }
-        return LongPressDraggable<String>(
-          data: item,
-          delay: const Duration(milliseconds: 300),
-          dragAnchorStrategy: pointerDragAnchorStrategy,
-          feedback: _buildFeedback(item),
-          childWhenDragging: Opacity(
-            opacity: 0.2,
-            child: _buildChip(item, index),
-          ),
-          onDragStarted: () => _onDragStarted(index),
-          onDragUpdate: _onDragUpdate,
-          onDragEnd: _onDragEnd,
-          child: _buildChip(item, index),
-        );
-      }).toList(),
-    );
-  }
-
-  Widget _buildChip(String item, int index) {
-    // 半透明分类色先合成为不透明色，onColor 才不会比错
-    final chipBg =
-        AppSemanticColors.tint(widget.color, AppSurfaces.of(context).card, 0.8);
-    return GestureDetector(
-      onTap: () => widget.onTap(item, index),
-      onSecondaryTap: widget.onSecondaryTap == null
-          ? null
-          : () => widget.onSecondaryTap!(item, index),
-      child: Chip(
-        visualDensity: VisualDensity.compact,
-        backgroundColor: chipBg,
-        label: Text(item,
-            style: AppText.caption.copyWith(
-              color: AppSemanticColors.onColor(chipBg),
-            )),
-        shape: const RoundedRectangleBorder(borderRadius: AppRadius.badgeAll),
-        side: BorderSide.none,
-      ),
-    );
-  }
-
-  Widget _buildFeedback(String item) {
-    return Material(
-      elevation: 8.0,
-      borderRadius: AppRadius.badgeAll,
-      child: Chip(
-        visualDensity: VisualDensity.compact,
-        backgroundColor: widget.color,
-        label: Text(item,
-            style: AppText.caption.copyWith(
-              color: AppSemanticColors.onColor(widget.color),
-            )),
-        shape: const RoundedRectangleBorder(borderRadius: AppRadius.badgeAll),
-        side: BorderSide.none,
-      ),
-    );
-  }
-
-  void _onDragStarted(int index) {
-    setState(() => _draggedIndex = index);
-  }
-
-  void _onDragUpdate(DragUpdateDetails details) {
-    if (_draggedIndex == null || _draggedIndex! >= widget.items.length) return;
-    final renderBox = _wrapKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null) return;
-    final localPos = renderBox.globalToLocal(details.globalPosition);
-    final newIndex = _getItemIndexAtPosition(localPos);
-    if (newIndex != null && newIndex != _draggedIndex) {
-      final oldIndex = _draggedIndex!;
-      widget.onReorder(oldIndex, newIndex);
-      setState(() => _draggedIndex = newIndex);
-    }
-  }
-
-  void _onDragEnd(DraggableDetails details) {
-    setState(() => _draggedIndex = null);
-  }
-
-  int? _getItemIndexAtPosition(Offset position) {
-    final wrap = _wrapKey.currentContext?.findRenderObject();
-    if (wrap == null) return null;
-
-    final box = wrap as RenderBox;
-    final wrapSize = box.size;
-
-    // 根据位置估算索引
-    const chipWidth = 88.0;
-    const chipHeight = 40.0;
-
-    final col = (position.dx / chipWidth).floor();
-    final row = (position.dy / chipHeight).floor();
-    final index = row * (wrapSize.width ~/ chipWidth) + col;
-
-    if (index >= 0 && index < widget.items.length) {
-      return index;
-    }
-    return null;
   }
 }
