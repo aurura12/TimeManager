@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/providers/time_provider.dart';
+import 'package:time_manager/models/backup_models.dart';
 import 'package:time_manager/models/category.dart';
 import 'package:time_manager/services/on_this_day_service.dart';
 
@@ -506,7 +507,7 @@ void main() {
         throwsA(isA<FormatException>()),
       );
 
-      final oversized = ' ' * (TimeProvider.maxBackupFileBytes + 1);
+      final oversized = ' ' * (backupMaxFileBytes + 1);
       await expectLater(
         provider.importBackupJson(oversized),
         throwsA(isA<FormatException>()),

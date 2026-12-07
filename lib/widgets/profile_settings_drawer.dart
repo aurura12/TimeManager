@@ -1818,7 +1818,9 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   Future<void> _handleExport(
       BuildContext context, TimeProvider provider) async {
-    final result = await DataBackupService.exportToFile(provider);
+    final result = await DataBackupService.exportToFile(
+      exportJson: provider.exportBackupJson,
+    );
     if (!context.mounted || result.cancelled) return;
 
     final messenger = ScaffoldMessenger.of(context);
@@ -1831,7 +1833,9 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   Future<void> _handleImport(
       BuildContext context, TimeProvider provider) async {
-    final picked = await DataBackupService.pickBackupFile(provider);
+    final picked = await DataBackupService.pickBackupFile(
+      previewJson: provider.previewBackupJson,
+    );
     if (!context.mounted || picked.result.cancelled) return;
 
     if (!picked.result.success ||
@@ -1873,8 +1877,10 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
     if (confirmed != true || !context.mounted) return;
 
-    final result =
-        await DataBackupService.importFromJson(provider, picked.json!);
+    final result = await DataBackupService.importFromJson(
+      importJson: provider.importBackupJson,
+      jsonStr: picked.json!,
+    );
     if (!context.mounted) return;
 
     showAppSnackBar(

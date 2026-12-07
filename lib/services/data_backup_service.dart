@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 
-import '../providers/time_provider.dart';
+import '../models/backup_models.dart';
 import 'app_log_service.dart';
 
 class BackupFileResult {
@@ -29,10 +29,18 @@ class BackupFileResult {
       BackupFileResult._(cancelled: false, success: false, error: message);
 }
 
+/// 备份数据来源的三个回调。服务本身不持有任何 Provider，
+/// 由调用方（页面/Provider）把能力传进来。
+typedef BackupJsonExporter = String Function();
+typedef BackupJsonPreviewer = BackupPreview? Function(String json);
+typedef BackupJsonImporter = Future<void> Function(String json);
+
 class DataBackupService {
-  static Future<BackupFileResult> exportToFile(TimeProvider provider) async {
+  static Future<BackupFileResult> exportToFile({
+    required BackupJsonExporter exportJson,
+  }) async {
     try {
-      final jsonStr = provider.exportBackupJson();
+      final jsonStr = exportJson();
       final fileName =
           'time_manager_backup_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.json';
 
@@ -61,7 +69,9 @@ class DataBackupService {
 
   static Future<
           ({BackupFileResult result, BackupPreview? preview, String? json})>
-      pickBackupFile(TimeProvider provider) async {
+      pickBackupFile({
+        required BackupJsonPreviewer previewJson,
+      }) async {
     try {
       final picked = await FilePicker.pickFiles(
         type: FileType.custom,
@@ -78,11 +88,10 @@ class DataBackupService {
 
       final file = picked.first;
       final reportedSize = file.lengthSync();
-      if (reportedSize != null &&
-          reportedSize > TimeProvider.maxBackupFileBytes) {
+      if (reportedSize != null && reportedSize > backupMaxFileBytes) {
         return (
           result: BackupFileResult.error(
-            '备份文件过大（上限 ${TimeProvider.maxBackupFileBytes ~/ (1024 * 1024)} MB）',
+            '备份文件过大（上限 ${backupMaxFileBytes ~/ (1024 * 1024)} MB）',
           ),
           preview: null,
           json: null,
@@ -101,10 +110,10 @@ class DataBackupService {
           json: null,
         );
       }
-      if (bytes.length > TimeProvider.maxBackupFileBytes) {
+      if (bytes.length > backupMaxFileBytes) {
         return (
           result: BackupFileResult.error(
-            '备份文件过大（上限 ${TimeProvider.maxBackupFileBytes ~/ (1024 * 1024)} MB）',
+            '备份文件过大（上限 ${backupMaxFileBytes ~/ (1024 * 1024)} MB）',
           ),
           preview: null,
           json: null,
@@ -112,7 +121,7 @@ class DataBackupService {
       }
 
       final jsonStr = utf8.decode(bytes);
-      final preview = provider.previewBackupJson(jsonStr);
+      final preview = previewJson(jsonStr);
       if (preview == null) {
         AppLogService.instance.warning(
           '备份文件格式无效',
@@ -145,12 +154,12 @@ class DataBackupService {
     }
   }
 
-  static Future<BackupFileResult> importFromJson(
-    TimeProvider provider,
-    String jsonStr,
-  ) async {
+  static Future<BackupFileResult> importFromJson({
+    required BackupJsonImporter importJson,
+    required String jsonStr,
+  }) async {
     try {
-      await provider.importBackupJson(jsonStr);
+      await importJson(jsonStr);
       AppLogService.instance.info('备份导入成功', source: 'backup');
       return BackupFileResult.success();
     } on FormatException catch (e, stackTrace) {

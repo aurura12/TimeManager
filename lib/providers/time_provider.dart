@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' hide Category;
+import '../models/backup_models.dart';
 import '../models/time_slot.dart'; // 确保导入了模型
 import '../models/time_slot_resize.dart';
 import '../models/category.dart';
@@ -132,22 +133,6 @@ class _EventAttributionIndex {
     }
     return temporary;
   }
-}
-
-class BackupPreview {
-  final String? exportedAt;
-  final int dayCount;
-  final int targetCount;
-  final int categoryCount;
-  final int templateCount;
-
-  const BackupPreview({
-    this.exportedAt,
-    required this.dayCount,
-    required this.targetCount,
-    required this.categoryCount,
-    required this.templateCount,
-  });
 }
 
 class _ScheduleCheckDateResult {
@@ -676,7 +661,6 @@ class TimeProvider with ChangeNotifier {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
-  static const int maxBackupFileBytes = 16 * 1024 * 1024;
   static const int maxBackupStringLength = 4096;
   static const int maxBackupNestingDepth = 12;
   static const int maxBackupCollectionEntries = 100000;
@@ -10078,10 +10062,10 @@ class TimeProvider with ChangeNotifier {
 
   _ParsedBackup _parseBackupRoot(String jsonStr) {
     final byteLength = utf8.encode(jsonStr).length;
-    if (byteLength > maxBackupFileBytes) {
+    if (byteLength > backupMaxFileBytes) {
       throw FormatException(
         '备份文件过大（${(byteLength / (1024 * 1024)).toStringAsFixed(1)} MB），'
-        '上限为 ${maxBackupFileBytes ~/ (1024 * 1024)} MB',
+        '上限为 ${backupMaxFileBytes ~/ (1024 * 1024)} MB',
       );
     }
 
