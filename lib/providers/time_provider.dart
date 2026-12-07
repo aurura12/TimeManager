@@ -17,7 +17,6 @@ import '../models/target.dart';
 import '../models/target_state.dart';
 import '../models/target_progress.dart';
 import '../models/time_point_status.dart';
-import '../services/target_progress_calculator.dart';
 import '../models/schedule_template.dart';
 import '../models/schedule_template_state.dart';
 import '../models/calendar_block.dart';
@@ -62,7 +61,7 @@ import '../models/google_calendar_user.dart';
 import '../services/app_user_identity_store.dart';
 import '../services/app_identity_service.dart';
 import '../services/sync_status_coordinator.dart';
-import 'target_stats_cache.dart';
+import '../services/target_stats_service.dart';
 import '../utils/schedule_view_dates.dart';
 import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
@@ -518,7 +517,8 @@ class _RemoteViewCacheEntry {
   final DateTime fetchedAt;
 }
 
-class TimeProvider with ChangeNotifier
+class TimeProvider
+    with ChangeNotifier
     implements ScheduleQuery, TargetStatsQuery, CategorySidebarView {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
@@ -1579,12 +1579,15 @@ class TimeProvider with ChangeNotifier
   bool _calendarDirty = false;
   bool _syncDirty = false;
 
-  // --- 目标统计缓存 ---
-  final TargetStatsCache _targetStatsCache = TargetStatsCache();
-  TargetStatsCache get targetStatsCache => _targetStatsCache;
+  // --- 目标统计 ---
+  late final TargetStatsService _targetStats = TargetStatsService(
+    slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
+    recordedDateKeys: () => _days.dateKeys,
+    slotMatchesTarget: slotMatchesTarget,
+  );
 
   @override
-  int get targetStatsRevision => _targetStatsCache.revision;
+  int get targetStatsRevision => _targetStats.revision;
 
   // --- 统计缓存 ---
   String? _statsCacheKey;
@@ -1993,9 +1996,7 @@ class TimeProvider with ChangeNotifier
   // 生成一天 144 个初始槽位对象
   List<TimeSlot> _generateInitialSlots() => ScheduleDayStore.emptyDay();
 
-  String _getDateKey(DateTime date) {
-    return "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
-  }
+  String _getDateKey(DateTime date) => scheduleDateKeyOf(date);
 
   /// 对外暴露的日期 key（与内部撤销栈 / 同步分片使用同一格式），
   /// 供 UI 在删除后构造按日期撤销的闭包。
@@ -2418,7 +2419,7 @@ class TimeProvider with ChangeNotifier
     );
     if (outcome != ScheduleToggleOutcome.changed) return;
     _markSlotsDirty(dateKey);
-    _targetStatsCache.invalidateDate(dateKey);
+    _targetStats.invalidateDate(dateKey);
     _markPendingSync(dateKey);
     _scheduleDataSave();
     notifyListeners();
@@ -2433,7 +2434,7 @@ class TimeProvider with ChangeNotifier
     // 日历块不写墓碑（其显示由 Google pull + 忽略列表管理）
     _editor.clearRecorded(daySlots, now: DateTime.now());
     _markSlotsDirty(dateKey);
-    _targetStatsCache.invalidateDate(dateKey);
+    _targetStats.invalidateDate(dateKey);
     _markPendingSync();
     _scheduleDataSave();
     notifyListeners();
@@ -2501,7 +2502,7 @@ class TimeProvider with ChangeNotifier
   /// 把撤销 / 重做算出的槽位表换回存储并走完整生效链路。
   void _applyRestoredSlots(String dateKey, List<TimeSlot> restored) {
     _days[dateKey] = restored;
-    _targetStatsCache.invalidateDate(dateKey);
+    _targetStats.invalidateDate(dateKey);
     _markSlotsDirty(dateKey);
     _markPendingSync(dateKey);
     _scheduleDataSave();
@@ -2532,7 +2533,7 @@ class TimeProvider with ChangeNotifier
       now: DateTime.now(),
     );
     _markSlotsDirty(dateKey);
-    _targetStatsCache.invalidateDate(dateKey);
+    _targetStats.invalidateDate(dateKey);
     // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
     if (date == null || dateKey == _getDateKey(_currentDate)) {
       _markPendingSync();
@@ -2563,7 +2564,7 @@ class TimeProvider with ChangeNotifier
     _editor.applyResize(daySlots, request, plan, now: DateTime.now());
 
     _markSlotsDirty(dateKey);
-    _targetStatsCache.invalidateDate(dateKey);
+    _targetStats.invalidateDate(dateKey);
     if (dateKey == _getDateKey(_currentDate)) {
       _markPendingSync();
       _scheduleCalendarSync();
@@ -2725,7 +2726,7 @@ class TimeProvider with ChangeNotifier
   /// 统计结果以 `目标id_日期` 为缓存键，目标结构一变，此前缓存的所有日期都
   /// 不再可靠，因此这里必须整体失效（只改某天的时间块走 invalidateDate 即可）。
   void _invalidateTargetStats() {
-    _targetStatsCache.invalidate();
+    _targetStats.invalidate();
   }
 
   Timer? _scheduleGiteeTimer;
@@ -3030,7 +3031,7 @@ class TimeProvider with ChangeNotifier
         final daySlots = _days.ensure(apply.dateKey);
         ScheduleDayStore.applyEntries(daySlots, apply.entries);
         _markSlotsDirty(apply.dateKey);
-        _targetStatsCache.invalidateDate(apply.dateKey);
+        _targetStats.invalidateDate(apply.dateKey);
         _markFeishuPendingAfterRemoteApply(apply.dateKey);
       }
       for (final dateKey in plan.clearPendingDates) {
@@ -3416,7 +3417,7 @@ class TimeProvider with ChangeNotifier
         // 远端有本地缺失的新内容：仍同步回本地。
         ScheduleDayStore.applyEntries(slots, finalEntries);
         _markSlotsDirty(dateKey);
-        _targetStatsCache.invalidateDate(dateKey);
+        _targetStats.invalidateDate(dateKey);
         final saved = await _saveData();
         if (!_canContinueScheduleSync(userCode) || !saved) return false;
         notifyListeners();
@@ -3487,7 +3488,7 @@ class TimeProvider with ChangeNotifier
     );
     ScheduleDayStore.applyEntries(slots, finalEntries);
     _markSlotsDirty(dateKey);
-    _targetStatsCache.invalidateDate(dateKey);
+    _targetStats.invalidateDate(dateKey);
     final saved = await _saveData();
     if (!_canContinueScheduleSync(userCode) || !saved) return false;
     notifyListeners();
@@ -4184,7 +4185,7 @@ class TimeProvider with ChangeNotifier
       _slotsDirty.clear();
       _slotsRevision++;
       _syncDirty = false;
-      _targetStatsCache.invalidate();
+      _targetStats.invalidate();
       _invalidateStatisticsCache();
       notifyListeners();
       // 覆盖后本地 == 远端，重建同步基线，免得下一轮轮询又把这些天重新下载一遍。
@@ -4330,7 +4331,7 @@ class TimeProvider with ChangeNotifier
       return (success: true, changed: false, sha: result.sha);
     }
     _markSlotsDirty(dateKey);
-    _targetStatsCache.invalidateDate(dateKey);
+    _targetStats.invalidateDate(dateKey);
     _markFeishuPendingAfterRemoteApply(dateKey);
     _appLogService.info(
       '日程拉取成功：$dateKey（远端 ${result.remoteEntryCount} 条，合并后 ${result.mergedEntries.length} 条）',
@@ -6436,7 +6437,7 @@ class TimeProvider with ChangeNotifier
     } else {
       _editor.clearSlotAt(daySlots, index, markDeleted: true);
       _markSlotsDirty(dateKey);
-      _targetStatsCache.invalidateDate(dateKey);
+      _targetStats.invalidateDate(dateKey);
       // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
       if (date == null || dateKey == _getDateKey(_currentDate)) {
         _markPendingSync();
@@ -6488,7 +6489,7 @@ class TimeProvider with ChangeNotifier
 
     _markSlotsDirty(dateKey); // 标记当前日期为脏
     _calendarDirty = true; // 忽略列表也变了
-    _targetStatsCache.invalidateDate(dateKey); // 失效该日期的缓存
+    _targetStats.invalidateDate(dateKey); // 失效该日期的缓存
     if (!_isDisposed) {
       notifyListeners();
     }
@@ -6663,7 +6664,7 @@ class TimeProvider with ChangeNotifier
         isIgnored: (block) => _isCalendarBlockIgnored(dateKey, block),
       );
       _markSlotsDirty(dateKey);
-      _targetStatsCache.invalidateDate(dateKey); // 失效该日期的缓存
+      _targetStats.invalidateDate(dateKey); // 失效该日期的缓存
       final saved = await _saveData();
       if (_isDisposed ||
           _initializationFailed ||
@@ -6795,7 +6796,7 @@ class TimeProvider with ChangeNotifier
     );
 
     _markSlotsDirty(dateKey);
-    _targetStatsCache.invalidateDate(dateKey);
+    _targetStats.invalidateDate(dateKey);
     _markPendingSync();
     _scheduleDataSave();
     notifyListeners();
@@ -7135,7 +7136,7 @@ class TimeProvider with ChangeNotifier
     for (final dateKey in _days.renameCategoryLabels(categoryId, renames)) {
       _editor.bumpEditVersion(dateKey);
       _markSlotsDirty(dateKey);
-      _targetStatsCache.invalidateDate(dateKey);
+      _targetStats.invalidateDate(dateKey);
       _markPendingSync(dateKey);
     }
 
@@ -7160,7 +7161,7 @@ class TimeProvider with ChangeNotifier
       _markTargetsGiteePending();
     }
     _markTemplatesChanged();
-    _targetStatsCache.invalidate();
+    _targetStats.invalidate();
     _invalidateLabelCategoryIdCache();
   }
 
@@ -7522,7 +7523,7 @@ class TimeProvider with ChangeNotifier
     if (expandStatesChanged) _categoryExpandDirty = true;
     if (slotsChanged || targetsChanged) {
       // 分类归属变化会改变"某目标在某天的完成量"，统计缓存必须整表失效。
-      _targetStatsCache.invalidate();
+      _targetStats.invalidate();
     }
     if (slotsChanged ||
         targetsChanged ||
@@ -8483,7 +8484,7 @@ class TimeProvider with ChangeNotifier
       _markTemplatesChanged();
       _calendarDirty = true;
       _syncDirty = true;
-      _targetStatsCache.invalidate();
+      _targetStats.invalidate();
       final saved = await _saveData();
       if (!saved) {
         throw StateError('备份导入保存失败，已保留原有数据');
@@ -9149,7 +9150,7 @@ class TimeProvider with ChangeNotifier
     }
     _markAllSlotsDirty();
     _invalidateLabelCategoryIdCache();
-    _targetStatsCache.invalidate();
+    _targetStats.invalidate();
     _saveData();
     notifyListeners();
   }
@@ -9414,194 +9415,36 @@ class TimeProvider with ChangeNotifier
 
   /// 时长以小时计，次数按连续的匹配时间块计；缓存随日期编辑失效。
   @override
-  double getTargetValueOnDate(Target target, DateTime date) {
-    final key = _getDateKey(date);
-    final cached = _targetStatsCache.getCachedCount(target.id, key);
-    if (cached != null) return cached;
-    final slots = _days[key] ?? const <TimeSlot>[];
-    var value = 0.0;
-    var inBlock = false;
-    for (final slot in slots) {
-      final matches = slotMatchesTarget(slot, target);
-      if (target.type == TargetType.frequency) {
-        if (matches && !inBlock) value++;
-        inBlock = matches;
-      } else if (matches) {
-        value += 10;
-      }
-    }
-    if (target.type != TargetType.frequency) value /= 60;
-    _targetStatsCache.cacheCount(target.id, key, value);
-    return value;
-  }
+  double getTargetValueOnDate(Target target, DateTime date) =>
+      _targetStats.valueOnDate(target, date);
 
-  int? getTargetFirstMinute(Target target, DateTime date) {
-    final slots = _days[_getDateKey(date)] ?? const <TimeSlot>[];
-    final start =
-        target.startTime.isNotEmpty ? _parseTime(target.startTime) : 0;
-    final end = target.endTime.isNotEmpty ? _parseTime(target.endTime) : 1440;
-    int? first;
-    for (final slot in slots) {
-      final minute = slot.hour * 60 + slot.minute10 * 10;
-      if (slotMatchesTarget(slot, target) &&
-          minute >= start &&
-          minute < end &&
-          (first == null || minute < first)) {
-        first = minute;
-      }
-    }
-    return first;
-  }
+  int? getTargetFirstMinute(Target target, DateTime date) =>
+      _targetStats.firstMinute(target, date);
 
   /// 时间点使用有效区间内的首次记录，兼容旧版少于/超过条件。
-  TimePointStatus getTimePointStatus(Target target, DateTime date) {
-    final key = _getDateKey(date);
-    final cached = _targetStatsCache.getCachedTimePointStatus(target.id, key);
-    if (cached != null) return cached;
-    final first = getTargetFirstMinute(target, date);
-    var status = TimePointStatus.notDone;
-    if (first != null) {
-      final goal = _parseTime(target.targetTime);
-      final before =
-          target.compareType.contains('前') || target.compareType.contains('少');
-      final matches = before ? first <= goal : first >= goal;
-      status = matches ? TimePointStatus.onTime : TimePointStatus.late;
-    }
-    _targetStatsCache.cacheTimePointStatus(target.id, key, status);
-    return status;
-  }
-
-  TargetProgress _targetProgressForPeriod(
-    Target target,
-    TargetPeriodRange period,
-    DateTime now,
-  ) {
-    if (target.type == TargetType.timePoint) {
-      final first = getTargetFirstMinute(target, period.start);
-      return TargetProgressCalculator.evaluate(
-        target: target,
-        period: period,
-        now: now,
-        value:
-            getTimePointStatus(target, period.start) == TimePointStatus.onTime
-                ? 1
-                : 0,
-        hasRecords: first != null,
-        firstMinute: first,
-      );
-    }
-    var value = 0.0;
-    if (period.isValid) {
-      for (var date = period.start;
-          date.isBefore(period.end);
-          date = TargetProgressCalculator.nextDay(date)) {
-        value += getTargetValueOnDate(target, date);
-      }
-    }
-    return TargetProgressCalculator.evaluate(
-      target: target,
-      period: period,
-      now: now,
-      value: value,
-      hasRecords: value > 0,
-    );
-  }
+  TimePointStatus getTimePointStatus(Target target, DateTime date) =>
+      _targetStats.timePointStatus(target, date);
 
   /// 卡片与日期明细共用完整周期的进度。
   @override
   TargetProgress getTargetProgress(Target target,
-      {DateTime? date, DateTime? now}) {
-    final clock = now ?? DateTime.now();
-    return _targetProgressForPeriod(
-      target,
-      TargetProgressCalculator.periodFor(target, date ?? clock),
-      clock,
-    );
-  }
+          {DateTime? date, DateTime? now}) =>
+      _targetStats.progress(target, date: date, now: now);
 
   /// 多日目标的日期格只显示当天记录；每日目标才显示当天的达标状态。
   @override
   TargetProgress getTargetDayProgress(Target target, DateTime date,
-      {DateTime? now}) {
-    final clock = now ?? DateTime.now();
-    final period = TargetProgressCalculator.periodFor(target, date);
-    if (period.isDaily || target.type == TargetType.timePoint) {
-      if (!period.contains(TargetProgressCalculator.day(date))) {
-        return TargetProgress(
-            target: target,
-            period: period,
-            value: 0,
-            goal: target.type == TargetType.duration
-                ? target.durationHours
-                : target.frequencyCount.toDouble(),
-            hasRecords: false,
-            status: TargetProgressStatus.outsidePeriod);
-      }
-      return _targetProgressForPeriod(target, period, clock);
-    }
-    final inside = period.contains(TargetProgressCalculator.day(date));
-    final value = inside ? getTargetValueOnDate(target, date) : 0.0;
-    return TargetProgress(
-      target: target,
-      period: period,
-      value: value,
-      goal: target.type == TargetType.duration
-          ? target.durationHours
-          : target.frequencyCount.toDouble(),
-      hasRecords: value > 0,
-      recordOnly: true,
-      status: !period.isValid
-          ? TargetProgressStatus.invalid
-          : !inside
-              ? TargetProgressStatus.outsidePeriod
-              : value > 0
-                  ? TargetProgressStatus.inProgress
-                  : TargetProgressStatus.notRecorded,
-    );
-  }
+          {DateTime? now}) =>
+      _targetStats.dayProgress(target, date, now: now);
 
   /// 已记录周期中的达标率；等于/少于目标只统计已经结束的周期。
   @override
   double getTargetAchievementRate(Target target, DateTime start, DateTime end,
-      {DateTime? now}) {
-    final clock = now ?? DateTime.now();
-    var recorded = 0;
-    var achieved = 0;
-    for (final period
-        in TargetProgressCalculator.periodsInRange(target, start, end)) {
-      // 历史图按周期结束日归属月份，避免同一周/年被重复计入多个柱。
-      final last =
-          DateTime(period.end.year, period.end.month, period.end.day - 1);
-      if (last.isBefore(start) ||
-          !last.isBefore(end) ||
-          period.start.isAfter(clock)) {
-        continue;
-      }
-      if (target.type != TargetType.timePoint &&
-          (target.compareType == '少于' || target.compareType == '等于') &&
-          !period.isFinishedAt(clock)) {
-        continue;
-      }
-      final progress = _targetProgressForPeriod(target, period, clock);
-      if (!progress.hasRecords) continue;
-      recorded++;
-      if (progress.isAchieved) achieved++;
-    }
-    return recorded > 0 ? achieved / recorded : 0;
-  }
+          {DateTime? now}) =>
+      _targetStats.achievementRate(target, start, end, now: now);
 
-  int getTargetPersistenceDays(Target target) {
-    var count = 0;
-    for (final key in _days.dateKeys) {
-      final date = _parseDateKey(key);
-      if (date == null) continue;
-      final progress = getTargetDayProgress(target, date);
-      if (progress.recordOnly ? progress.hasRecords : progress.isAchieved) {
-        count++;
-      }
-    }
-    return count;
-  }
+  int getTargetPersistenceDays(Target target) =>
+      _targetStats.persistenceDays(target);
 
   // 获取目标的历史记录，合并连续时间块
   Map<String, List<String>> getTargetHistory(Target target) {
@@ -9659,19 +9502,7 @@ class TimeProvider with ChangeNotifier
     return history;
   }
 
-  DateTime? _parseDateKey(String dateKey) {
-    try {
-      final parts = dateKey.split('-');
-      if (parts.length != 3) return null;
-      final year = int.tryParse(parts[0]);
-      final month = int.tryParse(parts[1]);
-      final day = int.tryParse(parts[2]);
-      if (year == null || month == null || day == null) return null;
-      return DateTime(year, month, day);
-    } catch (_) {
-      return null;
-    }
-  }
+  DateTime? _parseDateKey(String dateKey) => parseScheduleDateKey(dateKey);
 
   String _formatRange(int startIdx, int endIdx) {
     int startH = startIdx ~/ 6;
@@ -9691,19 +9522,9 @@ class TimeProvider with ChangeNotifier
     return "$startStr~$endStr";
   }
 
-  int _parseTime(String time) {
-    if (time.isEmpty) return 0;
-    try {
-      final parts = time.split(':');
-      return int.parse(parts[0]) * 60 + int.parse(parts[1]);
-    } catch (_) {
-      return 0;
-    }
-  }
-
   // 兼容旧调用方，所有端的数值与状态统一走相同周期解析。
   double calculateTargetProgress(Target target) =>
-      getTargetProgress(target).value;
+      _targetStats.progress(target).value;
 
   // 日期统计忽略时分秒，并按自然日推进，避免跨日不足 24 小时或夏令时漏天。
   Iterable<String> _statisticsDateKeys(DateTime start, DateTime end) sync* {

@@ -29,3 +29,18 @@ int? parseLooseInt(dynamic value) {
   if (value is String) return int.tryParse(value);
   return null;
 }
+
+/// 生成日程日期键（yyyy-MM-dd）。
+String scheduleDateKeyOf(DateTime date) =>
+    '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+/// 解析日程日期键；兼容旧版本不补零的存储格式，失败返回 null。
+DateTime? parseScheduleDateKey(String key) {
+  final parts = key.split('-');
+  if (parts.length != 3) return null;
+  final year = int.tryParse(parts[0]);
+  final month = int.tryParse(parts[1]);
+  final day = int.tryParse(parts[2]);
+  if (year == null || month == null || day == null) return null;
+  return DateTime(year, month, day);
+}
