@@ -1,36 +1,27 @@
 import 'dart:async';
-import 'dart:io';
 import '../utils/platform_features.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:provider/provider.dart';
-import 'package:reorderables/reorderables.dart';
 import '../models/category.dart';
-import '../models/event_label_style.dart';
 import '../models/schedule_template.dart';
 import '../models/sync_center_state.dart';
 import '../models/time_slot_resize.dart';
-import '../providers/event_label_style_provider.dart';
 import '../providers/time_provider.dart';
 import '../providers/desktop_layout_provider.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
-import '../widgets/brush_mode_card.dart';
 import '../widgets/day_change_boundary.dart';
 import '../widgets/date_picker_panel.dart';
 import '../widgets/desktop_shortcut_host.dart';
-import '../widgets/event_label_text.dart';
-import '../widgets/legacy_material_bridge.dart';
 import '../widgets/motion_transitions.dart';
+import '../widgets/home/category_sidebar.dart';
 import '../widgets/home/home_app_bar.dart';
 import '../widgets/home/day_grid.dart';
 import '../widgets/home/day_header.dart';
-import '../widgets/home/expand_button.dart';
 import '../widgets/home/reorderable_chip_wrap.dart';
-import '../widgets/template_bar.dart';
 import '../widgets/time_grid.dart';
 import '../widgets/voice_schedule_sheet.dart';
 import 'archived_events_screen.dart';
@@ -61,7 +52,6 @@ class HomeScreenState extends State<HomeScreen> {
   // 左侧时间轴滚动；右侧网格跟随同步，自身不可滚动
   final ScrollController _scrollController = ScrollController();
   final ScrollController _gridScrollController = ScrollController();
-  final ScrollController _categoryScrollController = ScrollController();
   double? _categoryDragWidth;
   int _categoryResizeVersion = 0;
   StreamSubscription? _syncSubscription;
@@ -155,7 +145,6 @@ class HomeScreenState extends State<HomeScreen> {
     _scrollController.removeListener(_syncGridScroll);
     _scrollController.dispose();
     _gridScrollController.dispose();
-    _categoryScrollController.dispose();
     _brushPreview.dispose();
     _selectionPreview.dispose();
     super.dispose();
@@ -409,14 +398,6 @@ class HomeScreenState extends State<HomeScreen> {
 
     _enterBrushMode(category, subLabel: subLabel);
   }
-
-  bool _isActiveBrushCategory(Category category) =>
-      _isBrushMode && _brushCategoryId == category.id && _brushSubLabel == null;
-
-  bool _isActiveBrushSubCategory(Category category, String subCategory) =>
-      _isBrushMode &&
-      _brushCategoryId == category.id &&
-      _brushSubLabel == subCategory;
 
   void _brushStart(DateTime date, int index) {
     if (!_isBrushMode) return;
@@ -779,8 +760,52 @@ class HomeScreenState extends State<HomeScreen> {
                             templatesRevision: p.templatesRevision,
                             currentDate: p.currentDate,
                           ),
-                          builder: (context, data, _) =>
-                              _buildCategorySidebar(timeProvider),
+                          builder: (context, data, _) => CategorySidebar(
+                            provider: timeProvider,
+                            brushMode: _isBrushMode,
+                            brushLabel: _currentBrushLabel(timeProvider),
+                            brushCategoryId: _brushCategoryId,
+                            brushSubLabel: _brushSubLabel,
+                            enteringCategoryId: _enteringCategoryId,
+                            actions: CategorySidebarActions(
+                              onAddCategory: () =>
+                                  _showCategoryDialog(context, timeProvider),
+                              onEditCategory: (category, index) =>
+                                  _showCategoryDialog(context, timeProvider,
+                                      index: index, existingCat: category),
+                              onDeleteCategory: (index, category) =>
+                                  _deleteCategory(
+                                      context, index, category, timeProvider),
+                              onCategoryTap: _handleCategoryTap,
+                              onSubCategoryTap: (category, subLabel) =>
+                                  _handleCategoryTap(category,
+                                      subLabel: subLabel),
+                              onCategoryContextMenu: (position, index, category) =>
+                                  _showCategoryContextMenu(
+                                      position, index, category, timeProvider),
+                              onTemporaryEventTap: () =>
+                                  _showTemporaryEventDialog(timeProvider),
+                              onOpenArchived: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (context) => ArchivedEventsScreen(
+                                      provider: timeProvider),
+                                ),
+                              ),
+                              onEnteringAnimationDone: _clearEnteringCategory,
+                              onExitBrush: _exitBrushMode,
+                              onTemplateTap: (template) =>
+                                  _onTemplateTap(template, timeProvider),
+                              onManageTemplates: () =>
+                                  _showTemplateManageSheet(timeProvider),
+                              onCopyYesterday: () =>
+                                  _onCopyYesterday(timeProvider),
+                              onVoiceInput: () => VoiceScheduleSheet.show(
+                                context,
+                                provider: timeProvider,
+                                baseDate: timeProvider.currentDate,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -1004,399 +1029,12 @@ class HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildCategorySidebar(TimeProvider provider) {
-    final surfaces = AppSurfaces.of(context);
-    final activeCategories = provider.activeCategories;
-
-    return Container(
-      color: surfaces.sidebar,
-      child: Column(
-        children: [
-          TemplateBar(
-            provider: provider,
-            // 刷子模式替换掉「模板 + 设置」标题行，语音/昨天/模板都不受影响
-            headerOverride: _isBrushMode
-                ? BrushModeCard(
-                    label: _currentBrushLabel(provider),
-                    onExit: _exitBrushMode,
-                  )
-                : null,
-            onTemplateTap: (template) => _onTemplateTap(template, provider),
-            onManageTap: () => _showTemplateManageSheet(provider),
-            onCopyYesterdayTap: () => _onCopyYesterday(provider),
-            onVoiceTap: Platform.isAndroid
-                ? () => VoiceScheduleSheet.show(
-                      context,
-                      provider: provider,
-                      baseDate: provider.currentDate,
-                    )
-                : null,
-          ),
-          Expanded(
-            child: isDesktopPlatform
-                ? _buildDesktopCategoryGrid(provider)
-                : ReorderableListView.builder(
-                    scrollController: _categoryScrollController,
-                    // 1. 核心排序逻辑
-                    itemCount: activeCategories.length,
-                    onReorderItem: (oldIndex, newIndex) {
-                      provider.reorderCategories(oldIndex, newIndex);
-                    },
-
-                    // 2. 补齐底部添加按钮与已归档入口
-                    footer: Column(
-                      children: [
-                        _buildAddCategoryButton(provider),
-                        _buildArchivedEntry(provider),
-                      ],
-                    ),
-
-                    // 3. 列表项构建
-                    itemBuilder: (context, index) {
-                      final category = activeCategories[index];
-                      return ListItemEntrance(
-                        // ReorderableListView 要求直接子节点带 key。
-                        key: ValueKey('category-entry-${category.id}'),
-                        playing: _enteringCategoryId == category.id,
-                        onEnd: () => _clearEnteringCategory(category.id),
-                        child: _buildSlidableCategory(index, provider),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAddCategoryButton(TimeProvider provider,
-      {bool showLabel = false}) {
-    final surfaces = AppSurfaces.of(context);
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      child: Tooltip(
-        message: '添加事件',
-        child: OutlinedButton(
-          onPressed: () => _showCategoryDialog(context, provider),
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-            backgroundColor: surfaces.card,
-            side: BorderSide(color: surfaces.border),
-            shape: const RoundedRectangleBorder(
-                borderRadius: AppRadius.controlAll),
-          ),
-          child: showLabel
-              ? const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.add, size: AppSpacing.xl),
-                    SizedBox(width: AppSpacing.sm),
-                    Text('添加事件'),
-                  ],
-                )
-              : const Icon(Icons.add, size: AppSpacing.xl),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildArchivedEntry(TimeProvider provider, {bool showLabel = false}) {
-    final count = provider.archivedCategories.length;
-    if (count == 0) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpacing.sm, 0, AppSpacing.sm, AppSpacing.sm),
-      child: TextButton.icon(
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => ArchivedEventsScreen(provider: provider),
-          ),
-        ),
-        icon: const Icon(Icons.inventory_2_outlined, size: 18),
-        label: Text(showLabel ? '已归档 · $count' : '已归档 ($count)'),
-        style: TextButton.styleFrom(
-          minimumSize: const Size.fromHeight(40),
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDesktopCategoryGrid(TimeProvider provider) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final available = constraints.maxWidth - AppSpacing.sm;
-      final activeCategories = provider.activeCategories;
-      final minTileWidth = AppSizes.desktopCategoryTileMinWidth *
-          MediaQuery.textScalerOf(context).scale(AppText.caption.fontSize!) /
-          AppText.caption.fontSize!;
-      final columns = ((available + AppSpacing.sm) /
-              (minTileWidth + AppSpacing.sm))
-          .floor()
-          .clamp(
-              1, activeCategories.isEmpty ? 1 : activeCategories.length);
-      final tileWidth = (available - (columns - 1) * AppSpacing.sm) / columns;
-      final wrap = ReorderableWrap(
-        // 不能传 controller：与 ignorePrimaryScrollController 同时出现会让
-        // reorderables 走「裸 Wrap」分支、丢掉 SingleChildScrollView，导致
-        // 展开分组撑高后无法滚动（桌面端）。留空由包内部自建滚动视图。
-        ignorePrimaryScrollController: true,
-        padding: const EdgeInsets.all(AppSpacing.xs),
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.xs,
-        needsLongPressDraggable: false,
-        // 默认反馈会套旧 material 的 Material，拖动时子项里的 InkWell 会断言。
-        buildDraggableFeedback: materialUiDraggableFeedback,
-        onReorder: provider.reorderCategories,
-        footer: SizedBox(
-          width: available,
-          child: Column(
-            children: [
-              _buildAddCategoryButton(provider,
-                  showLabel:
-                      available >= AppSizes.desktopCategoryPanelDefaultWidth),
-              _buildArchivedEntry(provider,
-                  showLabel:
-                      available >= AppSizes.desktopCategoryPanelDefaultWidth),
-            ],
-          ),
-        ),
-        children: [
-          for (var index = 0; index < activeCategories.length; index++)
-            ListItemEntrance(
-              key: ValueKey(
-                  'category-tile-entry-${activeCategories[index].id}'),
-              playing: _enteringCategoryId == activeCategories[index].id,
-              onEnd: () =>
-                  _clearEnteringCategory(activeCategories[index].id),
-              child: SizedBox(
-                key: ValueKey('category-tile-${activeCategories[index].id}'),
-                width: tileWidth,
-                child: _buildSlidableCategory(index, provider),
-              ),
-            ),
-        ],
-      );
-
-      // reorderables 仍在读旧的 MaterialLocalizations，必须包一层兼容桥。
-      return LegacyMaterialBridge(child: wrap);
-    });
-  }
-
   /// 入场动画播完清掉标记，避免排序 / 重建时重复播。
   void _clearEnteringCategory(String? id) {
     if (id == null || _enteringCategoryId != id) return;
     setState(() => _enteringCategoryId = null);
   }
 
-  Widget _buildSlidableCategory(int index, TimeProvider provider) {
-    final category = provider.activeCategories[index];
-    return Slidable(
-      // Slidable 必须有唯一的 Key 才能在排序时保持状态
-      key: ValueKey('slidable_${category.id}'),
-      // 桌面横向拖动用于跨列排序，删除由右键菜单提供。
-      enabled: !isDesktopPlatform,
-
-      // 配置左滑删除按钮
-      endActionPane: category.name == TimeProvider.temporaryCategoryName
-          ? null
-          : ActionPane(
-              motion: const DrawerMotion(),
-              extentRatio: 0.6, // 侧滑展开的宽度比例
-              children: [
-                SlidableAction(
-                  onPressed: (context) =>
-                      _deleteCategory(context, index, category, provider),
-                  backgroundColor: AppSemanticColors.danger,
-                  foregroundColor:
-                      AppSemanticColors.onColor(AppSemanticColors.danger),
-                  icon: Icons.delete,
-                  label: '删除',
-                  borderRadius: AppRadius.badgeAll,
-                ),
-              ],
-            ),
-
-      // 包装原有的分类 UI
-      child: _buildCategoryItem(index, category, provider),
-    );
-  }
-
-  Widget _buildCategoryItem(int catIndex, Category cat, TimeProvider provider) {
-    bool isExpanded = provider.getCategoryExpandState(cat.id);
-    bool isTemporary = cat.name == TimeProvider.temporaryCategoryName;
-    // 事件名显示方式：本机偏好，未注册 Provider 时按默认两行
-    final labelStyle = context.watch<EventLabelStyleProvider?>()?.style ??
-        EventLabelStyle.twoLines;
-    // 侧栏底下是 surfaces.subtle：半透明分类色要先合成，对比度才算得对
-    final sidebarSurface = AppSurfaces.of(context).subtle;
-    final subBg = AppSemanticColors.tint(cat.color, sidebarSurface, 0.6);
-    final onSubBg = AppSemanticColors.onColor(subBg);
-    final editBg = AppSemanticColors.tint(cat.color, sidebarSurface, 0.4);
-    final onEditBg = AppSemanticColors.onColor(editBg);
-    // 刷子选中态：外框 + 勾选图标用 primary 压到当前底色上可读的版本
-    final brushActive = _isActiveBrushCategory(cat);
-    final brushOutline = AppSemanticColors.readableOn(
-        Theme.of(context).colorScheme.primary, cat.color);
-    final subBrushOutline = AppSemanticColors.readableOn(
-        Theme.of(context).colorScheme.primary, subBg);
-
-    return Column(
-      children: [
-        // 事件项 - 使用 Row 将展开按钮和事件分开
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Row(
-            children: [
-              // 展开按钮 - 使用 Listener 处理原始点击，避免与 Slidable/Reorderable 手势冲突
-              // 通过记录 down 位置过滤拖动操作，只有 down/up 位置接近才视为点击
-              if (!isTemporary)
-                ExpandButton(
-                  isExpanded: isExpanded,
-                  onTap: () {
-                    final currentExpanded =
-                        provider.getCategoryExpandState(cat.id);
-                    provider.setCategoryExpandState(cat.id, !currentExpanded);
-                  },
-                ),
-              // 事件主体 - 可点击分配分类（无时间选择时改为进入刷子模式）
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => isTemporary
-                      ? _showTemporaryEventDialog(provider)
-                      : _handleCategoryTap(cat),
-                  onSecondaryTapDown: isDesktopPlatform
-                      ? (details) => _showCategoryContextMenu(
-                            details.globalPosition,
-                            catIndex,
-                            cat,
-                            provider,
-                          )
-                      : null,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                    decoration: BoxDecoration(
-                      // 分类色保持不变，激活只加外框和勾选图标
-                      color: cat.color,
-                      borderRadius: AppRadius.badgeAll,
-                      border: brushActive
-                          ? Border.all(color: brushOutline, width: 2)
-                          : null,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (brushActive) ...[
-                          Icon(Icons.check_circle,
-                              size: 14, color: brushOutline),
-                          const SizedBox(width: AppSpacing.xs),
-                        ],
-                        Flexible(
-                          child: EventLabelText(
-                            text: cat.name,
-                            textAlign: TextAlign.center,
-                            maxLines: labelStyle.maxLines,
-                            detail: cat.subCategories.isEmpty
-                                ? null
-                                : '${cat.subCategories.length} 个子事件',
-                            style: AppText.caption.copyWith(
-                              fontWeight: FontWeight.w500,
-                              color: AppSemanticColors.onColor(cat.color),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        // 展开后显示子事件
-        if (isExpanded && !isTemporary)
-          Padding(
-            padding: const EdgeInsets.only(left: 8.0, right: 4.0),
-            child: Column(
-              children: [
-                ...cat.subCategories.asMap().entries.map((entry) {
-                  String subCat = entry.value;
-                  final subActive = _isActiveBrushSubCategory(cat, subCat);
-                  return InkWell(
-                    onTap: () => _handleCategoryTap(cat, subLabel: subCat),
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(vertical: 2),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: subBg,
-                        borderRadius: AppRadius.gridAll,
-                        border: Border.all(
-                          color: subActive
-                              ? subBrushOutline
-                              : AppSemanticColors.onColorMuted(subBg),
-                          width: subActive ? 2 : 1,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          if (subActive) ...[
-                            Icon(Icons.check_circle,
-                                size: 12, color: subBrushOutline),
-                            const SizedBox(width: AppSpacing.xs),
-                          ] else
-                            const SizedBox(width: 4),
-                          Expanded(
-                            child: EventLabelText(
-                              text: subCat,
-                              textAlign: TextAlign.left,
-                              maxLines: labelStyle.maxLines,
-                              style: AppText.badge.copyWith(
-                                fontWeight: FontWeight.normal,
-                                color: onSubBg,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-                GestureDetector(
-                  onTap: () => _showCategoryDialog(context, provider,
-                      index: catIndex, existingCat: cat),
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 2),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: editBg,
-                      borderRadius: AppRadius.gridAll,
-                      border: Border.all(
-                        color: AppSemanticColors.onColorMuted(editBg),
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.edit, color: onEditBg, size: 14),
-                        const SizedBox(width: 4),
-                        Text('编辑',
-                            style: AppText.badge.copyWith(
-                                fontWeight: FontWeight.normal,
-                                color: onEditBg)),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
 
   void _assignCategory(Category cat, TimeProvider provider) {
     if (_selectionStart != null && _selectionEnd != null) {
