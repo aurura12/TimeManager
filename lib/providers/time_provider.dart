@@ -38,8 +38,8 @@ import '../services/target_document_merge.dart';
 import '../services/target_sync_dependencies.dart';
 import '../services/voice_schedule_slot_planner.dart';
 import '../services/pending_google_day_sync.dart';
-import '../services/calendar_slot_refresh.dart';
 import '../services/app_log_service.dart';
+import '../services/calendar_block_merge.dart';
 import '../models/diary_kind.dart';
 import '../models/google_calendar_user.dart';
 import '../services/app_user_identity_store.dart';
@@ -48,7 +48,6 @@ import '../services/sync_status_coordinator.dart';
 import 'target_stats_cache.dart';
 import '../utils/schedule_view_dates.dart';
 import '../utils/local_day_range.dart';
-import '../utils/calendar_time_range.dart';
 import '../utils/time_block_resize.dart';
 
 import '../theme/app_semantic_colors.dart';
@@ -668,7 +667,6 @@ class TimeProvider with ChangeNotifier {
   static const int maxBackupDays = 100000;
   static const int maxBackupSlotsPerDay = 144;
   static const int maxBackupTotalSlotEntries = 500000;
-  static const Color calendarImportColor = AppSemanticColors.calendarImport;
   static const String _scheduleOverwriteJournalKey =
       'schedule_overwrite_transaction_journal';
 
@@ -7933,7 +7931,12 @@ class TimeProvider with ChangeNotifier {
         return false;
       }
       final dateKey = _getDateKey(date);
-      _mergeCalendarBlocks(dateKey, blocks, date);
+      mergeCalendarBlocksIntoDay(
+        slots: _dailySlots.putIfAbsent(dateKey, _generateInitialSlots),
+        blocks: blocks,
+        day: date,
+        isIgnored: (block) => _isCalendarBlockIgnored(dateKey, block),
+      );
       _markSlotsDirty(dateKey);
       _targetStatsCache.invalidateDate(dateKey); // 失效该日期的缓存
       final saved = await _saveData();
@@ -7953,39 +7956,6 @@ class TimeProvider with ChangeNotifier {
     } finally {
       _googleCalendarPullsInProgress--;
     }
-  }
-
-  void _mergeCalendarBlocks(
-      String dateKey, List<CalendarBlock> blocks, DateTime day) {
-    final daySlots =
-        _dailySlots.putIfAbsent(dateKey, () => _generateInitialSlots());
-
-    for (int i = 0; i < daySlots.length; i++) {
-      if (shouldClearCalendarSlotForRefresh(daySlots[i])) {
-        _clearSlotAt(daySlots, i);
-      }
-    }
-
-    for (final block in blocks) {
-      if (_isCalendarBlockIgnored(dateKey, block)) continue;
-
-      final indices = _timeRangeToSlotIndices(block.start, block.end, day);
-      for (final index in indices) {
-        if (index < 0 || index >= daySlots.length) continue;
-        if (daySlots[index].recorded) continue;
-        daySlots[index].recorded = true;
-        daySlots[index].label = block.title;
-        daySlots[index].color = calendarImportColor;
-        daySlots[index].isFromCalendar = true;
-        daySlots[index].calendarEventId = block.eventId;
-        daySlots[index].deletedAt = null; // 日历块重新拉入，清除可能残留的墓碑
-      }
-    }
-  }
-
-  List<int> _timeRangeToSlotIndices(
-      DateTime start, DateTime end, DateTime day) {
-    return calendarTimeRangeToSlotIndices(start, end, day);
   }
 
   // --- 日程模板 ---
