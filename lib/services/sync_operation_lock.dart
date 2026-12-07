@@ -9,9 +9,9 @@ import '../models/sync_center_state.dart';
 /// 内部的同步状态负责。这里按模块维护一条全局 Future 队列，保证接入模块
 /// 一次只有一个远端读改写流程在执行。
 class SyncOperationLock {
-  SyncOperationLock._();
+  SyncOperationLock();
 
-  static final SyncOperationLock instance = SyncOperationLock._();
+  static final SyncOperationLock instance = SyncOperationLock();
 
   final Map<SyncModule, Future<void>> _tails = {};
 
