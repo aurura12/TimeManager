@@ -1,7 +1,7 @@
 import '../models/diary_kind.dart';
 import '../models/on_this_day_entry.dart';
 import '../models/travel_record.dart';
-import '../providers/time_provider.dart';
+import '../models/time_slot.dart';
 import 'diary_local_store.dart';
 import 'diary_search_service.dart';
 import 'travel_local_store.dart';
@@ -15,11 +15,13 @@ class OnThisDayService {
   ///
   /// [referenceDate] 指定"哪一天"查看往年（默认今天）。页面可通过它查看任意日期的往年记录。
   /// 三种数据源任一命中即创建 entry：
-  /// - 时间记录：`TimeProvider.getSlotsForDate` 按日期查询
+  /// - 时间记录：`slotsForDate` 按日期查询
   /// - 日记：优先搜索缓存（同步），未命中读本地草稿（异步）
   /// - 出行：读整份出行文档（解析一次），按日期键匹配
-  static Future<List<OnThisDayEntry>> collectEntries(
-    TimeProvider provider, {
+  /// [slotsForDate] 由调用方提供（通常是 `TimeProvider.getSlotsForDate`），
+  /// 本服务不持有任何 Provider。
+  static Future<List<OnThisDayEntry>> collectEntries({
+    required List<TimeSlot>? Function(String dateKey) slotsForDate,
     DateTime? referenceDate,
   }) async {
     final ref = referenceDate ?? DateTime.now();
@@ -42,7 +44,7 @@ class OnThisDayService {
       // 注意：不能直接 DateTime(year, month, day)——非闰年 2/29 会自动进位成 3/1，
       // 导致日期键错位。用字符串拼接保证精确匹配。
       final dateKey = _dateKeyOf(year, month, day);
-      final slots = provider.getSlotsForDate(dateKey);
+      final slots = slotsForDate(dateKey);
       if (slots == null || slots.isEmpty) continue;
 
       final stats = <String, int>{}; // label -> 10分钟槽位数

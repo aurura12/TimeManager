@@ -44,8 +44,10 @@ class _OnThisDayScreenState extends State<OnThisDayScreen> {
       // 等待日记索引就绪（首次进入时提升日记命中率，最多 15 秒超时）
       await _waitForDiaryIndex();
       if (!mounted) return;
-      final entries = await OnThisDayService.collectEntries(provider,
-          referenceDate: _selectedDate);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+        referenceDate: _selectedDate,
+      );
       if (!mounted) return;
       setState(() {
         _entries = entries;

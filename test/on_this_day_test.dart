@@ -183,7 +183,9 @@ void main() {
         '$y2-${_two(now.month)}-${_two(otherDay)}': [_slot(0, '学习')],
       });
 
-      final entries = await OnThisDayService.collectEntries(provider);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+      );
       expect(entries.length, 2);
       expect(entries[0].year, y1);
       expect(entries[1].year, y2);
@@ -203,7 +205,9 @@ void main() {
         ],
       });
 
-      final entries = await OnThisDayService.collectEntries(provider);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+      );
       expect(entries.length, 1);
       final entry = entries[0];
 
@@ -223,7 +227,9 @@ void main() {
       final provider = await _makeProvider({}); // 无时间记录
       await _injectDiaryDraft('g', pastDate, '---\ntitle: x\n---\n\n今天去散步了');
 
-      final entries = await OnThisDayService.collectEntries(provider);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+      );
       expect(entries.length, 1);
       expect(entries[0].year, y);
       expect(entries[0].diaryGuaiGuai, '今天去散步了');
@@ -240,7 +246,9 @@ void main() {
         {'date': dateKey, 'location': '西湖', 'event': '散步'},
       ]));
 
-      final entries = await OnThisDayService.collectEntries(provider);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+      );
       expect(entries.length, 1);
       expect(entries[0].year, y);
       expect(entries[0].travelLocation, '西湖');
@@ -261,7 +269,9 @@ void main() {
         {'date': dateKey, 'location': '公司', 'event': '加班'},
       ]));
 
-      final entries = await OnThisDayService.collectEntries(provider);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+      );
       expect(entries.length, 1);
       final entry = entries[0];
       expect(entry.totalMinutes, 20);
@@ -278,7 +288,9 @@ void main() {
         '$oldYear-${_two(now.month)}-${_two(now.day)}': [_slot(0, '学习')],
       });
 
-      final entries = await OnThisDayService.collectEntries(provider);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+      );
       expect(entries, isEmpty);
     });
 
@@ -289,7 +301,9 @@ void main() {
         '${now.year}-${_two(now.month)}-${_two(now.day)}': [_slot(0, '学习')],
       });
 
-      final entries = await OnThisDayService.collectEntries(provider);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+      );
       expect(entries, isEmpty);
     });
 
@@ -305,7 +319,9 @@ void main() {
         ],
       });
 
-      final entries = await OnThisDayService.collectEntries(provider);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+      );
       expect(entries.length, 1);
       expect(entries[0].totalMinutes, 10);
       expect(entries[0].activities.single.label, '学习');
@@ -323,7 +339,9 @@ void main() {
         // 与今天月/日不同的日期键，不应被命中
         '$y-03-01': [_slot(0, '错误数据')],
       });
-      final entries = await OnThisDayService.collectEntries(provider);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+      );
       expect(entries, isEmpty);
     });
   });

@@ -322,7 +322,9 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       if (!mounted) return;
 
       // 收集三数据源（时间记录 + 日记 + 出行），任一有数据就弹
-      final entries = await OnThisDayService.collectEntries(provider);
+      final entries = await OnThisDayService.collectEntries(
+        slotsForDate: provider.getSlotsForDate,
+      );
       if (!mounted) return;
       if (entries.isEmpty) {
         // 往年同日无任何数据就不弹；同一天后续的 notify 也不再重扫。
