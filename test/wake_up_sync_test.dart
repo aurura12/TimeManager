@@ -8,6 +8,7 @@ import 'package:time_manager/models/diary_kind.dart';
 import 'package:time_manager/models/sync_center_state.dart';
 import 'package:time_manager/models/wake_up_document.dart';
 import 'package:time_manager/models/wake_up_record.dart';
+import 'package:time_manager/providers/adapters/sync_center_provider_adapter.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/providers/wake_up_provider.dart';
 import 'package:time_manager/services/app_identity_service.dart';
@@ -377,7 +378,7 @@ void main() {
     );
     addTearDown(time.dispose);
     await time.waitForSyncReady();
-    final center = SyncCenterController.forProvider(time,
+    final center = time.buildSyncCenterController(
         wakeUpProvider: phone, coordinator: coordinator);
     addTearDown(center.dispose);
     await center.initialize();

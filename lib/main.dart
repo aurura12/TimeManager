@@ -21,6 +21,7 @@ import 'package:time_manager/theme/app_semantic_colors.dart';
 import 'package:time_manager/theme/app_scroll_behavior.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'models/time_block_reminder.dart';
+import 'providers/adapters/sync_center_provider_adapter.dart';
 import 'providers/time_provider.dart';
 import 'providers/wake_up_provider.dart';
 import 'services/wake_up_sync_dependencies.dart';
@@ -524,8 +525,7 @@ Future<void> _initializeAndRunApplication({
           ),
         ),
         ChangeNotifierProvider<SyncCenterController>(
-          create: (context) => SyncCenterController.forProvider(
-            context.read<TimeProvider>(),
+          create: (context) => context.read<TimeProvider>().buildSyncCenterController(
             coordinator: context.read<SyncStatusCoordinator>(),
             wakeUpProvider: context.read<WakeUpProvider>(),
           ),

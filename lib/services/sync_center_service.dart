@@ -4,8 +4,6 @@ import 'package:flutter/foundation.dart';
 
 import '../models/sync_center_state.dart';
 import '../models/travel_record.dart';
-import '../providers/time_provider.dart';
-import '../providers/wake_up_provider.dart';
 import 'check_in_sync_service.dart';
 import 'diary_local_store.dart';
 import 'diary_sync_service.dart';
@@ -30,6 +28,24 @@ typedef SyncCenterOperation = Future<SyncOperationResult> Function();
 /// 可以覆盖同步中心状态；未提供可靠 reader 的模块继续使用最近一次业务操作
 /// 的结果，避免用默认的 0 清掉待同步照片或其他失败信息。
 typedef SyncCenterLiveStateReader = Map<SyncModule, SyncModuleState> Function();
+
+/// 日程 / 分类 / 目标 / Google 日历四个模块的宿主侧同步能力。
+///
+/// 这四项的实际实现都在 TimeProvider 里；同步中心只做编排，所以由
+/// providers/adapters 下的适配器构造好再传进来，服务层不 import Provider。
+class ScheduleSyncProviderHandlers {
+  const ScheduleSyncProviderHandlers({
+    required this.syncModule,
+    required this.checkSchedule,
+    required this.overwriteAllSchedules,
+    required this.lastOverwriteFailure,
+  });
+
+  final Future<SyncOperationResult> Function(SyncModule module) syncModule;
+  final Future<SyncOperationResult> Function() checkSchedule;
+  final Future<bool> Function() overwriteAllSchedules;
+  final String? Function() lastOverwriteFailure;
+}
 
 /// 业务同步入口的集合。同步中心只编排，不复制各模块的远端协议。
 class SyncCenterOperations {
@@ -82,9 +98,9 @@ class SyncCenterOperations {
     return operation();
   }
 
-  factory SyncCenterOperations.production(
-    TimeProvider provider, {
-    WakeUpProvider? wakeUpProvider,
+  factory SyncCenterOperations.production({
+    required ScheduleSyncProviderHandlers scheduleHandlers,
+    Future<SyncOperationResult> Function()? syncWakeUp,
   }) {
     final checkIn = CheckInSyncService();
     final diary = DiarySyncService();
@@ -96,27 +112,27 @@ class SyncCenterOperations {
           SyncModule.targets,
           SyncModule.googleCalendar,
         ])
-          module: () => provider.syncModuleForCenter(module),
+          module: () => scheduleHandlers.syncModule(module),
         SyncModule.diary: diary.sync,
-        SyncModule.wakeUp: () =>
-            wakeUpProvider?.synchronize(source: '同步中心', reportStatus: false) ??
-            Future.value(const SyncOperationResult.disabled('起床记录同步未启用')),
+        SyncModule.wakeUp: syncWakeUp ??
+            () => Future.value(const SyncOperationResult.disabled('起床记录同步未启用')),
         SyncModule.travel: _syncTravel,
         SyncModule.checkIn: () => _syncCheckIn(checkIn),
       },
       checks: {
-        SyncModule.schedule: provider.checkScheduleSyncState,
+        SyncModule.schedule: scheduleHandlers.checkSchedule,
       },
       pulls: {
         SyncModule.travel: _pullTravel,
         SyncModule.checkIn: () => _pullCheckIn(checkIn),
       },
       recoverScheduleOverwrite: () async {
-        final ok = await provider.overwriteAllSchedulesFromGitee();
+        final ok = await scheduleHandlers.overwriteAllSchedules();
         return ok
             ? const SyncOperationResult.success(message: '覆盖拉取完成')
             : SyncOperationResult.failed(
-                provider.lastScheduleOverwriteFailure ?? '覆盖拉取未开始或失败，请稍后重试',
+                scheduleHandlers.lastOverwriteFailure() ??
+                    '覆盖拉取未开始或失败，请稍后重试',
               );
       },
     );
@@ -365,29 +381,6 @@ class SyncCenterController extends ChangeNotifier {
             : Set.unmodifiable(authoritativeLiveStateModules) {
     _coordinator.addListener(_notify);
     _liveStateSource?.addListener(_scheduleLiveStateRefresh);
-  }
-
-  factory SyncCenterController.forProvider(
-    TimeProvider provider, {
-    WakeUpProvider? wakeUpProvider,
-    SyncStatusCoordinator? coordinator,
-    SyncStatusStore? store,
-    bool loadIdentityBeforeState = true,
-  }) {
-    return SyncCenterController(
-      operations: SyncCenterOperations.production(provider,
-          wakeUpProvider: wakeUpProvider),
-      coordinator: coordinator,
-      store: store,
-      loadIdentityBeforeState: loadIdentityBeforeState,
-      waitForLiveState: provider.waitForSyncReady,
-      liveStateSource: provider,
-      liveStateReader: () => _liveStatesForProvider(provider),
-      authoritativeLiveStateModules: const {
-        SyncModule.schedule,
-        SyncModule.googleCalendar,
-      },
-    );
   }
 
   final SyncCenterOperations _operations;
@@ -754,37 +747,4 @@ class SyncCenterController extends ChangeNotifier {
     super.dispose();
   }
 
-  static Map<SyncModule, SyncModuleState> _liveStatesForProvider(
-    TimeProvider provider,
-  ) {
-    if (!provider.isSyncStateReady) return const {};
-    final schedulePending = provider.pendingGiteeSyncDates.length;
-    final googlePending = provider.pendingGoogleSyncDates.length;
-    return {
-      SyncModule.schedule: SyncModuleState(
-        module: SyncModule.schedule,
-        status: provider.hasScheduleModuleSyncInFlight
-            ? SyncModuleStatus.syncing
-            : schedulePending > 0
-                ? SyncModuleStatus.pending
-                : SyncModuleStatus.idle,
-        pendingUploadCount: schedulePending,
-      ),
-      // 这些模块没有可同步读取的 TimeProvider live state。不要用常量 0
-      // 覆盖 _runOne 返回的待上传/待下载数量和失败结果；同步操作本身的
-      // SyncOperationResult 才是当前一次运行的权威结果。
-      SyncModule.googleCalendar: SyncModuleState(
-        module: SyncModule.googleCalendar,
-        enabled: provider.googleCalendarSyncEnabled,
-        status: !provider.googleCalendarSyncEnabled
-            ? SyncModuleStatus.disabled
-            : provider.hasGoogleCalendarSyncInFlight
-                ? SyncModuleStatus.syncing
-                : googlePending > 0
-                    ? SyncModuleStatus.pending
-                    : SyncModuleStatus.idle,
-        pendingUploadCount: googlePending,
-      ),
-    };
-  }
 }
