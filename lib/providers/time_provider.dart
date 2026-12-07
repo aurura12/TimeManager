@@ -46,6 +46,7 @@ import '../services/app_log_service.dart';
 import '../services/backup_codec.dart';
 import '../services/schedule_check_planner.dart';
 import '../services/schedule_day_pull.dart';
+import '../services/schedule_day_push.dart';
 import '../services/local_store.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
@@ -3453,37 +3454,43 @@ class TimeProvider with ChangeNotifier {
     final expectedSha = pullResult.success ? pullResult.sha : null;
     final remoteWasNotFound = pullResult.notFound;
 
-    // 2) 合并（后写覆盖：同槽 ts 大者胜，仅一侧有则保留）
-    final remote = parseScheduleContent(remoteContent);
-    if (!remote.isValid) {
-      // 远端含有非法记录（如 l:null 空标签）：拒绝本次推送，
-      // 不应用、不合并、不上传，保留待同步状态，避免把坏数据继续传播。
-      _reporter.addScheduleStatus('远端日程数据异常（$dateKey）：${remote.error}，已中止同步');
-      _appLogService.warning(
-        '日程推送中止：$dateKey 远端数据异常：${remote.error}',
-        source: 'schedule_sync',
-      );
-      return false;
-    }
-    final merged = scheduleEntriesForPush(
+    // 2) 合并与内容判定都交给计划器：远端非法、合并结果非法、内容等价
+    //    都在那里分类，这里只执行副作用。
+    final plan = planScheduleDayPush(
       localEntries: localEntries,
-      remoteEntries: remote.slots,
+      remoteContent: remoteContent,
     );
-    final mergedError = scheduleDayEntriesError(merged);
-    if (mergedError != null) {
-      // 兜底：合并结果含非法记录则绝不上传。
-      _reporter.addScheduleStatus('合并结果数据异常（$dateKey）：$mergedError，已中止同步');
-      _appLogService.warning(
-        '日程推送中止：$dateKey 合并结果异常：$mergedError',
-        source: 'schedule_sync',
-      );
-      return false;
+    switch (plan.failure) {
+      case SchedulePushFailure.invalidRemote:
+        // 远端含有非法记录（如 l:null 空标签）：拒绝本次推送，
+        // 不应用、不合并、不上传，保留待同步状态，避免把坏数据继续传播。
+        _reporter.addScheduleStatus(
+          '远端日程数据异常（$dateKey）：${plan.error}，已中止同步',
+        );
+        _appLogService.warning(
+          '日程推送中止：$dateKey 远端数据异常：${plan.error}',
+          source: 'schedule_sync',
+        );
+        return false;
+      case SchedulePushFailure.invalidMerged:
+        // 兜底：合并结果含非法记录则绝不上传。
+        _reporter.addScheduleStatus(
+          '合并结果数据异常（$dateKey）：${plan.error}，已中止同步',
+        );
+        _appLogService.warning(
+          '日程推送中止：$dateKey 合并结果异常：${plan.error}',
+          source: 'schedule_sync',
+        );
+        return false;
+      case SchedulePushFailure.none:
+        break;
     }
+    final merged = plan.entries;
 
     // 3) 内容判定：合并结果与远端槽位内容一致时，这次同步不会改变远端内容
     //    （例如只重跑了一次同步或失败重试）。此时不上传、不产生新提交、保留
     //    远端原有的 updated_at，只在本地缺少远端新内容时把内容写回本地。
-    if (scheduleSlotsEquivalent(merged, remote.slots)) {
+    if (plan.action == SchedulePushAction.writeBackOnly) {
       final latestLocal = ScheduleDayStore.encodeDay(slots);
       final finalEntries = mergeScheduleSlots(
         localEntries: latestLocal,
@@ -3529,12 +3536,8 @@ class TimeProvider with ChangeNotifier {
       merged,
     );
 
-    // 5) 推送合并结果（新格式包装）
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final content = json.encode({
-      'updated_at': nowMs,
-      'slots': merged,
-    });
+    // 5) 推送合并结果（正文已由计划器按新格式包装）
+    final content = plan.content!;
 
     final pushDay =
         _scheduleSyncDependencies.pushDay ?? ScheduleGiteeService.pushSchedule;
