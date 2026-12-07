@@ -1,0 +1,214 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models/time_slot.dart';
+import '../theme/app_semantic_colors.dart';
+import '../utils/schedule_date_key.dart';
+
+/// 每日时间块的存储。
+///
+/// 负责「一天有 144 个槽位」这件事：怎么生成、怎么从 JSON 读写、存在哪个
+/// 日期键下。调用方通过它访问槽位，不再自己拼 map 或逐字段解析——
+/// 之前远端合并、备份导入、本地载入各有一份写入规则，容易互相漏字段。
+///
+/// 这里只做数据与编解码，脏标记、同步标记、落盘时机仍由 TimeProvider 决定。
+class ScheduleDayStore {
+  final Map<String, List<TimeSlot>> _days = {};
+
+  /// 生成一天 144 个空白槽位。
+  static List<TimeSlot> emptyDay() {
+    return List.generate(144, (index) {
+      final hour = index ~/ 6;
+      final minute10 = index % 6;
+      return TimeSlot(hour: hour, minute10: minute10, recorded: false);
+    });
+  }
+
+  int get length => _days.length;
+  bool get isEmpty => _days.isEmpty;
+  Iterable<String> get dateKeys => _days.keys;
+  Iterable<List<TimeSlot>> get days => _days.values;
+  Iterable<MapEntry<String, List<TimeSlot>>> get entries => _days.entries;
+
+  /// 只读视图，供按 map 遍历的旧工具函数使用；不要在外部持有或改写结构。
+  Map<String, List<TimeSlot>> get rawDays => _days;
+
+  List<TimeSlot>? operator [](String dateKey) => _days[dateKey];
+
+  void operator []=(String dateKey, List<TimeSlot> slots) {
+    _days[dateKey] = slots;
+  }
+
+  List<TimeSlot>? remove(String dateKey) => _days.remove(dateKey);
+  void clear() => _days.clear();
+  bool containsKey(String dateKey) => _days.containsKey(dateKey);
+
+  void forEach(void Function(String dateKey, List<TimeSlot> slots) action) {
+    _days.forEach(action);
+  }
+
+  /// 整体换掉所有日期（身份切换、远端覆盖、备份恢复）。
+  void replaceAll(Map<String, List<TimeSlot>> next) {
+    _days
+      ..clear()
+      ..addAll(next);
+  }
+
+  /// 取某天的槽位，没有就生成一张空表并放入存储。
+  List<TimeSlot> ensure(String dateKey) =>
+      _days.putIfAbsent(dateKey, emptyDay);
+
+  /// 编码一天的记录。
+  ///
+  /// 删除墓碑要跟着传播；无内容的「已记录」槽绝不能作为 live entry 写出
+  /// （避免 l:null 空标签再次传播），按删除意图写墓碑。
+  static List<Map<String, dynamic>> encodeDay(
+    List<TimeSlot> slotList, {
+    bool excludeCalendar = false,
+  }) {
+    final recorded = <Map<String, dynamic>>[];
+    for (var index = 0; index < slotList.length; index++) {
+      final slot = slotList[index];
+      if (slot.deletedAt != null) {
+        final entry = <String, dynamic>{
+          'i': index,
+          'del': true,
+          'ts': slot.deletedAt!.millisecondsSinceEpoch,
+        };
+        if (slot.isFromCalendar) entry['fc'] = true;
+        recorded.add(entry);
+        continue;
+      }
+      if (!slot.recorded) continue;
+      if (excludeCalendar && slot.isFromCalendar) continue;
+      final label = slot.label;
+      if (label == null || label.isEmpty) {
+        // 序列化保持无副作用，不就地改动内存中的槽位状态。
+        final tomb = <String, dynamic>{
+          'i': index,
+          'del': true,
+          'ts': slot.modifiedAt?.millisecondsSinceEpoch ??
+              DateTime.now().millisecondsSinceEpoch,
+        };
+        if (slot.isFromCalendar) tomb['fc'] = true;
+        recorded.add(tomb);
+        continue;
+      }
+      final entry = <String, dynamic>{
+        'i': index,
+        'l': label,
+        'c': slot.color?.toARGB32(),
+      };
+      if (slot.modifiedAt != null) {
+        entry['ts'] = slot.modifiedAt!.millisecondsSinceEpoch;
+      }
+      if (slot.categoryId != null && slot.categoryId!.isNotEmpty) {
+        entry['cid'] = slot.categoryId;
+      }
+      if (slot.isFromCalendar) entry['fc'] = true;
+      if (slot.calendarEventId != null) {
+        entry['eid'] = slot.calendarEventId;
+      }
+      recorded.add(entry);
+    }
+    return recorded;
+  }
+
+  /// 解析每日时间块 JSON 并写入自己。
+  ///
+  /// 返回发生过「坏数据迁移」的日期集合，详见 [decodeInto]。
+  Set<String> loadDays(
+    Map<String, dynamic> slotsJson, {
+    void Function(String message, Object error, StackTrace stack)? onError,
+  }) =>
+      decodeInto(_days, slotsJson,
+          strict: false, onError: onError);
+
+  /// 解析每日时间块 JSON 并写入 [target]。
+  ///
+  /// 返回发生过「坏数据迁移」的日期集合：历史上被旧版 APK 写成空标签
+  /// live 条目（`l:null`/空串）的记录会被还原为删除状态，保证再次导出时
+  /// 产出 `del:true` 墓碑。调用方据此把这些日期标脏重写。
+  ///
+  /// 逐天解析：单天数据损坏只跳过该天，不影响其余日期。否则一次异常会让
+  /// 其后的所有日期都无法载入内存，下一次保存即把它们从磁盘抹掉。
+  static Set<String> decodeInto(
+    Map<String, List<TimeSlot>> target,
+    Map<String, dynamic> slotsJson, {
+    bool strict = false,
+    void Function(String message, Object error, StackTrace stack)? onError,
+  }) {
+    final migratedDates = <String>{};
+    for (final entry in slotsJson.entries) {
+      final rawKey = entry.key;
+      final value = entry.value;
+      try {
+        final dateKey = normalizeScheduleDateKey(rawKey);
+        // 若同一日期同时存在旧格式和新格式 key，合并两份数据（不丢失任一槽位）
+        final existing = target[dateKey];
+        final daySlots = existing ?? emptyDay();
+        for (final item in value is List ? value : const <dynamic>[]) {
+          if (item is! Map) continue;
+          final map = Map<String, dynamic>.from(item);
+          final index = parseLooseInt(map['i']);
+          if (index == null) continue;
+          if (index < 0 || index >= daySlots.length) continue;
+          if (map['del'] == true) {
+            // 删除墓碑：槽位保持清空，仅恢复删除时间
+            daySlots[index].isFromCalendar = map['fc'] == true;
+            final delTs = parseLooseInt(map['ts']);
+            if (delTs != null && delTs > 0) {
+              daySlots[index].deletedAt =
+                  DateTime.fromMillisecondsSinceEpoch(delTs);
+            }
+            continue;
+          }
+          final label = map['l']?.toString();
+          if (label == null || label.isEmpty) {
+            // 历史坏数据迁移：无标签的 live 条目本质是"删除意图"（旧版 APK
+            // 无法识别 del:true 墓碑、将其误写成空标签存活条目所致）。
+            daySlots[index].recorded = false;
+            daySlots[index].categoryId = null;
+            daySlots[index].color = null;
+            daySlots[index].calendarEventId = null;
+            if (map['fc'] == true) daySlots[index].isFromCalendar = true;
+            final ts = parseLooseInt(map['ts']);
+            final delMs = (ts != null && ts > 0)
+                ? ts
+                : DateTime.now().millisecondsSinceEpoch;
+            daySlots[index].deletedAt =
+                DateTime.fromMillisecondsSinceEpoch(delMs);
+            migratedDates.add(dateKey);
+            continue;
+          }
+          daySlots[index].recorded = true;
+          daySlots[index].label = label;
+          daySlots[index].categoryId = map['cid']?.toString();
+          if (map['c'] != null) {
+            final colorValue = parseLooseInt(map['c']);
+            if (colorValue != null) {
+              daySlots[index].color =
+                  AppSemanticColors.opaque(Color(colorValue));
+            }
+          }
+          if (map['fc'] == true) daySlots[index].isFromCalendar = true;
+          if (map['eid'] != null) {
+            daySlots[index].calendarEventId = map['eid']?.toString();
+          }
+          final modifiedTs = parseLooseInt(map['ts']);
+          if (modifiedTs != null && modifiedTs > 0) {
+            daySlots[index].modifiedAt =
+                DateTime.fromMillisecondsSinceEpoch(modifiedTs);
+          }
+        }
+        target[dateKey] = daySlots;
+      } catch (e, stackTrace) {
+        if (strict) {
+          if (e is FormatException) rethrow;
+          throw FormatException('备份文件$rawKey时间块内容无效');
+        }
+        onError?.call('加载时间块数据出错（$rawKey）', e, stackTrace);
+      }
+    }
+    return migratedDates;
+  }
+}

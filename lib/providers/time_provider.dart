@@ -46,6 +46,7 @@ import '../services/app_log_service.dart';
 import '../services/backup_codec.dart';
 import '../services/schedule_check_planner.dart';
 import '../services/local_store.dart';
+import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
 import '../services/schedule_sync_baseline.dart';
 import '../services/calendar_block_merge.dart';
@@ -246,7 +247,7 @@ class _BackupImportSnapshot {
         )
         .toList();
     final dailySlots = <String, List<TimeSlot>>{
-      for (final entry in provider._dailySlots.entries)
+      for (final entry in provider._days.entries)
         entry.key: entry.value.map(cloneSlot).toList(),
     };
     final templates = provider._templates
@@ -328,9 +329,7 @@ class _BackupImportSnapshot {
     provider._targets
       ..clear()
       ..addAll(targets);
-    provider._dailySlots
-      ..clear()
-      ..addAll(dailySlots);
+    provider._days.replaceAll(dailySlots);
     provider._templates
       ..clear()
       ..addAll(templates);
@@ -1254,7 +1253,7 @@ class TimeProvider with ChangeNotifier {
   void _clearLoadedIdentityData() {
     _categories.clear();
     _targets.clear();
-    _dailySlots.clear();
+    _days.clear();
     _templates.clear();
     _ignoredCalendarImports.clear();
     _deletedCategories.clear();
@@ -1579,7 +1578,8 @@ class TimeProvider with ChangeNotifier {
   }
 
   // 存储模型对象 Map
-  final Map<String, List<TimeSlot>> _dailySlots = {};
+  /// 每日槽位存储；生成、编解码都在 store 里，本类只管何时读写它。
+  final ScheduleDayStore _days = ScheduleDayStore();
 
   // 本地数据初始加载是否已结束（无论成败都会置位，供依赖数据就绪的特性使用）
   bool _isInitialLoadFinished = false;
@@ -1785,7 +1785,7 @@ class TimeProvider with ChangeNotifier {
       pusher: _feishuSyncService,
       log: _appLogService,
       currentKind: () => _hasSelectedScheduleUser ? _scheduleUser : null,
-      slotsForDate: (dateKey) => _dailySlots[dateKey],
+      slotsForDate: (dateKey) => _days[dateKey],
       isAlive: () => !_isDisposed,
       remoteViewEnabled: () => _remoteViewEnabled,
       onStateChanged: notifyListeners,
@@ -2057,13 +2057,13 @@ class TimeProvider with ChangeNotifier {
     if (!_isInitialLoadFinished) return _generateInitialSlots();
     if (!_isScheduleReady) return const <TimeSlot>[];
     String dateKey = _getDateKey(_currentDate);
-    return _dailySlots.putIfAbsent(dateKey, () => _generateInitialSlots());
+    return _days.ensure(dateKey);
   }
 
   /// 获取指定日期的时间块列表
   List<TimeSlot>? getSlotsForDate(String dateKey) {
     if (!_isScheduleReady) return null;
-    return _dailySlots[dateKey];
+    return _days[dateKey];
   }
 
   /// 获取（必要时生成）指定日期的 144 槽位，供双列视图等按日期渲染使用。
@@ -2071,12 +2071,11 @@ class TimeProvider with ChangeNotifier {
   List<TimeSlot> slotsForDate(DateTime date) {
     if (!_isInitialLoadFinished) return _generateInitialSlots();
     if (!_isScheduleReady) return const <TimeSlot>[];
-    return _dailySlots.putIfAbsent(
-        _getDateKey(date), () => _generateInitialSlots());
+    return _days.ensure(_getDateKey(date));
   }
 
   // 生成一天 144 个初始槽位对象
-  List<TimeSlot> _generateInitialSlots() => ScheduleEditor.emptyDaySlots();
+  List<TimeSlot> _generateInitialSlots() => ScheduleDayStore.emptyDay();
 
   String _getDateKey(DateTime date) {
     return "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
@@ -2361,7 +2360,7 @@ class TimeProvider with ChangeNotifier {
       // 远端和本地都已不存在的日期不留在基线里（这里只比键，不序列化内容）
       final knownDates = <String>{
         ...remoteDates,
-        ..._dailySlots.keys.map(_normalizeDateKey),
+        ..._days.dateKeys.map(_normalizeDateKey),
         ...datesToInspect,
       };
       pendingKinds.removeWhere((dateKey, _) => !knownDates.contains(dateKey));
@@ -2480,11 +2479,11 @@ class TimeProvider with ChangeNotifier {
   /// 备份一天的本地数据（仅首次，避免覆盖已备份的本地快照）并清空当天槽位。
   void _backupAndClearDay(String dateKey) {
     if (!_remoteViewBackup.containsKey(dateKey)) {
-      final localSlots = _dailySlots[dateKey] ?? _generateInitialSlots();
+      final localSlots = _days[dateKey] ?? _generateInitialSlots();
       _remoteViewBackup[dateKey] =
-          json.encode(_serializeRecordedSlots(localSlots));
+          json.encode(ScheduleDayStore.encodeDay(localSlots));
     }
-    _clearDaySlots(_dailySlots.putIfAbsent(dateKey, _generateInitialSlots));
+    _clearDaySlots(_days.ensure(dateKey));
   }
 
   void toggleSlot(int index) {
@@ -2514,7 +2513,7 @@ class TimeProvider with ChangeNotifier {
   void clearAll() {
     if (!_allowScheduleMutation() || _remoteViewEnabled) return;
     final dateKey = _getDateKey(_currentDate);
-    final daySlots = _dailySlots.putIfAbsent(dateKey, _generateInitialSlots);
+    final daySlots = _days.ensure(dateKey);
     _saveSnapshot(dateKey);
     // 自记录槽写墓碑，保证整日清空跨设备可传播；
     // 日历块不写墓碑（其显示由 Google pull + 忽略列表管理）
@@ -2546,7 +2545,7 @@ class TimeProvider with ChangeNotifier {
     final key = dateKey ?? _getDateKey(_currentDate);
     _editor.pushSnapshot(
       key,
-      _dailySlots.putIfAbsent(key, _generateInitialSlots),
+      _days.ensure(key),
     );
   }
 
@@ -2570,7 +2569,7 @@ class TimeProvider with ChangeNotifier {
   void undo() {
     if (!_allowScheduleMutation() || !canUndo) return;
     final dateKey = _historyDateKey;
-    final current = _dailySlots.putIfAbsent(dateKey, _generateInitialSlots);
+    final current = _days.ensure(dateKey);
     final restored = _editor.undo(dateKey, current);
     if (restored == null) return;
     _applyRestoredSlots(dateKey, restored);
@@ -2579,7 +2578,7 @@ class TimeProvider with ChangeNotifier {
   void redo() {
     if (!_allowScheduleMutation() || !canRedo) return;
     final dateKey = _historyDateKey;
-    final current = _dailySlots.putIfAbsent(dateKey, _generateInitialSlots);
+    final current = _days.ensure(dateKey);
     final restored = _editor.redo(dateKey, current);
     if (restored == null) return;
     _applyRestoredSlots(dateKey, restored);
@@ -2587,7 +2586,7 @@ class TimeProvider with ChangeNotifier {
 
   /// 把撤销 / 重做算出的槽位表换回存储并走完整生效链路。
   void _applyRestoredSlots(String dateKey, List<TimeSlot> restored) {
-    _dailySlots[dateKey] = restored;
+    _days[dateKey] = restored;
     _targetStatsCache.invalidateDate(dateKey);
     _markSlotsDirty(dateKey);
     _markPendingSync(dateKey);
@@ -2774,7 +2773,7 @@ class TimeProvider with ChangeNotifier {
     for (var i = 0; i < days; i++) {
       final date = today.subtract(Duration(days: i));
       final key = _getDateKey(date);
-      slotsByDate[key] = _dailySlots[key] ?? _generateInitialSlots();
+      slotsByDate[key] = _days[key] ?? _generateInitialSlots();
     }
     return _feishuSyncService.syncDates(
       kind: kind,
@@ -2788,8 +2787,8 @@ class TimeProvider with ChangeNotifier {
     if (kind == null) return null;
     final synced = (await FeishuCredentialStore.loadSyncedDates(kind)).toSet();
     final slotsByDate = <String, List<TimeSlot>>{};
-    for (final key in <String>{..._dailySlots.keys, ...synced}) {
-      final slots = _dailySlots[key];
+    for (final key in <String>{..._days.dateKeys, ...synced}) {
+      final slots = _days[key];
       if (slots == null) {
         slotsByDate[key] = _generateInitialSlots();
       } else if (synced.contains(key) || slots.any((slot) => slot.recorded)) {
@@ -2802,7 +2801,6 @@ class TimeProvider with ChangeNotifier {
       slotsByDate: slotsByDate,
     );
   }
-
 
   // --- Gitee 日程同步 ---
 
@@ -3207,7 +3205,7 @@ class TimeProvider with ChangeNotifier {
 
         if (result.remoteAuthoritativeEntries != null) {
           final daySlots =
-              _dailySlots.putIfAbsent(dateKey, _generateInitialSlots);
+              _days.ensure(dateKey);
           _applyScheduleEntriesToSlots(
             daySlots,
             result.remoteAuthoritativeEntries!,
@@ -3311,10 +3309,10 @@ class TimeProvider with ChangeNotifier {
     Set<String>? onlyDates,
   }) {
     final result = <String, List<Map<String, dynamic>>>{};
-    for (final entry in _dailySlots.entries) {
+    for (final entry in _days.entries) {
       final dateKey = _normalizeDateKey(entry.key);
       if (onlyDates != null && !onlyDates.contains(dateKey)) continue;
-      final serialized = _serializeRecordedSlots(entry.value);
+      final serialized = ScheduleDayStore.encodeDay(entry.value);
       if (serialized.isNotEmpty) result[dateKey] = serialized;
     }
     return result;
@@ -3431,7 +3429,7 @@ class TimeProvider with ChangeNotifier {
         return;
       }
 
-      final slots = _dailySlots[effectiveDateKey] ??= _generateInitialSlots();
+      final slots = _days.ensure(effectiveDateKey);
 
       _addScheduleSyncStatus('同步中...');
       _setScheduleSyncProgress(
@@ -3564,7 +3562,7 @@ class TimeProvider with ChangeNotifier {
       return false;
     }
 
-    final localEntries = _serializeRecordedSlots(slots);
+    final localEntries = ScheduleDayStore.encodeDay(slots);
 
     final userLabel = userCode == DiaryKind.g.code ? '乖乖' : '晶晶';
 
@@ -3623,7 +3621,7 @@ class TimeProvider with ChangeNotifier {
     //    （例如只重跑了一次同步或失败重试）。此时不上传、不产生新提交、保留
     //    远端原有的 updated_at，只在本地缺少远端新内容时把内容写回本地。
     if (scheduleSlotsEquivalent(merged, remote.slots)) {
-      final latestLocal = _serializeRecordedSlots(slots);
+      final latestLocal = ScheduleDayStore.encodeDay(slots);
       final finalEntries = mergeScheduleSlots(
         localEntries: latestLocal,
         remoteEntries: merged,
@@ -3655,7 +3653,7 @@ class TimeProvider with ChangeNotifier {
         revisionUnchanged: () =>
             expectedRevision == null ||
             (_scheduleGiteeDateRevisions[dateKey] ?? 0) == expectedRevision,
-        serializeLocal: () => _serializeRecordedSlots(slots),
+        serializeLocal: () => ScheduleDayStore.encodeDay(slots),
       );
       return true;
     }
@@ -3700,7 +3698,7 @@ class TimeProvider with ChangeNotifier {
     // 6) 将合并结果写回本地（含远端更新的槽位），保证本地 == 远端。
     //    注意：拉取远端期间用户可能已继续编辑本地，写回前用最新本地
     //    状态再做一次"后写覆盖"合并，避免把同步期间的新修改覆盖回旧数据。
-    final latestLocal = _serializeRecordedSlots(slots);
+    final latestLocal = ScheduleDayStore.encodeDay(slots);
     final finalEntries = mergeScheduleSlots(
       localEntries: latestLocal,
       remoteEntries: merged,
@@ -3720,7 +3718,7 @@ class TimeProvider with ChangeNotifier {
       revisionUnchanged: () =>
           expectedRevision == null ||
           (_scheduleGiteeDateRevisions[dateKey] ?? 0) == expectedRevision,
-      serializeLocal: () => _serializeRecordedSlots(slots),
+      serializeLocal: () => ScheduleDayStore.encodeDay(slots),
     );
     return true;
   }
@@ -3797,8 +3795,6 @@ class TimeProvider with ChangeNotifier {
   /// 已删除事件的本地父子关系快照；不参与远端分类文档同步。
   final List<DeletedEventRelation> _deletedRelations = [];
 
-
-
   /// 全量同步所有日期的日程到 Gitee
   Future<SyncOperationResult?> syncAllSchedulesToGitee() async {
     if (!_isInitialLoadFinished ||
@@ -3872,7 +3868,7 @@ class TimeProvider with ChangeNotifier {
 
       // 收集所有有记录的日期
       final dateKeys = <String>{};
-      for (final entry in _dailySlots.entries) {
+      for (final entry in _days.entries) {
         if (entry.value.any((s) => s.recorded)) {
           dateKeys.add(entry.key);
         }
@@ -3906,7 +3902,7 @@ class TimeProvider with ChangeNotifier {
           return cancellationResult();
         }
         final syncRevision = _scheduleGiteeDateRevisions[dateKey] ?? 0;
-        final slots = _dailySlots[dateKey] ?? _generateInitialSlots();
+        final slots = _days[dateKey] ?? _generateInitialSlots();
         _addScheduleSyncStatus('同步中 ${done + 1}/$total...');
         _setScheduleSyncProgress(
           message: '正在同步日程 ${done + 1}/$total',
@@ -4450,9 +4446,7 @@ class TimeProvider with ChangeNotifier {
       // publishing memory so synchronous listeners cannot start a mutation
       // between the commit and journal removal.
       _scheduleOverwriteCleanupInProgress = true;
-      _dailySlots
-        ..clear()
-        ..addAll(nextDailySlots);
+      _days.replaceAll(nextDailySlots);
       _editor.clearHistory();
       _pendingSyncState.replace();
       _pendingGiteeOwnerByDate.clear();
@@ -4601,8 +4595,8 @@ class TimeProvider with ChangeNotifier {
       );
       return (success: false, changed: false, sha: null);
     }
-    final daySlots = _dailySlots.putIfAbsent(dateKey, _generateInitialSlots);
-    final localEntries = _serializeRecordedSlots(daySlots);
+    final daySlots = _days.ensure(dateKey);
+    final localEntries = ScheduleDayStore.encodeDay(daySlots);
     // 双向合并：union + 同槽 ts 大者胜，与推送 mergeScheduleSlots 完全对称
     final merged = mergeScheduleSlots(
       localEntries: localEntries,
@@ -5607,8 +5601,8 @@ class TimeProvider with ChangeNotifier {
         }
         return false;
       }
-      final daySlots = _dailySlots.putIfAbsent(dateKey, _generateInitialSlots);
-      final localEntries = _serializeRecordedSlots(daySlots);
+      final daySlots = _days.ensure(dateKey);
+      final localEntries = ScheduleDayStore.encodeDay(daySlots);
       final merged = mergeScheduleSlots(
         localEntries: localEntries,
         remoteEntries: remote.slots,
@@ -5708,13 +5702,13 @@ class TimeProvider with ChangeNotifier {
         final remoteSlotsBeforeRestore = <String, List<TimeSlot>>{};
         final remoteSlotKeys = <String>{};
         for (final dk in backupKeys) {
-          final existing = _dailySlots[dk];
+          final existing = _days[dk];
           if (existing == null) continue;
           remoteSlotKeys.add(dk);
           remoteSlotsBeforeRestore[dk] = _cloneSlots(existing);
         }
         for (final dk in backupKeys) {
-          final slots = _dailySlots[dk] ?? _generateInitialSlots();
+          final slots = _days[dk] ?? _generateInitialSlots();
           final backup = parseScheduleContent(_remoteViewBackup[dk]);
           _clearDaySlots(slots, clearModifiedAt: true);
           for (final map in backup.slots) {
@@ -5898,9 +5892,9 @@ class TimeProvider with ChangeNotifier {
     for (final dk in backupKeys) {
       final snapshot = snapshots[dk];
       if (snapshot != null) {
-        _dailySlots[dk] = _cloneSlots(snapshot);
+        _days[dk] = _cloneSlots(snapshot);
       } else if (!existingKeys.contains(dk)) {
-        _dailySlots.remove(dk);
+        _days.remove(dk);
       }
     }
     // The local restore has not been persisted. Keep the next close attempt
@@ -5927,9 +5921,9 @@ class TimeProvider with ChangeNotifier {
   bool _applyRemoteViewCacheEntryIfPresent(String code, String dateKey) {
     final entry = _remoteViewCache[code]?[dateKey];
     if (entry == null) return false;
-    final daySlots = _dailySlots.putIfAbsent(dateKey, _generateInitialSlots);
+    final daySlots = _days.ensure(dateKey);
     final merged = mergeScheduleSlots(
-      localEntries: _serializeRecordedSlots(daySlots),
+      localEntries: ScheduleDayStore.encodeDay(daySlots),
       remoteEntries: entry.entries,
     );
     _applyScheduleEntriesToSlots(daySlots, merged);
@@ -6030,7 +6024,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   bool _hasLocalScheduleStateForGoogleSync(String dateKey) {
-    return _dailySlots[dateKey]?.any(
+    return _days[dateKey]?.any(
           (slot) =>
               !slot.isFromCalendar && (slot.recorded || slot.deletedAt != null),
         ) ??
@@ -6619,7 +6613,7 @@ class TimeProvider with ChangeNotifier {
           return cancellationResult();
         }
         final result = await synchronizePendingGoogleDay(
-          dailySlots: _dailySlots,
+          dailySlots: _days.rawDays,
           dateKey: dateKey,
           explicitlyPending: explicitlyPending,
           createSlots: _generateInitialSlots,
@@ -7177,7 +7171,7 @@ class TimeProvider with ChangeNotifier {
       }
       final dateKey = _getDateKey(date);
       mergeCalendarBlocksIntoDay(
-        slots: _dailySlots.putIfAbsent(dateKey, _generateInitialSlots),
+        slots: _days.ensure(dateKey),
         blocks: blocks,
         day: date,
         isIgnored: (block) => _isCalendarBlockIgnored(dateKey, block),
@@ -7205,64 +7199,9 @@ class TimeProvider with ChangeNotifier {
 
   // --- 日程模板 ---
 
-  List<Map<String, dynamic>> _serializeRecordedSlots(List<TimeSlot> slotList,
-      {bool excludeCalendar = false}) {
-    final recorded = <Map<String, dynamic>>[];
-    for (int i = 0; i < slotList.length; i++) {
-      final slot = slotList[i];
-      if (slot.deletedAt != null) {
-        // 删除墓碑：本地已删、远端仍可能有旧数据的槽位，需随同步传播删除
-        final entry = <String, dynamic>{
-          'i': i,
-          'del': true,
-          'ts': slot.deletedAt!.millisecondsSinceEpoch,
-        };
-        if (slot.isFromCalendar) entry['fc'] = true;
-        recorded.add(entry);
-        continue;
-      }
-      if (!slot.recorded) continue;
-      if (excludeCalendar && slot.isFromCalendar) continue;
-      final label = slot.label;
-      if (label == null || label.isEmpty) {
-        // 防御：无内容的"已记录"槽绝不能作为 live entry 写出（避免 l:null
-        // 空标签再次传播）。按删除意图写墓碑，时间取该槽最近修改时间；
-        // 序列化保持无副作用，不就地改动内存中的槽位状态。
-        final tomb = <String, dynamic>{
-          'i': i,
-          'del': true,
-          'ts': slot.modifiedAt?.millisecondsSinceEpoch ??
-              DateTime.now().millisecondsSinceEpoch,
-        };
-        if (slot.isFromCalendar) tomb['fc'] = true;
-        recorded.add(tomb);
-        continue;
-      }
-      final entry = <String, dynamic>{
-        'i': i,
-        'l': label,
-        'c': slot.color?.toARGB32(),
-      };
-      if (slot.modifiedAt != null) {
-        entry['ts'] = slot.modifiedAt!.millisecondsSinceEpoch;
-      }
-      if (slot.categoryId != null && slot.categoryId!.isNotEmpty) {
-        entry['cid'] = slot.categoryId;
-      }
-      if (slot.isFromCalendar) {
-        entry['fc'] = true;
-      }
-      if (slot.calendarEventId != null) {
-        entry['eid'] = slot.calendarEventId;
-      }
-      recorded.add(entry);
-    }
-    return recorded;
-  }
-
   List<TemplateSlot> _recordedSlotsFromDay(List<TimeSlot> slotList,
       {bool excludeCalendar = false}) {
-    return _serializeRecordedSlots(slotList, excludeCalendar: excludeCalendar)
+    return ScheduleDayStore.encodeDay(slotList, excludeCalendar: excludeCalendar)
         .map((m) => TemplateSlot(
               index: _parseInt(m['i']) ?? 0,
               label: m['l'] as String? ?? '',
@@ -7309,7 +7248,7 @@ class TimeProvider with ChangeNotifier {
 
   List<TimeSlot>? get _yesterdaySlots {
     final key = _getDateKey(_yesterdayDate);
-    return _dailySlots[key];
+    return _days[key];
   }
 
   /// 昨天是否有可复制的用户记录（不含日历导入）
@@ -7354,7 +7293,7 @@ class TimeProvider with ChangeNotifier {
 
     final dateKey = _getDateKey(_currentDate);
     if (mode == ApplyTemplateMode.replaceAll) {
-      _dailySlots[dateKey] = _generateInitialSlots();
+      _days[dateKey] = _generateInitialSlots();
       // 恢复日历导入事件（replaceAll 清空了全部 slot，需要重新拉取日历数据）
       if (googleCalendarSyncEnabled) {
         unawaited(pullGoogleCalendarForCurrentDate());
@@ -7535,7 +7474,7 @@ class TimeProvider with ChangeNotifier {
         for (final relation in _deletedRelations) relation.categoryId,
       };
       // 日历导入块有独立来源标记，不属于分类历史，也不会被改名传播。
-      final ambiguousHistory = _dailySlots.values.any((slots) => slots.any(
+      final ambiguousHistory = _days.days.any((slots) => slots.any(
             (slot) =>
                 slot.recorded &&
                 !slot.isFromCalendar &&
@@ -7555,7 +7494,7 @@ class TimeProvider with ChangeNotifier {
             _deletedRelations.any((relation) =>
                 relation.categoryId == categoryId &&
                 relation.eventName == entry.value) ||
-            _dailySlots.values.any((slots) => slots.any((slot) =>
+            _days.days.any((slots) => slots.any((slot) =>
                 slot.categoryId == categoryId && slot.label == entry.value)) ||
             _targets.any((target) =>
                 target.categoryId == categoryId &&
@@ -7706,7 +7645,7 @@ class TimeProvider with ChangeNotifier {
 
   void _propagateLabelRenames(String categoryId, Map<String, String> renames) {
     if (renames.isEmpty) return;
-    _dailySlots.forEach((dateKey, daySlots) {
+    _days.forEach((dateKey, daySlots) {
       var changed = false;
       for (final slot in daySlots) {
         final newLabel = renames[slot.label];
@@ -7793,7 +7732,7 @@ class TimeProvider with ChangeNotifier {
     final labelMap = _labelToCategoryIdMap();
 
     var slotsChanged = false;
-    _dailySlots.forEach((_, daySlots) {
+    _days.forEach((_, daySlots) {
       for (final slot in daySlots) {
         if (slot.recorded &&
             (slot.categoryId == null || slot.categoryId!.isEmpty) &&
@@ -7948,7 +7887,7 @@ class TimeProvider with ChangeNotifier {
     if (_liveCategoryLabels().contains(eventName)) return false;
     if (_effectiveDeletedLabels().contains(eventName)) return true;
     final index = _eventAttributionIndex();
-    return _dailySlots.values.any((slots) => slots.any((slot) =>
+    return _days.days.any((slots) => slots.any((slot) =>
         slot.recorded &&
         slot.label == eventName &&
         index.resolve(eventName, slot.categoryId).deleted != null));
@@ -8116,7 +8055,7 @@ class TimeProvider with ChangeNotifier {
     bool scheduleRemoteSync = true,
   }) {
     if (remap.isEmpty) return false;
-    final slotsChanged = _remapCategoryIdsInSlots(_dailySlots, remap);
+    final slotsChanged = _remapCategoryIdsInSlots(_days.rawDays, remap);
     final targetsChanged = _remapCategoryIdsInTargets(_targets, remap);
     final templatesChanged = _remapCategoryIdsInTemplates(_templates, remap);
     final relationsChanged =
@@ -8434,8 +8373,8 @@ class TimeProvider with ChangeNotifier {
     if (allSlotsDirtyAtStart) {
       // 全量保存所有时间块
       Map<String, dynamic> slotsJson = {};
-      _dailySlots.forEach((dateKey, daySlots) {
-        final recordedSlots = _serializeRecordedSlots(daySlots);
+      _days.forEach((dateKey, daySlots) {
+        final recordedSlots = ScheduleDayStore.encodeDay(daySlots);
         if (recordedSlots.isNotEmpty) {
           slotsJson[dateKey] = recordedSlots;
         }
@@ -8459,9 +8398,9 @@ class TimeProvider with ChangeNotifier {
       // 保存期间产生的新修改会保留给下一次保存。
       final changedDays = <String, List<Map<String, dynamic>>>{
         for (final dateKey in dirtyDatesAtStart)
-          dateKey: _dailySlots[dateKey] == null
+          dateKey: _days[dateKey] == null
               ? <Map<String, dynamic>>[]
-              : _serializeRecordedSlots(_dailySlots[dateKey]!),
+              : ScheduleDayStore.encodeDay(_days[dateKey]!),
       };
       final encoded = await compute(
         encodeScheduleJsonPatch,
@@ -8632,7 +8571,7 @@ class TimeProvider with ChangeNotifier {
 
     final slotsJson = <String, dynamic>{};
     snapshot.dailySlots.forEach((dateKey, daySlots) {
-      final recorded = _serializeRecordedSlots(daySlots);
+      final recorded = ScheduleDayStore.encodeDay(daySlots);
       if (recorded.isNotEmpty) slotsJson[dateKey] = recorded;
     });
     final allPendingDates = {
@@ -9014,8 +8953,8 @@ class TimeProvider with ChangeNotifier {
 
   Map<String, dynamic> toBackupMap() {
     final slotsJson = <String, dynamic>{};
-    _dailySlots.forEach((dateKey, daySlots) {
-      final recorded = _serializeRecordedSlots(daySlots);
+    _days.forEach((dateKey, daySlots) {
+      final recorded = ScheduleDayStore.encodeDay(daySlots);
       if (recorded.isNotEmpty) {
         slotsJson[dateKey] = recorded;
       }
@@ -9234,9 +9173,9 @@ class TimeProvider with ChangeNotifier {
 
     validateDailySlots(rawDailySlots, '.dailySlots');
     final parsedDailySlots = <String, List<TimeSlot>>{};
-    _loadDailySlotsFromJson(
+    ScheduleDayStore.decodeInto(
+      parsedDailySlots,
       rawDailySlots,
-      destination: parsedDailySlots,
       strict: true,
     );
 
@@ -9344,9 +9283,7 @@ class TimeProvider with ChangeNotifier {
     _targets
       ..clear()
       ..addAll(backup.targets);
-    _dailySlots
-      ..clear()
-      ..addAll(backup.dailySlots);
+    _days.replaceAll(backup.dailySlots);
     _templates
       ..clear()
       ..addAll(backup.templates);
@@ -9368,7 +9305,6 @@ class TimeProvider with ChangeNotifier {
       );
   }
 
-
   /// 可同步的分类：剔除「临时」（仅本机入口）与历史默认种子（被污染设备需被远端治愈）。
   /// 所有同步边界——合并、冲突判定、推送编码——都必须用它，而不是直接用 `_categories`。
   List<Category> _syncableCategories(Iterable<Category> categories) =>
@@ -9384,98 +9320,6 @@ class TimeProvider with ChangeNotifier {
   bool _ensureTempCategory() => _categoryState.ensureTempCategory(
         nowMs: DateTime.now().millisecondsSinceEpoch,
       );
-
-  /// 解析并载入每日时间块 JSON。
-  ///
-  /// 返回发生"坏数据迁移"的日期集合：把历史上被旧版 APK 写成空标签
-  /// live 条目（`l:null`/空串）的记录还原为删除状态，保证再次导出为
-  /// `del:true` 墓碑。调用方按需根据返回值决定是否把这些日期标脏重写。
-  Set<String> _loadDailySlotsFromJson(
-    Map<String, dynamic> slotsJson, {
-    Map<String, List<TimeSlot>>? destination,
-    bool strict = false,
-  }) {
-    final migratedDates = <String>{};
-    final target = destination ?? _dailySlots;
-    // 逐天解析：单天数据损坏只跳过该天，不影响其余日期。否则一次异常会让
-    // 其后的所有日期都无法载入内存，下一次保存即把它们从磁盘抹掉。
-    for (final entry in slotsJson.entries) {
-      final rawKey = entry.key;
-      final value = entry.value;
-      try {
-        final dateKey = _normalizeDateKey(rawKey);
-        // 若同一日期同时存在旧格式和新格式 key，合并两份数据（不丢失任一槽位）
-        final existing = target[dateKey];
-        final daySlots = existing ?? _generateInitialSlots();
-        for (final item in value is List ? value : const <dynamic>[]) {
-          if (item is! Map) continue;
-          final map = Map<String, dynamic>.from(item);
-          final idx = _parseInt(map['i']);
-          if (idx == null) continue;
-          if (idx >= 0 && idx < daySlots.length) {
-            if (map['del'] == true) {
-              // 删除墓碑：槽位保持清空，仅恢复删除时间
-              daySlots[idx].isFromCalendar = map['fc'] == true;
-              final delTs = _parseInt(map['ts']);
-              if (delTs != null && delTs > 0) {
-                daySlots[idx].deletedAt =
-                    DateTime.fromMillisecondsSinceEpoch(delTs);
-              }
-              continue;
-            }
-            final label = map['l']?.toString();
-            if (label == null || label.isEmpty) {
-              // 历史坏数据迁移：无标签的 live 条目本质是"删除意图"（旧版 APK
-              // 无法识别 del:true 墓碑、将其误写成空标签存活条目所致）。
-              // 还原为删除状态（删除时间取原 ts，缺失时取当前时间），
-              // 使后续导出产出 del:true 墓碑而非继续传播 l:null。
-              daySlots[idx].recorded = false;
-              daySlots[idx].categoryId = null;
-              daySlots[idx].color = null;
-              daySlots[idx].calendarEventId = null;
-              if (map['fc'] == true) daySlots[idx].isFromCalendar = true;
-              final ts = _parseInt(map['ts']);
-              final delMs = (ts != null && ts > 0)
-                  ? ts
-                  : DateTime.now().millisecondsSinceEpoch;
-              daySlots[idx].deletedAt =
-                  DateTime.fromMillisecondsSinceEpoch(delMs);
-              migratedDates.add(dateKey);
-              continue;
-            }
-            daySlots[idx].recorded = true;
-            daySlots[idx].label = label;
-            daySlots[idx].categoryId = map['cid']?.toString();
-            if (map['c'] != null) {
-              final colorVal = _parseInt(map['c']);
-              if (colorVal != null) {
-                daySlots[idx].color = AppSemanticColors.opaque(Color(colorVal));
-              }
-            }
-            if (map['fc'] == true) {
-              daySlots[idx].isFromCalendar = true;
-            }
-            if (map['eid'] != null) {
-              daySlots[idx].calendarEventId = map['eid']?.toString();
-            }
-            final modifiedTs = _parseInt(map['ts']);
-            if (modifiedTs != null && modifiedTs > 0) {
-              daySlots[idx].modifiedAt =
-                  DateTime.fromMillisecondsSinceEpoch(modifiedTs);
-            }
-          }
-        }
-        target[dateKey] = daySlots;
-      } catch (e, stackTrace) {
-        if (strict) {
-          if (e is FormatException) rethrow;
-          throw FormatException('备份文件$rawKey时间块内容无效');
-        }
-        _recordAppError('加载时间块数据出错（$rawKey）', e, stackTrace);
-      }
-    }
-    return migratedDates;
-  }
 
   Future<void> _loadData() async {
     final prefs = await _store();
@@ -9648,8 +9492,11 @@ class TimeProvider with ChangeNotifier {
       // 只有解析成功才清空并写入，避免解析失败后留下半空状态，
       // 被下一次保存把未解析的日期从磁盘抹掉。
       if (slotsJson != null) {
-        _dailySlots.clear();
-        final migratedDates = _loadDailySlotsFromJson(slotsJson);
+        _days.clear();
+        final migratedDates = _days.loadDays(
+          slotsJson,
+          onError: _recordAppError,
+        );
         // 历史空标签坏记录已还原为删除状态：标脏这些日期，让下一次保存
         // 落盘为 del:true 墓碑，而非继续保留 l:null。
         if (migratedDates.isNotEmpty) {
@@ -9810,7 +9657,7 @@ class TimeProvider with ChangeNotifier {
     if (_removeDeletedRelationsForLiveLabels()) {
       _categoriesDirty = true;
     }
-    // 身份切换（含失败回滚）与备份恢复都会整体换掉 _dailySlots，而小组件的
+    // 身份切换（含失败回滚）与备份恢复都会整体换掉 _days，而小组件的
     // prefs 是全局的：这里不重绘，小组件会继续显示上一个身份的一天。
     await _refreshHomeWidget();
   }
@@ -9840,7 +9687,7 @@ class TimeProvider with ChangeNotifier {
         categoryId: toCategoryId, isParentEvent: false);
 
     // 2. 更新所有相关时间块的 categoryId
-    _dailySlots.forEach((_, daySlots) {
+    _days.forEach((_, daySlots) {
       for (final slot in daySlots) {
         if (slot.categoryId == fromCategoryId && slot.label == subName) {
           slot.categoryId = toCategoryId;
@@ -10138,7 +9985,7 @@ class TimeProvider with ChangeNotifier {
     final key = _getDateKey(date);
     final cached = _targetStatsCache.getCachedCount(target.id, key);
     if (cached != null) return cached;
-    final slots = _dailySlots[key] ?? const <TimeSlot>[];
+    final slots = _days[key] ?? const <TimeSlot>[];
     var value = 0.0;
     var inBlock = false;
     for (final slot in slots) {
@@ -10156,7 +10003,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   int? getTargetFirstMinute(Target target, DateTime date) {
-    final slots = _dailySlots[_getDateKey(date)] ?? const <TimeSlot>[];
+    final slots = _days[_getDateKey(date)] ?? const <TimeSlot>[];
     final start =
         target.startTime.isNotEmpty ? _parseTime(target.startTime) : 0;
     final end = target.endTime.isNotEmpty ? _parseTime(target.endTime) : 1440;
@@ -10309,7 +10156,7 @@ class TimeProvider with ChangeNotifier {
 
   int getTargetPersistenceDays(Target target) {
     var count = 0;
-    for (final key in _dailySlots.keys) {
+    for (final key in _days.dateKeys) {
       final date = _parseDateKey(key);
       if (date == null) continue;
       final progress = getTargetDayProgress(target, date);
@@ -10325,8 +10172,8 @@ class TimeProvider with ChangeNotifier {
     Map<String, List<String>> history = {};
 
     // 1. 找出所有包含该目标记录的日期
-    List<String> validDates = _dailySlots.keys.where((dateKey) {
-      return _dailySlots[dateKey]!.any((s) => slotMatchesTarget(s, target));
+    List<String> validDates = _days.dateKeys.where((dateKey) {
+      return _days[dateKey]!.any((s) => slotMatchesTarget(s, target));
     }).toList();
 
     // 2. 按日期倒序排列 (最新的在前面)
@@ -10339,7 +10186,7 @@ class TimeProvider with ChangeNotifier {
 
     // 3. 生成时间段字符串
     for (String dateKey in validDates) {
-      List<TimeSlot>? daySlots = _dailySlots[dateKey];
+      List<TimeSlot>? daySlots = _days[dateKey];
       if (daySlots == null) continue;
 
       List<String> ranges = [];
@@ -10433,7 +10280,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   void _addDayStatistics(String dateKey, Map<String, double> stats) {
-    for (final slot in _dailySlots[dateKey] ?? const <TimeSlot>[]) {
+    for (final slot in _days[dateKey] ?? const <TimeSlot>[]) {
       if (slot.recorded && slot.label != null) {
         // 每个格子代表 1/6 小时 (10 分钟)。
         stats[slot.label!] = (stats[slot.label!] ?? 0) + (1 / 6);
@@ -10464,7 +10311,7 @@ class TimeProvider with ChangeNotifier {
   ///
   /// 「总览」统计用它做区间起点，避免把某个年份写死成全部历史。
   /// 口径与 [_addDayStatistics] 一致：删除墓碑（recorded=false）和空白天不算。
-  DateTime? get earliestRecordedDay => earliestRecordedDayOf(_dailySlots);
+  DateTime? get earliestRecordedDay => earliestRecordedDayOf(_days.rawDays);
 
   @visibleForTesting
   static DateTime? earliestRecordedDayOf(
@@ -10523,7 +10370,7 @@ class TimeProvider with ChangeNotifier {
       Iterable<String> dateKeys) {
     final stats = <_EventStatisticsKey, double>{};
     for (final dateKey in dateKeys) {
-      for (final slot in _dailySlots[dateKey] ?? const <TimeSlot>[]) {
+      for (final slot in _days[dateKey] ?? const <TimeSlot>[]) {
         if (!slot.recorded || slot.label == null) continue;
         final key = (label: slot.label!, categoryId: slot.categoryId);
         stats[key] = (stats[key] ?? 0) + 1 / 6;
@@ -10568,7 +10415,7 @@ class TimeProvider with ChangeNotifier {
   Set<String> getTemporaryLabels([DateTime? start, DateTime? end]) {
     final index = _eventAttributionIndex();
     final stats = start == null || end == null
-        ? _eventStatisticsForDays(_dailySlots.keys)
+        ? _eventStatisticsForDays(_days.dateKeys)
         : _eventStatistics(start, end);
     final temps = <String>{};
     for (final key in stats.keys) {
@@ -10612,7 +10459,7 @@ class TimeProvider with ChangeNotifier {
     final counts = <String, int>{};
 
     for (final key in _statisticsDateKeys(start, end)) {
-      final daySlots = _dailySlots[key];
+      final daySlots = _days[key];
       if (daySlots == null || daySlots.isEmpty) continue;
 
       var j = 0;
@@ -10662,10 +10509,10 @@ class TimeProvider with ChangeNotifier {
           : lastMonthLastDay;
     } else {
       // 全部历史：从最早有数据的日期开始
-      if (_dailySlots.isEmpty) {
+      if (_days.isEmpty) {
         start = now;
       } else {
-        final keys = _dailySlots.keys.toList()..sort();
+        final keys = _days.dateKeys.toList()..sort();
         final first = keys.first.split('-');
         final y = int.tryParse(first[0]) ?? now.year;
         final m = int.tryParse(first.length > 1 ? first[1] : '') ?? 1;
@@ -10710,8 +10557,8 @@ class TimeProvider with ChangeNotifier {
       DateTime date = now.subtract(Duration(days: i));
       String dateKey = _getDateKey(date);
 
-      if (_dailySlots.containsKey(dateKey)) {
-        List<TimeSlot> daySlots = _dailySlots[dateKey]!;
+      if (_days.containsKey(dateKey)) {
+        List<TimeSlot> daySlots = _days[dateKey]!;
         final ranges = <EventHistoryItem>[];
 
         int j = 0;
@@ -10768,7 +10615,7 @@ class TimeProvider with ChangeNotifier {
       labels.add(cat.name);
       labels.addAll(cat.subCategories);
     }
-    for (final daySlots in _dailySlots.values) {
+    for (final daySlots in _days.days) {
       for (final slot in daySlots) {
         if (slot.recorded && slot.label != null && slot.label!.isNotEmpty) {
           labels.add(slot.label!);
@@ -10810,14 +10657,14 @@ class TimeProvider with ChangeNotifier {
     final endKey = _getDateKey(endDay);
 
     // 只遍历范围内有记录的日期，避免对每一天（含大量空日期）逐日扫描
-    final keys = _dailySlots.keys
+    final keys = _days.dateKeys
         .where((k) => k.compareTo(startKey) >= 0 && k.compareTo(endKey) <= 0)
         .toList()
       ..sort((a, b) => b.compareTo(a)); // 按日期倒序
 
     final groups = <SearchRecordGroup>[];
     for (final dateKey in keys) {
-      final daySlots = _dailySlots[dateKey];
+      final daySlots = _days[dateKey];
       if (daySlots == null) continue;
       final entries = <SearchRecordEntry>[];
       int i = 0;

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/schedule_template.dart';
+import 'schedule_day_store.dart';
 import '../models/time_slot.dart';
 import '../models/time_slot_resize.dart';
 import '../theme/app_semantic_colors.dart';
@@ -62,14 +63,8 @@ class ScheduleEditor {
   /// 最近一次被编辑的日期（撤销 / 重做按它定位，而不是当前视图日期）。
   String? get lastEditedDateKey => _lastEditedDateKey;
 
-  /// 生成一天 144 个空白槽位。
-  static List<TimeSlot> emptyDaySlots() {
-    return List.generate(kDaySlotCount, (index) {
-      final hour = index ~/ 6;
-      final minute10 = index % 6;
-      return TimeSlot(hour: hour, minute10: minute10, recorded: false);
-    });
-  }
+  /// 生成一天 144 个空白槽位（口径与存储层一致）。
+  static List<TimeSlot> emptyDaySlots() => ScheduleDayStore.emptyDay();
 
   List<TimeSlot> copySlots(List<TimeSlot> slots) => slots
       .map((s) => TimeSlot(
