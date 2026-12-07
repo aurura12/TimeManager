@@ -25,8 +25,7 @@ import '../widgets/desktop_shortcut_host.dart';
 import '../widgets/event_label_text.dart';
 import '../widgets/legacy_material_bridge.dart';
 import '../widgets/motion_transitions.dart';
-import '../widgets/sync_status_button.dart';
-import '../widgets/home/date_nav_label.dart';
+import '../widgets/home/home_app_bar.dart';
 import '../widgets/home/day_grid.dart';
 import '../widgets/home/day_header.dart';
 import '../widgets/home/expand_button.dart';
@@ -46,7 +45,6 @@ import '../utils/keyboard_dismiss.dart';
 import '../utils/local_day_range.dart';
 import '../utils/timeline_geometry.dart';
 
-enum _HomeToolbarAction { keyboardHelp, undo, redo, remoteView }
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.clock});
@@ -498,11 +496,30 @@ class HomeScreenState extends State<HomeScreen> {
         // 仅 Windows：切换日期的按钮居中；安卓保持默认左对齐
         centerTitle: isDesktopPlatform,
         actionsPadding: const EdgeInsets.only(right: AppSpacing.lg),
-        title: _buildAppBarDateNav(timeProvider, currentDate),
-        actions: _buildAppBarActions(
-          timeProvider,
-          isRemoteViewEnabled,
+        title: HomeAppBarDateNav(
+          date: currentDate,
+          onPreviousDay: _goToPreviousDay,
+          onNextDay: _goToNextDay,
+          onTapDate: _showDatePicker,
         ),
+        actions: [
+          HomeAppBarActions(
+            remoteViewEnabled: isRemoteViewEnabled,
+            canUndo: timeProvider.canUndo,
+            canRedo: timeProvider.canRedo,
+            remoteSyncStream: timeProvider.scheduleGiteeSyncStream,
+            onSearch: _openGlobalSearch,
+            onUndo: timeProvider.undo,
+            onRedo: timeProvider.redo,
+            onToggleRemoteView: () {
+              // 对方日程是只读的，刷子留在上面只会变成"拖了没反应"
+              _leaveBrushAndClearSelection();
+              timeProvider.toggleRemoteScheduleView();
+            },
+            onKeyboardHelp: _showKeyboardShortcutHelp,
+            onOpenSyncCenter: _openSyncCenter,
+          ),
+        ],
       ),
       body: Stack(
         children: [
@@ -2227,210 +2244,6 @@ class HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _appBarIconButton({
-    required IconData icon,
-    required VoidCallback? onPressed,
-    String? tooltip,
-    double? iconSize,
-    Widget? iconWidget,
-    bool compact = false,
-  }) {
-    final size = iconSize ?? (compact ? 16.0 : 23.0);
-    final minSide = compact ? 32.0 : 40.0;
-    final minHeight = compact ? 40.0 : 48.0;
-    return IconButton(
-      onPressed: onPressed,
-      tooltip: tooltip,
-      padding: EdgeInsets.zero,
-      visualDensity: VisualDensity.compact,
-      constraints: BoxConstraints(minWidth: minSide, minHeight: minHeight),
-      icon: iconWidget ?? Icon(icon, size: size),
-    );
-  }
-
-  Widget _buildAppBarDateNav(TimeProvider provider, DateTime date) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final dateLabel = '${date.month}月${date.day}日';
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _appBarIconButton(
-          icon: Icons.arrow_back_ios,
-          tooltip: '前一天',
-          compact: true,
-          onPressed: () {
-            _leaveBrushAndClearSelection();
-            provider.previousDay();
-          },
-        ),
-        Flexible(
-          child: GestureDetector(
-            onTap: () => _showDatePicker(),
-            child: Platform.isWindows
-                ? WindowsDateNavLabel(
-                    text: dateLabel,
-                    underlineColor: colorScheme.onSurfaceVariant,
-                  )
-                : Text(
-                    dateLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      decoration: TextDecoration.underline,
-                      decorationColor: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-          ),
-        ),
-        _appBarIconButton(
-          icon: Icons.arrow_forward_ios,
-          tooltip: '后一天',
-          compact: true,
-          onPressed: () {
-            _leaveBrushAndClearSelection();
-            provider.nextDay();
-          },
-        ),
-      ],
-    );
-  }
-
-  List<Widget> _buildAppBarActions(
-    TimeProvider provider,
-    bool remoteViewEnabled,
-  ) {
-    // 临时打开隐藏页时多了返回键；窄窗口把工具收进菜单，为日期导航留出空间。
-    if (ModalRoute.of(context)?.impliesAppBarDismissal == true &&
-        MediaQuery.sizeOf(context).width < AppSizes.dialogMaxWidth) {
-      return [
-        _appBarIconButton(
-          icon: Icons.search,
-          tooltip: '搜索记录',
-          onPressed: _openGlobalSearch,
-        ),
-        PopupMenuButton<_HomeToolbarAction>(
-          tooltip: '记录工具',
-          icon: const Icon(Icons.more_vert),
-          onSelected: (action) {
-            switch (action) {
-              case _HomeToolbarAction.keyboardHelp:
-                _showKeyboardShortcutHelp();
-              case _HomeToolbarAction.undo:
-                provider.undo();
-              case _HomeToolbarAction.redo:
-                provider.redo();
-              case _HomeToolbarAction.remoteView:
-                _leaveBrushAndClearSelection();
-                provider.toggleRemoteScheduleView();
-            }
-          },
-          itemBuilder: (context) => [
-            if (isDesktopPlatform)
-              const PopupMenuItem(
-                value: _HomeToolbarAction.keyboardHelp,
-                child: Text('键盘快捷键'),
-              ),
-            PopupMenuItem(
-              value: _HomeToolbarAction.undo,
-              enabled: provider.canUndo,
-              child: Text('撤销'),
-            ),
-            if (isDesktopPlatform)
-              PopupMenuItem(
-                value: _HomeToolbarAction.redo,
-                enabled: provider.canRedo,
-                child: const Text('重做'),
-              ),
-            PopupMenuItem(
-              value: _HomeToolbarAction.remoteView,
-              child: Text(remoteViewEnabled ? '关闭对方日程' : '查看对方日程'),
-            ),
-          ],
-        ),
-      ];
-    }
-    return [
-      if (isDesktopPlatform)
-        _appBarIconButton(
-          icon: Icons.keyboard_outlined,
-          tooltip: '键盘快捷键',
-          onPressed: _showKeyboardShortcutHelp,
-        ),
-      _appBarIconButton(
-        icon: Icons.search,
-        tooltip: desktopShortcutTooltip(
-            context, '全局搜索', DesktopShortcutActionType.openSearch),
-        onPressed: _openGlobalSearch,
-      ),
-      _appBarIconButton(
-        icon: Icons.undo,
-        tooltip: desktopShortcutTooltip(
-            context, '撤销', DesktopShortcutActionType.undo),
-        onPressed: provider.canUndo ? provider.undo : null,
-      ),
-      if (isDesktopPlatform)
-        _appBarIconButton(
-          icon: Icons.redo,
-          tooltip: desktopShortcutTooltip(
-              context, '重做', DesktopShortcutActionType.redo),
-          onPressed: provider.canRedo ? provider.redo : null,
-        ),
-      _appBarIconButton(
-        tooltip: remoteViewEnabled ? '关闭对方日程' : '查看对方日程',
-        icon: Icons.people_outline,
-        iconWidget: StreamBuilder<String>(
-          stream: provider.scheduleGiteeSyncStream,
-          initialData: '',
-          builder: (context, snapshot) {
-            final surfaces = AppSurfaces.of(context);
-            final status = snapshot.data ?? '';
-            return Tooltip(
-              message: remoteViewEnabled
-                  ? (status.isNotEmpty ? status : '点击关闭对方日程')
-                  : '查看对方日程',
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Icon(
-                    Icons.people_outline,
-                    size: AppSizes.appBarActionIcon,
-                    // 面板底色上的语义色要压到可读，否则 3.4:1 的蓝看不清
-                    color: remoteViewEnabled
-                        ? AppSemanticColors.readableOn(
-                            AppSemanticColors.info, surfaces.panel)
-                        : null,
-                  ),
-                  if (remoteViewEnabled)
-                    Positioned(
-                      right: -4,
-                      top: -4,
-                      child: Icon(Icons.check_circle,
-                          size: 12,
-                          color: AppSemanticColors.readableOn(
-                              AppSemanticColors.info, surfaces.panel)),
-                    ),
-                ],
-              ),
-            );
-          },
-        ),
-        onPressed: () {
-          // 对方日程是只读的，刷子留在上面只会变成"拖了没反应"
-          _leaveBrushAndClearSelection();
-          provider.toggleRemoteScheduleView();
-        },
-      ),
-      // 记录页不再提供同步动作：异常才出现红点，点击进同步中心。
-      SyncStatusButton(
-        modules: const [
-          SyncModule.schedule,
-          SyncModule.categories,
-          SyncModule.googleCalendar,
-        ],
-        onPressed: _openSyncCenter,
-      ),
-    ];
-  }
 
   void _openSyncCenter() {
     Navigator.of(context).push<void>(
