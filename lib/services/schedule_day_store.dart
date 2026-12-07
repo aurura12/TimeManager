@@ -275,4 +275,78 @@ class ScheduleDayStore {
     }
     return migratedDates;
   }
+
+  /// 用一组同步条目整体替换一天的内容（先清空再逐条写入）。
+  ///
+  /// 与 [loadDays] 的区别：这里不保留原有槽位，用于「远端内容覆盖本地」和
+  /// 「合并结果落表」；空标签的 live 条目按删除意图处理，绝不落成
+  /// 「已记录但无内容」的槽位。
+  static void applyEntries(
+    List<TimeSlot> slots,
+    List<Map<String, dynamic>> entries,
+  ) {
+    for (final slot in slots) {
+      slot.recorded = false;
+      slot.label = null;
+      slot.categoryId = null;
+      slot.color = null;
+      slot.isFromCalendar = false;
+      slot.calendarEventId = null;
+      slot.modifiedAt = null;
+      slot.deletedAt = null;
+    }
+    for (final entry in entries) {
+      final index = parseLooseInt(entry['i']);
+      if (index == null || index < 0 || index >= slots.length) continue;
+      final slot = slots[index];
+      if (entry['del'] == true) {
+        // 删除墓碑：槽位保持清空，仅记录删除时间
+        slot.isFromCalendar = entry['fc'] == true;
+        final delTs = parseLooseInt(entry['ts']);
+        if (delTs != null && delTs > 0) {
+          slot.deletedAt = DateTime.fromMillisecondsSinceEpoch(delTs);
+        }
+        continue;
+      }
+      final label = entry['l']?.toString();
+      if (label == null || label.isEmpty) {
+        // 深度防御：无标签的 live 条目按删除意图处理。
+        final ts = parseLooseInt(entry['ts']);
+        final delMs =
+            (ts != null && ts > 0) ? ts : DateTime.now().millisecondsSinceEpoch;
+        slot.deletedAt = DateTime.fromMillisecondsSinceEpoch(delMs);
+        if (entry['fc'] == true) slot.isFromCalendar = true;
+        continue;
+      }
+      slot.recorded = true;
+      slot.label = label;
+      slot.categoryId = entry['cid']?.toString();
+      final colorValue = parseLooseInt(entry['c']);
+      if (colorValue != null) {
+        slot.color = AppSemanticColors.opaque(Color(colorValue));
+      }
+      if (entry['fc'] == true) slot.isFromCalendar = true;
+      if (entry['eid'] != null) {
+        slot.calendarEventId = entry['eid']?.toString();
+      }
+      final ts = parseLooseInt(entry['ts']);
+      if (ts != null && ts > 0) {
+        slot.modifiedAt = DateTime.fromMillisecondsSinceEpoch(ts);
+      }
+    }
+  }
+
+  /// 清空一天的所有槽位（不写墓碑、不改记录时间之外的时间戳）。
+  static void clearDay(List<TimeSlot> slots, {bool clearModifiedAt = false}) {
+    for (final slot in slots) {
+      slot.recorded = false;
+      slot.label = null;
+      slot.categoryId = null;
+      slot.color = null;
+      slot.isFromCalendar = false;
+      slot.calendarEventId = null;
+      slot.deletedAt = null;
+      if (clearModifiedAt) slot.modifiedAt = null;
+    }
+  }
 }

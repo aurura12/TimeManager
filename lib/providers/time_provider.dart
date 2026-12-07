@@ -2478,7 +2478,7 @@ class TimeProvider with ChangeNotifier {
       _remoteViewBackup[dateKey] =
           json.encode(ScheduleDayStore.encodeDay(localSlots));
     }
-    _clearDaySlots(_days.ensure(dateKey));
+    ScheduleDayStore.clearDay(_days.ensure(dateKey));
   }
 
   void toggleSlot(int index) {
@@ -3188,7 +3188,7 @@ class TimeProvider with ChangeNotifier {
       }
       for (final apply in plan.applyEntries) {
         final daySlots = _days.ensure(apply.dateKey);
-        _applyScheduleEntriesToSlots(daySlots, apply.entries);
+        ScheduleDayStore.applyEntries(daySlots, apply.entries);
         _markSlotsDirty(apply.dateKey);
         _targetStatsCache.invalidateDate(apply.dateKey);
         _markFeishuPendingAfterRemoteApply(apply.dateKey);
@@ -3580,7 +3580,7 @@ class TimeProvider with ChangeNotifier {
       );
       if (!scheduleSlotsEquivalent(finalEntries, latestLocal)) {
         // 远端有本地缺失的新内容：仍同步回本地。
-        _applyScheduleEntriesToSlots(slots, finalEntries);
+        ScheduleDayStore.applyEntries(slots, finalEntries);
         _markSlotsDirty(dateKey);
         _targetStatsCache.invalidateDate(dateKey);
         final saved = await _saveData();
@@ -3655,7 +3655,7 @@ class TimeProvider with ChangeNotifier {
       localEntries: latestLocal,
       remoteEntries: merged,
     );
-    _applyScheduleEntriesToSlots(slots, finalEntries);
+    ScheduleDayStore.applyEntries(slots, finalEntries);
     _markSlotsDirty(dateKey);
     _targetStatsCache.invalidateDate(dateKey);
     final saved = await _saveData();
@@ -3673,57 +3673,6 @@ class TimeProvider with ChangeNotifier {
       serializeLocal: () => ScheduleDayStore.encodeDay(slots),
     );
     return true;
-  }
-
-  void _applyScheduleEntriesToSlots(
-      List<TimeSlot> slots, List<Map<String, dynamic>> entries) {
-    for (final s in slots) {
-      s.recorded = false;
-      s.label = null;
-      s.categoryId = null;
-      s.color = null;
-      s.isFromCalendar = false;
-      s.calendarEventId = null;
-      s.modifiedAt = null;
-      s.deletedAt = null;
-    }
-    for (final e in entries) {
-      final idx = _parseInt(e['i']);
-      if (idx == null || idx < 0 || idx >= slots.length) continue;
-      if (e['del'] == true) {
-        // 删除墓碑：槽位保持清空，仅记录删除时间
-        slots[idx].isFromCalendar = e['fc'] == true;
-        final delTs = _parseInt(e['ts']);
-        if (delTs != null && delTs > 0) {
-          slots[idx].deletedAt = DateTime.fromMillisecondsSinceEpoch(delTs);
-        }
-        continue;
-      }
-      final label = e['l']?.toString();
-      if (label == null || label.isEmpty) {
-        // 深度防御：无标签的 live 条目按删除意图处理，绝不允许落入内存成为
-        // "已记录但无内容"的槽位（避免后续再次导出 l:null 传播）。
-        final ts = _parseInt(e['ts']);
-        final delMs =
-            (ts != null && ts > 0) ? ts : DateTime.now().millisecondsSinceEpoch;
-        slots[idx].deletedAt = DateTime.fromMillisecondsSinceEpoch(delMs);
-        if (e['fc'] == true) slots[idx].isFromCalendar = true;
-        continue;
-      }
-      slots[idx].recorded = true;
-      slots[idx].label = label;
-      slots[idx].categoryId = e['cid']?.toString();
-      final colorVal = _parseInt(e['c']);
-      if (colorVal != null) {
-        slots[idx].color = AppSemanticColors.opaque(Color(colorVal));
-      }
-      if (e['fc'] == true) slots[idx].isFromCalendar = true;
-      if (e['eid'] != null) slots[idx].calendarEventId = e['eid']?.toString();
-      final ts = _parseInt(e['ts']);
-      if (ts != null && ts > 0) {
-        slots[idx].modifiedAt = DateTime.fromMillisecondsSinceEpoch(ts);
-      }
-    }
   }
 
   bool _allScheduleSyncing = false;
@@ -4342,7 +4291,7 @@ class TimeProvider with ChangeNotifier {
       final nextDailySlots = <String, List<TimeSlot>>{};
       for (final entry in snapshot.entriesByDate.entries) {
         final daySlots = _generateInitialSlots();
-        _applyScheduleEntriesToSlots(daySlots, entry.value);
+        ScheduleDayStore.applyEntries(daySlots, entry.value);
         nextDailySlots[entry.key] = daySlots;
       }
 
@@ -4557,7 +4506,7 @@ class TimeProvider with ChangeNotifier {
     // 远端只是重新提交了等价内容时合并结果与本地完全相同：不标脏、不落盘、
     // 不通知，也不写日志，避免每轮轮询都产生一次无意义的写入与 UI 噪音。
     final changed = !scheduleSlotsEquivalent(merged, localEntries);
-    _applyScheduleEntriesToSlots(daySlots, merged);
+    ScheduleDayStore.applyEntries(daySlots, merged);
     if (!changed) {
       return (success: true, changed: false, sha: result.sha);
     }
@@ -5560,7 +5509,7 @@ class TimeProvider with ChangeNotifier {
         remoteEntries: remote.slots,
       );
       final localChanged = !scheduleSlotsEquivalent(merged, localEntries);
-      _applyScheduleEntriesToSlots(daySlots, merged);
+      ScheduleDayStore.applyEntries(daySlots, merged);
       _markAllSlotsDirty();
       if (!_remoteViewEnabled) {
         final saved = await _saveData();
@@ -5657,12 +5606,12 @@ class TimeProvider with ChangeNotifier {
           final existing = _days[dk];
           if (existing == null) continue;
           remoteSlotKeys.add(dk);
-          remoteSlotsBeforeRestore[dk] = _cloneSlots(existing);
+          remoteSlotsBeforeRestore[dk] = _editor.copySlots(existing);
         }
         for (final dk in backupKeys) {
           final slots = _days[dk] ?? _generateInitialSlots();
           final backup = parseScheduleContent(_remoteViewBackup[dk]);
-          _clearDaySlots(slots, clearModifiedAt: true);
+          ScheduleDayStore.clearDay(slots, clearModifiedAt: true);
           for (final map in backup.slots) {
             final idx = _parseInt(map['i']);
             if (idx == null) continue;
@@ -5817,25 +5766,6 @@ class TimeProvider with ChangeNotifier {
     return true;
   }
 
-  List<TimeSlot> _cloneSlots(List<TimeSlot> source) {
-    return source
-        .map(
-          (slot) => TimeSlot(
-            hour: slot.hour,
-            minute10: slot.minute10,
-            recorded: slot.recorded,
-            label: slot.label,
-            categoryId: slot.categoryId,
-            color: slot.color,
-            isFromCalendar: slot.isFromCalendar,
-            calendarEventId: slot.calendarEventId,
-            modifiedAt: slot.modifiedAt,
-            deletedAt: slot.deletedAt,
-          ),
-        )
-        .toList();
-  }
-
   void _restoreRemoteViewSlots(
     List<String> backupKeys,
     Map<String, List<TimeSlot>> snapshots,
@@ -5844,7 +5774,7 @@ class TimeProvider with ChangeNotifier {
     for (final dk in backupKeys) {
       final snapshot = snapshots[dk];
       if (snapshot != null) {
-        _days[dk] = _cloneSlots(snapshot);
+        _days[dk] = _editor.copySlots(snapshot);
       } else if (!existingKeys.contains(dk)) {
         _days.remove(dk);
       }
@@ -5878,7 +5808,7 @@ class TimeProvider with ChangeNotifier {
       localEntries: ScheduleDayStore.encodeDay(daySlots),
       remoteEntries: entry.entries,
     );
-    _applyScheduleEntriesToSlots(daySlots, merged);
+    ScheduleDayStore.applyEntries(daySlots, merged);
     return true;
   }
 
@@ -5914,20 +5844,6 @@ class TimeProvider with ChangeNotifier {
   @visibleForTesting
   int get remoteViewCacheEntryCount =>
       _remoteViewCache.values.fold(0, (sum, byDate) => sum + byDate.length);
-
-  /// 清空一天的槽位数据（远程视图备份/恢复用）
-  void _clearDaySlots(List<TimeSlot> slots, {bool clearModifiedAt = false}) {
-    for (final s in slots) {
-      s.recorded = false;
-      s.label = null;
-      s.categoryId = null;
-      s.color = null;
-      s.isFromCalendar = false;
-      s.calendarEventId = null;
-      s.deletedAt = null;
-      if (clearModifiedAt) s.modifiedAt = null;
-    }
-  }
 
   /// 本地与云端日历不一致时标记（与是否已登录无关）
   void _markPendingSync([String? dateKey]) {

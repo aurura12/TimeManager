@@ -283,5 +283,70 @@ void main() {
       expect(ScheduleDayStore.earliestRecordedDayIn({}), isNull);
     });
   });
-}
 
+  group('applyEntries / clearDay', () {
+    test('整体替换：旧内容被清掉，条目字段全部还原', () {
+      final day = ScheduleDayStore.emptyDay();
+      _slot(day, 0, label: '旧');
+      _slot(day, 1, label: '旧2');
+
+      ScheduleDayStore.applyEntries(day, [
+        {
+          'i': 5,
+          'l': '新',
+          'cid': 'cat-new',
+          'c': 0xFF1565C0,
+          'ts': 1700000000000,
+          'fc': true,
+          'eid': 'evt-9',
+        },
+      ]);
+
+      expect(day[0].recorded, isFalse);
+      expect(day[1].recorded, isFalse);
+      expect(day[5].recorded, isTrue);
+      expect(day[5].label, '新');
+      expect(day[5].categoryId, 'cat-new');
+      expect(day[5].color, const Color(0xFF1565C0));
+      expect(day[5].isFromCalendar, isTrue);
+      expect(day[5].calendarEventId, 'evt-9');
+      expect(day[5].modifiedAt?.millisecondsSinceEpoch, 1700000000000);
+    });
+
+    test('墓碑条目与空标签条目都落成删除状态', () {
+      final day = ScheduleDayStore.emptyDay();
+      ScheduleDayStore.applyEntries(day, [
+        {'i': 0, 'del': true, 'ts': 1700000001000, 'fc': true},
+        {'i': 1, 'l': '', 'ts': 1700000002000},
+      ]);
+
+      expect(day[0].recorded, isFalse);
+      expect(day[0].deletedAt?.millisecondsSinceEpoch, 1700000001000);
+      expect(day[0].isFromCalendar, isTrue);
+      expect(day[1].recorded, isFalse);
+      expect(day[1].deletedAt?.millisecondsSinceEpoch, 1700000002000);
+      expect(day[1].label, isNull);
+    });
+
+    test('越界索引被忽略', () {
+      final day = ScheduleDayStore.emptyDay();
+      ScheduleDayStore.applyEntries(day, [
+        {'i': 999, 'l': '越界'},
+        {'i': -1, 'l': '负数'},
+      ]);
+      expect(day.every((slot) => !slot.recorded), isTrue);
+    });
+
+    test('clearDay 默认保留修改时间，指定时一并清掉', () {
+      final day = ScheduleDayStore.emptyDay();
+      _slot(day, 3, modifiedAt: DateTime.fromMillisecondsSinceEpoch(1700));
+      ScheduleDayStore.clearDay(day);
+      expect(day[3].recorded, isFalse);
+      expect(day[3].modifiedAt?.millisecondsSinceEpoch, 1700);
+
+      _slot(day, 3, modifiedAt: DateTime.fromMillisecondsSinceEpoch(1700));
+      ScheduleDayStore.clearDay(day, clearModifiedAt: true);
+      expect(day[3].modifiedAt, isNull);
+    });
+  });
+}
