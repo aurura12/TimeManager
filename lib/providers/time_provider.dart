@@ -37,7 +37,9 @@ import '../services/target_document_merge.dart';
 import '../services/target_sync_dependencies.dart';
 import '../services/voice_schedule_slot_planner.dart';
 import '../services/pending_google_day_sync.dart';
+import '../models/parsed_backup.dart';
 import '../services/app_log_service.dart';
+import '../services/backup_codec.dart';
 import '../services/calendar_block_merge.dart';
 import '../models/diary_kind.dart';
 import '../models/google_calendar_user.dart';
@@ -47,6 +49,7 @@ import '../services/sync_status_coordinator.dart';
 import 'target_stats_cache.dart';
 import '../utils/schedule_view_dates.dart';
 import '../utils/local_day_range.dart';
+import '../utils/schedule_date_key.dart';
 import '../utils/time_block_resize.dart';
 
 import '../theme/app_semantic_colors.dart';
@@ -147,36 +150,6 @@ class _ScheduleCheckDateResult {
   final String? remoteSha;
 
   bool get isSuccess => error == null && pendingKind == null;
-}
-
-class _ParsedBackup {
-  const _ParsedBackup({
-    required this.exportedAt,
-    required this.rawCategoryCount,
-    required this.categories,
-    required this.deletedRelations,
-    required this.targets,
-    required this.dailySlots,
-    required this.templates,
-    required this.ignoredCalendarImports,
-    required this.pendingGiteeDates,
-    required this.pendingGoogleDates,
-    required this.pendingGiteeOwners,
-  });
-
-  final String? exportedAt;
-  final int rawCategoryCount;
-  final List<Category> categories;
-  final List<DeletedEventRelation> deletedRelations;
-  final List<Target> targets;
-  final Map<String, List<TimeSlot>> dailySlots;
-  final List<ScheduleTemplate> templates;
-  final Map<String, Set<String>> ignoredCalendarImports;
-  final Set<String> pendingGiteeDates;
-  final Set<String> pendingGoogleDates;
-
-  /// 待同步日期的身份归属（备份里可能没有，按"未知"处理）。
-  final Map<String, Set<String>> pendingGiteeOwners;
 }
 
 /// Import is a full replacement, so keep enough state to restore both memory
@@ -654,18 +627,10 @@ class _ScheduleOverwriteJournal {
 }
 
 class TimeProvider with ChangeNotifier {
-  static const int backupVersion = 2;
 
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
-  static const int maxBackupStringLength = 4096;
-  static const int maxBackupNestingDepth = 12;
-  static const int maxBackupCollectionEntries = 100000;
-  static const int maxBackupEntityCount = 10000;
-  static const int maxBackupDays = 100000;
-  static const int maxBackupSlotsPerDay = 144;
-  static const int maxBackupTotalSlotEntries = 500000;
   static const String _scheduleOverwriteJournalKey =
       'schedule_overwrite_transaction_journal';
 
@@ -2114,28 +2079,11 @@ class TimeProvider with ChangeNotifier {
   /// 将日期 key 规范化为 yyyy-MM-dd 格式。
   /// 兼容旧版本不补零的存储格式（如 "2024-7-24" → "2024-07-24"），
   /// 避免升级后旧数据读取不到。
-  static String _normalizeDateKey(String key) {
-    final parts = key.split('-');
-    if (parts.length == 3) {
-      final year = parts[0];
-      final month = int.tryParse(parts[1]);
-      final day = int.tryParse(parts[2]);
-      if (month != null && day != null) {
-        final normalized =
-            '$year-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
-        if (normalized != key) return normalized;
-      }
-    }
-    return key;
-  }
+  static String _normalizeDateKey(String key) =>
+      normalizeScheduleDateKey(key);
 
   /// 安全解析 JSON 中的整数，避免 `as int` 对 null/非数字值崩溃
-  static int? _parseInt(dynamic value) {
-    if (value is int) return value;
-    if (value is double) return value.toInt();
-    if (value is String) return int.tryParse(value);
-    return null;
-  }
+  static int? _parseInt(dynamic value) => parseLooseInt(value);
 
   void previousDay() {
     if (!_allowScheduleNavigation()) return;
@@ -9641,7 +9589,7 @@ class TimeProvider with ChangeNotifier {
     }
   }
 
-  _ParsedBackup _parseBackupRoot(String jsonStr) {
+  ParsedBackup _parseBackupRoot(String jsonStr) {
     final byteLength = utf8.encode(jsonStr).length;
     if (byteLength > backupMaxFileBytes) {
       throw FormatException(
@@ -9656,40 +9604,40 @@ class TimeProvider with ChangeNotifier {
     } on FormatException {
       throw const FormatException('备份文件不是有效的 JSON');
     }
-    _validateBackupTree(decoded, '根节点', 0);
-    final data = _backupMap(decoded, '根节点');
+    validateBackupTree(decoded, '根节点', 0);
+    final data = backupMap(decoded, '根节点');
 
     final version = data['version'];
     if (version != null) {
-      if (!_isBackupWholeNumber(version)) {
-        _invalidBackup('.version', '必须是整数');
+      if (!isBackupWholeNumber(version)) {
+        invalidBackup('.version', '必须是整数');
       }
-      final versionNumber = _backupInt(version);
-      if (versionNumber == null) _invalidBackup('.version', '格式无效');
+      final versionNumber = backupInt(version);
+      if (versionNumber == null) invalidBackup('.version', '格式无效');
       if (versionNumber > backupVersion) {
         throw FormatException('备份版本过新（v$versionNumber），请先升级 App');
       }
     }
     final exportedAt = data['exportedAt'];
     if (exportedAt != null && exportedAt is! String) {
-      _invalidBackup('.exportedAt', '必须是字符串');
+      invalidBackup('.exportedAt', '必须是字符串');
     }
 
-    final rawCategories = _backupList(data, 'categories', '.categories');
-    final rawDailySlots = _backupMap(data['dailySlots'], '.dailySlots');
-    _checkBackupCount(
+    final rawCategories = backupList(data, 'categories', '.categories');
+    final rawDailySlots = backupMap(data['dailySlots'], '.dailySlots');
+    checkBackupCount(
         rawCategories.length, maxBackupEntityCount, '.categories');
-    _checkBackupCount(rawDailySlots.length, maxBackupDays, '.dailySlots');
+    checkBackupCount(rawDailySlots.length, maxBackupDays, '.dailySlots');
 
     final parsedCategories = <Category>[];
     for (var i = 0; i < rawCategories.length; i++) {
       final path = '.categories[$i]';
-      final map = _backupMap(rawCategories[i], path);
-      _validateCategoryMap(map, path);
+      final map = backupMap(rawCategories[i], path);
+      validateCategoryMap(map, path);
       try {
         parsedCategories.add(Category.fromJson(map));
       } catch (_) {
-        _invalidBackup(path, '内容无效');
+        invalidBackup(path, '内容无效');
       }
     }
     final rawParsedCategories = List<Category>.from(parsedCategories);
@@ -9715,8 +9663,8 @@ class TimeProvider with ChangeNotifier {
     );
 
     final rawDeletedRelations =
-        _backupList(data, 'deletedRelations', '.deletedRelations');
-    _checkBackupCount(
+        backupList(data, 'deletedRelations', '.deletedRelations');
+    checkBackupCount(
       rawDeletedRelations.length,
       maxBackupEntityCount,
       '.deletedRelations',
@@ -9724,30 +9672,30 @@ class TimeProvider with ChangeNotifier {
     final parsedDeletedRelations = <DeletedEventRelation>[];
     for (var i = 0; i < rawDeletedRelations.length; i++) {
       final path = '.deletedRelations[$i]';
-      final map = _backupMap(rawDeletedRelations[i], path);
-      _validateDeletedRelationMap(map, path);
+      final map = backupMap(rawDeletedRelations[i], path);
+      validateDeletedRelationMap(map, path);
       try {
         parsedDeletedRelations.add(DeletedEventRelation.fromJson(map));
       } catch (_) {
-        _invalidBackup(path, '内容无效');
+        invalidBackup(path, '内容无效');
       }
     }
 
-    final rawTargets = _backupList(data, 'targets', '.targets');
-    _checkBackupCount(rawTargets.length, maxBackupEntityCount, '.targets');
+    final rawTargets = backupList(data, 'targets', '.targets');
+    checkBackupCount(rawTargets.length, maxBackupEntityCount, '.targets');
     final parsedTargets = <Target>[];
     for (var i = 0; i < rawTargets.length; i++) {
       final path = '.targets[$i]';
-      final map = _backupMap(rawTargets[i], path);
-      _validateTargetMap(map, path);
+      final map = backupMap(rawTargets[i], path);
+      validateTargetMap(map, path);
       try {
         parsedTargets.add(Target.fromJson(map));
       } catch (_) {
-        _invalidBackup(path, '内容无效');
+        invalidBackup(path, '内容无效');
       }
     }
 
-    _validateDailySlots(rawDailySlots, '.dailySlots');
+    validateDailySlots(rawDailySlots, '.dailySlots');
     final parsedDailySlots = <String, List<TimeSlot>>{};
     _loadDailySlotsFromJson(
       rawDailySlots,
@@ -9756,8 +9704,8 @@ class TimeProvider with ChangeNotifier {
     );
 
     final rawTemplates =
-        _backupList(data, 'scheduleTemplates', '.scheduleTemplates');
-    _checkBackupCount(
+        backupList(data, 'scheduleTemplates', '.scheduleTemplates');
+    checkBackupCount(
       rawTemplates.length,
       maxBackupEntityCount,
       '.scheduleTemplates',
@@ -9765,34 +9713,34 @@ class TimeProvider with ChangeNotifier {
     final parsedTemplates = <ScheduleTemplate>[];
     for (var i = 0; i < rawTemplates.length; i++) {
       final path = '.scheduleTemplates[$i]';
-      final map = _backupMap(rawTemplates[i], path);
-      _validateTemplateMap(map, path);
+      final map = backupMap(rawTemplates[i], path);
+      validateTemplateMap(map, path);
       try {
         parsedTemplates.add(ScheduleTemplate.fromJson(map));
       } catch (_) {
-        _invalidBackup(path, '内容无效');
+        invalidBackup(path, '内容无效');
       }
     }
 
     final parsedIgnored = <String, Set<String>>{};
     final rawIgnored = data['ignoredCalendarImports'];
     if (rawIgnored != null) {
-      final ignored = _backupMap(rawIgnored, '.ignoredCalendarImports');
-      _checkBackupCount(
+      final ignored = backupMap(rawIgnored, '.ignoredCalendarImports');
+      checkBackupCount(
         ignored.length,
         maxBackupDays,
         '.ignoredCalendarImports',
       );
       for (final entry in ignored.entries) {
         final path = '.ignoredCalendarImports.${entry.key}';
-        final dateKey = _validateBackupDateKey(entry.key, path);
-        if (entry.value is! List) _invalidBackup(path, '必须是字符串数组');
+        final dateKey = validateBackupDateKey(entry.key, path);
+        if (entry.value is! List) invalidBackup(path, '必须是字符串数组');
         final ids = entry.value as List;
-        _checkBackupCount(ids.length, maxBackupCollectionEntries, path);
+        checkBackupCount(ids.length, maxBackupCollectionEntries, path);
         final parsedIds = <String>{};
         for (var i = 0; i < ids.length; i++) {
           if (ids[i] is! String) {
-            _invalidBackup('$path[$i]', '必须是字符串');
+            invalidBackup('$path[$i]', '必须是字符串');
           }
           parsedIds.add(ids[i] as String);
         }
@@ -9800,17 +9748,17 @@ class TimeProvider with ChangeNotifier {
       }
     }
 
-    final parsedPending = _parseBackupDateList(
+    final parsedPending = parseBackupDateList(
       data,
       'pendingSyncDates',
       '.pendingSyncDates',
     );
-    final parsedGiteePending = _parseBackupDateList(
+    final parsedGiteePending = parseBackupDateList(
       data,
       'pendingGiteeSyncDates',
       '.pendingGiteeSyncDates',
     );
-    final parsedGooglePending = _parseBackupDateList(
+    final parsedGooglePending = parseBackupDateList(
       data,
       'pendingGoogleSyncDates',
       '.pendingGoogleSyncDates',
@@ -9830,7 +9778,7 @@ class TimeProvider with ChangeNotifier {
       desktop: isDesktopPlatform,
     );
 
-    return _ParsedBackup(
+    return ParsedBackup(
       exportedAt: exportedAt as String?,
       rawCategoryCount: rawCategories.length,
       categories: canonicalCategories,
@@ -9839,7 +9787,7 @@ class TimeProvider with ChangeNotifier {
       dailySlots: parsedDailySlots,
       templates: parsedTemplates,
       ignoredCalendarImports: parsedIgnored,
-      pendingGiteeOwners: _parseBackupGiteeOwners(data),
+      pendingGiteeOwners: parseBackupGiteeOwners(data),
       pendingGiteeDates: hasSplitPendingState
           ? parsedGiteePending
           : legacyPendingState.giteeDates,
@@ -9849,7 +9797,7 @@ class TimeProvider with ChangeNotifier {
     );
   }
 
-  void _applyParsedBackup(_ParsedBackup backup) {
+  void _applyParsedBackup(ParsedBackup backup) {
     _categories = List<Category>.from(backup.categories);
     _partitionArchivedLast();
     _invalidateLabelCategoryIdCache();
@@ -9883,297 +9831,6 @@ class TimeProvider with ChangeNotifier {
       );
   }
 
-  List<dynamic> _backupList(
-    Map<String, dynamic> data,
-    String key,
-    String path,
-  ) {
-    final value = data[key];
-    if (value == null) return const <dynamic>[];
-    if (value is! List) _invalidBackup(path, '必须是数组');
-    return value;
-  }
-
-  Map<String, dynamic> _backupMap(dynamic value, String path) {
-    if (value is! Map) _invalidBackup(path, '必须是对象');
-    return Map<String, dynamic>.from(value);
-  }
-
-  Never _invalidBackup(String path, String message) {
-    throw FormatException('备份文件$path$message');
-  }
-
-  void _checkBackupCount(int count, int max, String path) {
-    if (count > max) _invalidBackup(path, '数量超过限制（最多 $max 项）');
-  }
-
-  void _validateBackupTree(dynamic value, String path, int depth) {
-    if (depth > maxBackupNestingDepth) {
-      _invalidBackup(path, '嵌套层级超过限制');
-    }
-    if (value is String) {
-      if (value.length > maxBackupStringLength) {
-        _invalidBackup(path, '字符串长度超过限制');
-      }
-      return;
-    }
-    if (value is List) {
-      _checkBackupCount(value.length, maxBackupCollectionEntries, path);
-      for (var i = 0; i < value.length; i++) {
-        _validateBackupTree(value[i], '$path[$i]', depth + 1);
-      }
-      return;
-    }
-    if (value is Map) {
-      _checkBackupCount(value.length, maxBackupCollectionEntries, path);
-      for (final entry in value.entries) {
-        if (entry.key is! String) _invalidBackup(path, '对象键必须是字符串');
-        _validateBackupTree(
-          entry.value,
-          '$path.${entry.key}',
-          depth + 1,
-        );
-      }
-    }
-  }
-
-  bool _isBackupNumber(dynamic value) {
-    if (value is num) return value.toDouble().isFinite;
-    if (value is String) {
-      final parsed = num.tryParse(value.trim());
-      return parsed != null && parsed.toDouble().isFinite;
-    }
-    return false;
-  }
-
-  bool _isBackupWholeNumber(dynamic value) {
-    if (value is int) return true;
-    if (value is num) {
-      return value.toDouble().isFinite && value == value.toInt();
-    }
-    if (value is String) return int.tryParse(value.trim()) != null;
-    return false;
-  }
-
-  int? _backupInt(dynamic value) {
-    if (!_isBackupNumber(value)) return null;
-    if (value is num) return value.toInt();
-    return num.tryParse((value as String).trim())?.toInt();
-  }
-
-  void _validateOptionalString(
-    Map<String, dynamic> map,
-    String key,
-    String path,
-  ) {
-    if (!map.containsKey(key) || map[key] == null) return;
-    if (map[key] is! String) _invalidBackup('$path.$key', '必须是字符串');
-  }
-
-  void _validateOptionalNumber(
-    Map<String, dynamic> map,
-    String key,
-    String path,
-  ) {
-    if (!map.containsKey(key) || map[key] == null) return;
-    if (!_isBackupNumber(map[key])) _invalidBackup('$path.$key', '必须是数字');
-  }
-
-  void _validateOptionalBool(
-    Map<String, dynamic> map,
-    String key,
-    String path,
-  ) {
-    if (!map.containsKey(key) || map[key] == null) return;
-    if (map[key] is! bool) _invalidBackup('$path.$key', '必须是布尔值');
-  }
-
-  void _validateOptionalStringList(
-    Map<String, dynamic> map,
-    String key,
-    String path,
-  ) {
-    if (!map.containsKey(key) || map[key] == null) return;
-    final value = map[key];
-    if (value is! List) _invalidBackup('$path.$key', '必须是字符串数组');
-    _checkBackupCount(value.length, maxBackupCollectionEntries, '$path.$key');
-    for (var i = 0; i < value.length; i++) {
-      if (value[i] is! String) {
-        _invalidBackup('$path.$key[$i]', '必须是字符串');
-      }
-    }
-  }
-
-  void _validateCategoryMap(Map<String, dynamic> map, String path) {
-    _validateOptionalString(map, 'id', path);
-    _validateOptionalString(map, 'name', path);
-    _validateOptionalNumber(map, 'color', path);
-    _validateOptionalStringList(map, 'subCategories', path);
-    _validateOptionalStringList(map, 'hiddenSubCategories', path);
-    _validateOptionalBool(map, 'archived', path);
-    _validateOptionalNumber(map, 'updatedAt', path);
-  }
-
-  void _validateDeletedRelationMap(Map<String, dynamic> map, String path) {
-    for (final key in ['categoryId', 'parentName', 'eventName']) {
-      if (map[key] is! String) _invalidBackup('$path.$key', '必须是字符串');
-    }
-    if (map['isParentEvent'] is! bool) {
-      _invalidBackup('$path.isParentEvent', '必须是布尔值');
-    }
-    if (!_isBackupNumber(map['deletedAt'])) {
-      _invalidBackup('$path.deletedAt', '必须是数字');
-    }
-  }
-
-  void _validateTargetMap(Map<String, dynamic> map, String path) {
-    for (final key in [
-      'id',
-      'name',
-      'categoryId',
-      'period',
-      'compareType',
-      'targetTime',
-      'startTime',
-      'endTime',
-    ]) {
-      _validateOptionalString(map, key, path);
-    }
-    for (final key in [
-      'type',
-      'color',
-      'durationHours',
-      'frequencyCount',
-      'updatedAt',
-    ]) {
-      _validateOptionalNumber(map, key, path);
-    }
-  }
-
-  void _validateTemplateMap(Map<String, dynamic> map, String path) {
-    _validateOptionalString(map, 'id', path);
-    _validateOptionalString(map, 'name', path);
-    _validateOptionalNumber(map, 'createdAt', path);
-    if (!map.containsKey('slots') || map['slots'] == null) return;
-    final rawSlots = map['slots'];
-    if (rawSlots is! List) _invalidBackup('$path.slots', '必须是数组');
-    _checkBackupCount(rawSlots.length, maxBackupSlotsPerDay, '$path.slots');
-    for (var i = 0; i < rawSlots.length; i++) {
-      final slotPath = '$path.slots[$i]';
-      final slot = _backupMap(rawSlots[i], slotPath);
-      _validateOptionalNumber(slot, 'i', slotPath);
-      _validateOptionalString(slot, 'l', slotPath);
-      _validateOptionalString(slot, 'cid', slotPath);
-      _validateOptionalNumber(slot, 'c', slotPath);
-    }
-  }
-
-  void _validateDailySlots(
-    Map<String, dynamic> slotsJson,
-    String path,
-  ) {
-    var totalEntries = 0;
-    for (final entry in slotsJson.entries) {
-      final dayPath = '$path.${entry.key}';
-      _validateBackupDateKey(entry.key, dayPath);
-      final rawSlots = entry.value;
-      if (rawSlots is! List) _invalidBackup(dayPath, '必须是数组，不能按空数组导入');
-      _checkBackupCount(
-        rawSlots.length,
-        maxBackupSlotsPerDay,
-        dayPath,
-      );
-      totalEntries += rawSlots.length;
-      if (totalEntries > maxBackupTotalSlotEntries) {
-        _invalidBackup(path, '时间块总数量超过限制');
-      }
-      final indexes = <int>{};
-      for (var i = 0; i < rawSlots.length; i++) {
-        final slotPath = '$dayPath[$i]';
-        final slot = _backupMap(rawSlots[i], slotPath);
-        if (!slot.containsKey('i') || !_isBackupWholeNumber(slot['i'])) {
-          _invalidBackup('$slotPath.i', '必须是整数');
-        }
-        final index = _backupInt(slot['i']);
-        if (index == null || index < 0 || index >= 144) {
-          _invalidBackup('$slotPath.i', '必须在 0 到 143 之间');
-        }
-        if (!indexes.add(index)) {
-          _invalidBackup('$slotPath.i', '同一天内不能重复');
-        }
-        _validateOptionalString(slot, 'l', slotPath);
-        _validateOptionalString(slot, 'cid', slotPath);
-        _validateOptionalString(slot, 'eid', slotPath);
-        _validateOptionalNumber(slot, 'c', slotPath);
-        _validateOptionalNumber(slot, 'ts', slotPath);
-        _validateOptionalBool(slot, 'fc', slotPath);
-        _validateOptionalBool(slot, 'del', slotPath);
-      }
-    }
-  }
-
-  String _validateBackupDateKey(dynamic value, String path) {
-    if (value is! String) _invalidBackup(path, '日期键必须是字符串');
-    final parts = value.split('-');
-    if (parts.length != 3) _invalidBackup(path, '日期格式无效');
-    final year = int.tryParse(parts[0]);
-    final month = int.tryParse(parts[1]);
-    final day = int.tryParse(parts[2]);
-    if (year == null || month == null || day == null) {
-      _invalidBackup(path, '日期格式无效');
-    }
-    if (year < 1 || year > 9999 || month < 1 || month > 12) {
-      _invalidBackup(path, '日期范围无效');
-    }
-    final date = DateTime(year, month, day);
-    if (date.year != year || date.month != month || date.day != day) {
-      _invalidBackup(path, '日期范围无效');
-    }
-    return _normalizeDateKey(value);
-  }
-
-  Set<String> _parseBackupDateList(
-    Map<String, dynamic> data,
-    String key,
-    String path,
-  ) {
-    final raw = _backupList(data, key, path);
-    _checkBackupCount(raw.length, maxBackupCollectionEntries, path);
-    final result = <String>{};
-    for (var i = 0; i < raw.length; i++) {
-      result.add(_validateBackupDateKey(raw[i], '$path[$i]'));
-    }
-    return result;
-  }
-
-  /// 解析备份里的待同步身份归属。
-  ///
-  /// 旧备份没有这个字段 → 返回空，那些日期恢复后按"归属未知"处理（不参与
-  /// 后台自动补推，只能手动全量同步）——fail-closed 是有意的，不能猜身份。
-  Map<String, Set<String>> _parseBackupGiteeOwners(Map<String, dynamic> data) {
-    const path = '.pendingGiteeSyncOwners';
-    final raw = data['pendingGiteeSyncOwners'];
-    if (raw == null) return <String, Set<String>>{};
-    if (raw is! Map) _invalidBackup(path, '必须是对象');
-    _checkBackupCount(raw.length, maxBackupCollectionEntries, path);
-    final result = <String, Set<String>>{};
-    raw.forEach((key, value) {
-      final dateKey = _validateBackupDateKey(key, path);
-      final codes = value is List ? value : <Object?>[value];
-      final owners = <String>{};
-      for (final code in codes) {
-        if (code is! String || code.trim().isEmpty) {
-          _invalidBackup('$path.$dateKey', '身份标识必须是非空字符串');
-        }
-        owners.add(code);
-      }
-      if (owners.isNotEmpty) result[dateKey] = owners;
-    });
-    return result;
-  }
-
-  /// 「临时」是首页的快捷入口分类，**只在本机存在**：不进入同步文档，
-  /// 避免新设备把本地默认/临时分类推到远端覆盖真实数据。
   bool _isTemporaryCategory(Category category) =>
       _categoryLabelKey(category.name) ==
       _categoryLabelKey(temporaryCategoryName);

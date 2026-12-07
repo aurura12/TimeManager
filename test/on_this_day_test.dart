@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/models/backup_models.dart';
 import 'package:time_manager/models/category.dart';
+import 'package:time_manager/services/backup_codec.dart';
 import 'package:time_manager/services/on_this_day_service.dart';
 
 /// 构造一个带记录的槽位 JSON
@@ -481,7 +482,7 @@ void main() {
       });
       addTearDown(provider.dispose);
 
-      final longLabel = 'x' * (TimeProvider.maxBackupStringLength + 1);
+      final longLabel = 'x' * (maxBackupStringLength + 1);
       await expectLater(
         provider.importBackupJson(jsonEncode({
           'categories': <dynamic>[],
@@ -495,7 +496,7 @@ void main() {
       );
 
       dynamic nested = 'x';
-      for (var i = 0; i <= TimeProvider.maxBackupNestingDepth; i++) {
+      for (var i = 0; i <= maxBackupNestingDepth; i++) {
         nested = {'next': nested};
       }
       await expectLater(

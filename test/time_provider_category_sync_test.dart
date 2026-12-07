@@ -10,6 +10,7 @@ import 'package:time_manager/models/sync_center_state.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/services/app_identity_service.dart';
 import 'package:time_manager/services/category_document_merge.dart';
+import 'package:time_manager/services/backup_codec.dart';
 import 'package:time_manager/services/category_gitee_service.dart';
 import 'package:time_manager/services/category_sync_dependencies.dart';
 import 'package:time_manager/services/schedule_gitee_service.dart';
@@ -495,7 +496,7 @@ void main() {
     addTearDown(provider.dispose);
 
     final backup = {
-      'version': TimeProvider.backupVersion,
+      'version': backupVersion,
       'categories': [
         Category(
           id: 'old-category',
