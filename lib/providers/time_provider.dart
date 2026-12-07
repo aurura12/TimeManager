@@ -45,6 +45,7 @@ import '../models/parsed_backup.dart';
 import '../services/app_log_service.dart';
 import '../services/backup_codec.dart';
 import '../services/schedule_check_planner.dart';
+import '../services/schedule_day_pull.dart';
 import '../services/local_store.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
@@ -4366,59 +4367,54 @@ class TimeProvider with ChangeNotifier {
     String dateKey, {
     required String userCode,
   }) async {
-    if (!_canContinueScheduleSync(userCode)) {
-      return (success: false, changed: false, sha: null);
-    }
-    final result = await _scheduleSyncDependencies.pullDay(
+    final existing = _days[dateKey];
+    final localEntries = existing == null
+        ? const <Map<String, dynamic>>[]
+        : ScheduleDayStore.encodeDay(existing);
+    final result = await pullScheduleDayInto(
+      dependencies: _scheduleSyncDependencies,
       token: token,
       dateKey: dateKey,
       userCode: userCode,
+      localEntries: localEntries,
+      canContinue: () => _canContinueScheduleSync(userCode),
     );
-    if (!_canContinueScheduleSync(userCode)) {
-      return (success: false, changed: false, sha: null);
-    }
-    if (result.notFound || !result.success || result.content == null) {
-      _appLogService.warning(
-        result.notFound
-            ? '日程拉取无数据：$dateKey'
-            : '日程拉取失败：$dateKey${result.error == null ? '' : '，${result.error}'}',
-        source: 'schedule_sync',
-      );
-      return (
-        success: false,
-        changed: false,
-        sha: null
-      ); // notFound/error 计入失败数
+    switch (result.failure) {
+      case ScheduleDayPullFailure.cancelled:
+        return (success: false, changed: false, sha: null);
+      case ScheduleDayPullFailure.notFound:
+        _appLogService.warning('日程拉取无数据：$dateKey', source: 'schedule_sync');
+        return (success: false, changed: false, sha: null);
+      case ScheduleDayPullFailure.requestFailed:
+        _appLogService.warning(
+          '日程拉取失败：$dateKey${result.error == null ? '' : '，${result.error}'}',
+          source: 'schedule_sync',
+        );
+        return (success: false, changed: false, sha: null);
+      case ScheduleDayPullFailure.invalidRemote:
+        // 远端含非法记录（如 l:null 空标签）：拒绝应用到本地，单日失败不中断整体。
+        _appLogService.warning(
+          '日程拉取拒绝：$dateKey 远端数据异常：${result.error}',
+          source: 'schedule_sync',
+        );
+        return (success: false, changed: false, sha: null);
+      case ScheduleDayPullFailure.none:
+        break;
     }
 
-    final remote = parseScheduleContent(result.content);
-    if (!remote.isValid) {
-      // 远端含非法记录（如 l:null 空标签）：拒绝应用到本地，单日失败不中断整体。
-      _appLogService.warning(
-        '日程拉取拒绝：$dateKey 远端数据异常：${remote.error}',
-        source: 'schedule_sync',
-      );
-      return (success: false, changed: false, sha: null);
-    }
+    // 拉取成功后才建当天槽位表，失败时不在内存里留下空日期。
     final daySlots = _days.ensure(dateKey);
-    final localEntries = ScheduleDayStore.encodeDay(daySlots);
-    // 双向合并：union + 同槽 ts 大者胜，与推送 mergeScheduleSlots 完全对称
-    final merged = mergeScheduleSlots(
-      localEntries: localEntries,
-      remoteEntries: remote.slots,
-    );
-    // 远端只是重新提交了等价内容时合并结果与本地完全相同：不标脏、不落盘、
-    // 不通知，也不写日志，避免每轮轮询都产生一次无意义的写入与 UI 噪音。
-    final changed = !scheduleSlotsEquivalent(merged, localEntries);
-    ScheduleDayStore.applyEntries(daySlots, merged);
-    if (!changed) {
+    ScheduleDayStore.applyEntries(daySlots, result.mergedEntries);
+    // 远端只是重新提交了等价内容时：不标脏、不落盘、不通知、不写日志，
+    // 避免每轮轮询都产生一次无意义的写入与 UI 噪音。
+    if (!result.changed) {
       return (success: true, changed: false, sha: result.sha);
     }
     _markSlotsDirty(dateKey);
     _targetStatsCache.invalidateDate(dateKey);
     _markFeishuPendingAfterRemoteApply(dateKey);
     _appLogService.info(
-      '日程拉取成功：$dateKey（远端 ${remote.slots.length} 条，合并后 ${merged.length} 条）',
+      '日程拉取成功：$dateKey（远端 ${result.remoteEntryCount} 条，合并后 ${result.mergedEntries.length} 条）',
       source: 'schedule_sync',
     );
     return (success: true, changed: true, sha: result.sha);
