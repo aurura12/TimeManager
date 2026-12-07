@@ -1,4 +1,4 @@
-import 'time_provider.dart';
+import '../models/time_point_status.dart';
 
 /// 目标统计数据缓存
 /// 缓存 _getTargetCountOnDate 和 getTimePointStatus 的计算结果

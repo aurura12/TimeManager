@@ -15,6 +15,7 @@ import 'dart:async';
 import '../models/target.dart';
 import '../models/target_state.dart';
 import '../models/target_progress.dart';
+import '../models/time_point_status.dart';
 import '../services/target_progress_calculator.dart';
 import '../models/schedule_template.dart';
 import '../models/schedule_template_state.dart';
@@ -57,8 +58,6 @@ import '../utils/schedule_date_key.dart';
 import '../utils/time_block_resize.dart';
 
 import '../theme/app_semantic_colors.dart';
-
-enum TimePointStatus { onTime, late, notDone }
 
 typedef DailyStatistics = ({double hours, int count});
 typedef _EventStatisticsKey = ({String label, String? categoryId});
