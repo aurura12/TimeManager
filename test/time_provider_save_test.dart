@@ -333,7 +333,6 @@ void main() {
     final (provider, store) = await _createProvider(
       localSaveDebounce: const Duration(hours: 1),
     );
-    final prefs = await SharedPreferences.getInstance();
     store.failKeys.add('categories');
     store.writeAttempts.clear();
 
