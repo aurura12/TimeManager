@@ -46,6 +46,7 @@ import '../services/backup_codec.dart';
 import '../services/schedule_check_planner.dart';
 import '../services/schedule_day_pull.dart';
 import '../services/schedule_day_push.dart';
+import '../services/category_id_remap.dart';
 import '../services/category_rename_propagation.dart';
 import '../services/schedule_diff_message.dart';
 import '../services/schedule_overwrite_journal.dart';
@@ -4725,7 +4726,7 @@ class TimeProvider
           normalizeCategoriesForStorage(localDoc.categories);
       final remoteCategoryNormalization =
           normalizeCategoriesForStorage(remoteDoc.categories);
-      final localIdRemap = _categoryIdRemapForCanonicalCategories(
+      final localIdRemap = buildCategoryIdRemap(
         localDoc.categories,
         merged.categories,
       );
@@ -4961,7 +4962,7 @@ class TimeProvider
       final remoteCategoryNormalization =
           normalizeCategoriesForStorage(remoteDoc.categories);
       final merged = mergeCategoryDocuments(local: localDoc, remote: remoteDoc);
-      final localIdRemap = _categoryIdRemapForCanonicalCategories(
+      final localIdRemap = buildCategoryIdRemap(
         localCategories,
         merged.categories,
       );
@@ -5032,7 +5033,7 @@ class TimeProvider
     }
     final previousCategories = List<Category>.from(_categories);
     final normalized = normalizeCategoriesForStorage(merged.categories);
-    final idRemap = _categoryIdRemapForCanonicalCategories(
+    final idRemap = buildCategoryIdRemap(
       previousCategories,
       normalized.categories,
     );
@@ -7248,6 +7249,12 @@ class TimeProvider
 
   static String _categoryLabelKey(String value) => categoryLabelKey(value);
 
+  bool _hasCategoryNameConflict(
+    Iterable<Category> left,
+    Iterable<Category> right,
+  ) =>
+      CategoryState.hasNameConflict(left, right);
+
   Category _normalizeCategoryForStorage(Category category) =>
       CategoryState.normalize(category);
 
@@ -7257,134 +7264,6 @@ class TimeProvider
       if (left[i] != right[i]) return false;
     }
     return true;
-  }
-
-  String _resolveCategoryId(
-    String categoryId,
-    Map<String, String> remap,
-  ) {
-    var current = categoryId;
-    final visited = <String>{};
-    while (visited.add(current) && remap.containsKey(current)) {
-      current = remap[current]!;
-    }
-    return current;
-  }
-
-  String? _remappedCategoryId(
-    String? categoryId,
-    Map<String, String> remap,
-  ) {
-    if (categoryId == null || categoryId.isEmpty) return categoryId;
-    final resolved = _resolveCategoryId(categoryId, remap);
-    // 防止格式错误的历史数据产生空目标，误把有效引用抹掉。分类规范化器
-    // 也会阻止这种情况，但这里的兜底可以保护所有引用迁移调用点。
-    return resolved.isEmpty ? categoryId : resolved;
-  }
-
-  Map<String, String> _categoryIdRemapForCanonicalCategories(
-    Iterable<Category> previous,
-    Iterable<Category> canonical,
-  ) {
-    final winnerByName = <String, String>{};
-    for (final category in canonical) {
-      final key = _categoryLabelKey(category.name);
-      if (key.isNotEmpty) winnerByName[key] = category.id;
-    }
-
-    final remap = <String, String>{};
-    for (final category in previous) {
-      if (category.id.isEmpty) continue;
-      final winnerId = winnerByName[_categoryLabelKey(category.name)];
-      if (winnerId != null && winnerId.isNotEmpty && winnerId != category.id) {
-        remap[category.id] = winnerId;
-      }
-    }
-    return remap.map(
-      (id, target) => MapEntry(id, _resolveCategoryId(target, remap)),
-    )..removeWhere((id, target) => id == target);
-  }
-
-  bool _hasCategoryNameConflict(
-    Iterable<Category> left,
-    Iterable<Category> right,
-  ) =>
-      CategoryState.hasNameConflict(left, right);
-
-  bool _remapCategoryIdsInSlots(
-    Map<String, List<TimeSlot>> dailySlots,
-    Map<String, String> remap,
-  ) {
-    var changed = false;
-    for (final daySlots in dailySlots.values) {
-      for (final slot in daySlots) {
-        final mapped = _remappedCategoryId(slot.categoryId, remap);
-        if (mapped != slot.categoryId) {
-          slot.categoryId = mapped;
-          changed = true;
-        }
-      }
-    }
-    return changed;
-  }
-
-  bool _remapCategoryIdsInTargets(
-    List<Target> targets,
-    Map<String, String> remap,
-  ) {
-    var changed = false;
-    for (var i = 0; i < targets.length; i++) {
-      final target = targets[i];
-      final mapped = _remappedCategoryId(target.categoryId, remap);
-      if (mapped != target.categoryId && mapped != null) {
-        targets[i] = target.copyWith(categoryId: mapped);
-        changed = true;
-      }
-    }
-    return changed;
-  }
-
-  bool _remapCategoryIdsInTemplates(
-    List<ScheduleTemplate> templates,
-    Map<String, String> remap,
-  ) {
-    var changed = false;
-    for (var i = 0; i < templates.length; i++) {
-      final template = templates[i];
-      var templateChanged = false;
-      final slots = template.slots.map((slot) {
-        final mapped = _remappedCategoryId(slot.categoryId, remap);
-        if (mapped == slot.categoryId) return slot;
-        templateChanged = true;
-        return TemplateSlot(
-          index: slot.index,
-          label: slot.label,
-          categoryId: mapped,
-          colorArgb: slot.colorArgb,
-        );
-      }).toList();
-      if (templateChanged) {
-        templates[i] = template.copyWith(slots: slots);
-        changed = true;
-      }
-    }
-    return changed;
-  }
-
-  bool _remapCategoryIdsInDeletedRelations(
-    List<DeletedEventRelation> relations,
-    Map<String, String> remap,
-  ) {
-    var changed = false;
-    for (var i = 0; i < relations.length; i++) {
-      final relation = relations[i];
-      final mapped = _remappedCategoryId(relation.categoryId, remap);
-      if (mapped != relation.categoryId && mapped != null) {
-        relations[i] = relation.copyWith(categoryId: mapped);
-        changed = true;
-      }
-    }
-    return changed;
   }
 
   bool _remapCategoryExpandStates(Map<String, String> remap) {
@@ -7409,11 +7288,11 @@ class TimeProvider
   }) {
     if (remap.isEmpty) return false;
     final slotsChanged =
-        _days.remapCategoryIds((id) => _remappedCategoryId(id, remap));
-    final targetsChanged = _remapCategoryIdsInTargets(_targets, remap);
-    final templatesChanged = _remapCategoryIdsInTemplates(_templates, remap);
+        _days.remapCategoryIds((id) => remappedCategoryId(id, remap));
+    final targetsChanged = remapCategoryIdsInTargets(_targets, remap);
+    final templatesChanged = remapCategoryIdsInTemplates(_templates, remap);
     final relationsChanged =
-        _remapCategoryIdsInDeletedRelations(_deletedRelations, remap);
+        remapCategoryIdsInDeletedRelations(_deletedRelations, remap);
     final expandStatesChanged = _remapCategoryExpandStates(remap);
 
     if (slotsChanged) _markAllSlotsDirty();
@@ -8436,7 +8315,7 @@ class TimeProvider
         updatedAt: DateTime.now().millisecondsSinceEpoch,
       ));
     }
-    final categoryIdRemap = _categoryIdRemapForCanonicalCategories(
+    final categoryIdRemap = buildCategoryIdRemap(
       rawParsedCategories,
       canonicalCategories,
     );
@@ -8543,10 +8422,10 @@ class TimeProvider
       '.pendingGoogleSyncDates',
     );
 
-    _remapCategoryIdsInSlots(parsedDailySlots, categoryIdRemap);
-    _remapCategoryIdsInTargets(parsedTargets, categoryIdRemap);
-    _remapCategoryIdsInTemplates(parsedTemplates, categoryIdRemap);
-    _remapCategoryIdsInDeletedRelations(
+    remapCategoryIdsInSlots(parsedDailySlots, categoryIdRemap);
+    remapCategoryIdsInTargets(parsedTargets, categoryIdRemap);
+    remapCategoryIdsInTemplates(parsedTemplates, categoryIdRemap);
+    remapCategoryIdsInDeletedRelations(
       parsedDeletedRelations,
       categoryIdRemap,
     );
@@ -8784,7 +8663,7 @@ class TimeProvider
     _categories
       ..clear()
       ..addAll(normalizedCategories.categories);
-    final categoryIdRemap = _categoryIdRemapForCanonicalCategories(
+    final categoryIdRemap = buildCategoryIdRemap(
       previousCategories,
       _categories,
     );
