@@ -61,10 +61,12 @@ import '../models/google_calendar_user.dart';
 import '../services/app_user_identity_store.dart';
 import '../services/app_identity_service.dart';
 import '../services/sync_status_coordinator.dart';
+import '../services/target_history_service.dart';
 import '../services/target_stats_service.dart';
 import '../utils/schedule_view_dates.dart';
 import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
+import '../utils/time_parsing.dart';
 
 import '../contracts/schedule_query.dart';
 import '../contracts/category_sidebar_view.dart';
@@ -1588,6 +1590,12 @@ class TimeProvider
 
   @override
   int get targetStatsRevision => _targetStats.revision;
+
+  late final TargetHistoryService _targetHistory = TargetHistoryService(
+    slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
+    recordedDateKeys: () => _days.dateKeys,
+    slotMatchesTarget: slotMatchesTarget,
+  );
 
   // --- 统计缓存 ---
   String? _statsCacheKey;
@@ -9447,80 +9455,9 @@ class TimeProvider
       _targetStats.persistenceDays(target);
 
   // 获取目标的历史记录，合并连续时间块
-  Map<String, List<String>> getTargetHistory(Target target) {
-    Map<String, List<String>> history = {};
+  Map<String, List<String>> getTargetHistory(Target target) =>
+      _targetHistory.build(target);
 
-    // 1. 找出所有包含该目标记录的日期
-    List<String> validDates = _days.dateKeys.where((dateKey) {
-      return _days[dateKey]!.any((s) => slotMatchesTarget(s, target));
-    }).toList();
-
-    // 2. 按日期倒序排列 (最新的在前面)
-    validDates.sort((a, b) {
-      DateTime? dA = _parseDateKey(a);
-      DateTime? dB = _parseDateKey(b);
-      if (dA == null || dB == null) return 0;
-      return dB.compareTo(dA);
-    });
-
-    // 3. 生成时间段字符串
-    for (String dateKey in validDates) {
-      List<TimeSlot>? daySlots = _days[dateKey];
-      if (daySlots == null) continue;
-
-      List<String> ranges = [];
-      int? startIdx;
-      int? endIdx;
-
-      for (int i = 0; i < daySlots.length; i++) {
-        bool isTarget = slotMatchesTarget(daySlots[i], target);
-        if (isTarget) {
-          startIdx ??= i;
-          endIdx = i;
-        } else {
-          if (startIdx != null) {
-            ranges.add(_formatRange(startIdx, endIdx!));
-            startIdx = null;
-            endIdx = null;
-          }
-        }
-      }
-      // 处理一天结束时的最后一段
-      if (startIdx != null) {
-        ranges.add(_formatRange(startIdx, endIdx!));
-      }
-
-      if (ranges.isNotEmpty) {
-        DateTime? date = _parseDateKey(dateKey);
-        if (date != null) {
-          String formattedDate =
-              "${date.year}.${date.month.toString().padLeft(2, '0')}.${date.day.toString().padLeft(2, '0')}";
-          history[formattedDate] = ranges;
-        }
-      }
-    }
-    return history;
-  }
-
-  DateTime? _parseDateKey(String dateKey) => parseScheduleDateKey(dateKey);
-
-  String _formatRange(int startIdx, int endIdx) {
-    int startH = startIdx ~/ 6;
-    int startM = (startIdx % 6) * 10;
-    // endIdx 是闭区间，结束时间是 endIdx + 1 个格子的开始时间
-    int endTotalIdx = endIdx + 1;
-    int endH = endTotalIdx ~/ 6;
-    int endM = (endTotalIdx % 6) * 10;
-
-    String startStr =
-        "${startH.toString().padLeft(2, '0')}:${startM.toString().padLeft(2, '0')}";
-    String endStr =
-        "${endH.toString().padLeft(2, '0')}:${endM.toString().padLeft(2, '0')}";
-    // 特殊处理 24:00
-    if (endH == 24 && endM == 0) endStr = "24:00";
-
-    return "$startStr~$endStr";
-  }
 
   // 兼容旧调用方，所有端的数值与状态统一走相同周期解析。
   double calculateTargetProgress(Target target) =>
@@ -9915,7 +9852,7 @@ class TimeProvider
         }
         entries.add(SearchRecordEntry(
           label: label,
-          timeRange: _formatRange(startIdx, i - 1),
+          timeRange: formatSlotRange(startIdx, i - 1),
           color: color,
           durationMinutes: (i - startIdx) * 10,
         ));
