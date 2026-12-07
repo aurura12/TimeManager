@@ -51,8 +51,7 @@ class ScheduleDayStore {
   }
 
   /// 取某天的槽位，没有就生成一张空表并放入存储。
-  List<TimeSlot> ensure(String dateKey) =>
-      _days.putIfAbsent(dateKey, emptyDay);
+  List<TimeSlot> ensure(String dateKey) => _days.putIfAbsent(dateKey, emptyDay);
 
   /// 把每一格的分类引用按 [resolve] 重映射；返回是否真的改过。
   ///
@@ -169,8 +168,7 @@ class ScheduleDayStore {
     Map<String, dynamic> slotsJson, {
     void Function(String message, Object error, StackTrace stack)? onError,
   }) =>
-      decodeInto(_days, slotsJson,
-          strict: false, onError: onError);
+      decodeInto(_days, slotsJson, strict: false, onError: onError);
 
   /// 解析每日时间块 JSON 并写入 [target]。
   ///

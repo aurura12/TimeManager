@@ -615,7 +615,6 @@ class _ScheduleOverwriteJournal {
 }
 
 class TimeProvider with ChangeNotifier {
-
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -627,8 +626,7 @@ class TimeProvider with ChangeNotifier {
       category_labels.temporaryCategoryName;
 
   /// 已删除事件的聚合展示名，禁止作为真实分类或子事件名
-  static const String deletedCategoryName =
-      category_labels.deletedCategoryName;
+  static const String deletedCategoryName = category_labels.deletedCategoryName;
 
   static bool isReservedCategoryLabel(String label) =>
       category_labels.isReservedCategoryLabel(label);
@@ -1552,8 +1550,7 @@ class TimeProvider with ChangeNotifier {
   final CategoryState _categoryState = CategoryState();
   List<Category> get _categories => _categoryState.categories;
   set _categories(List<Category> value) => _categoryState.categories = value;
-  Map<String, int> get _deletedCategories =>
-      _categoryState.deletedCategories;
+  Map<String, int> get _deletedCategories => _categoryState.deletedCategories;
   Map<String, bool> get _categoryExpandStates => _categoryState.expandStates;
   set _categoryExpandStates(Map<String, bool> value) =>
       _categoryState.expandStates = value;
@@ -2088,8 +2085,7 @@ class TimeProvider with ChangeNotifier {
   /// 将日期 key 规范化为 yyyy-MM-dd 格式。
   /// 兼容旧版本不补零的存储格式（如 "2024-7-24" → "2024-07-24"），
   /// 避免升级后旧数据读取不到。
-  static String _normalizeDateKey(String key) =>
-      normalizeScheduleDateKey(key);
+  static String _normalizeDateKey(String key) => normalizeScheduleDateKey(key);
 
   /// 安全解析 JSON 中的整数，避免 `as int` 对 null/非数字值崩溃
   static int? _parseInt(dynamic value) => parseLooseInt(value);
@@ -3172,65 +3168,45 @@ class TimeProvider with ChangeNotifier {
         }
       }
 
-      final pendingKinds = <String, String>{
-        ...?previousManifest?.pendingKinds,
-      };
-      pendingKinds.removeWhere((dateKey, _) => !allDates.contains(dateKey));
-      var localChanged = false;
-      final failedDetails = <String>[];
+      // 分支判断都在计划器里，这里只执行副作用。
+      final plan = planScheduleCheckOutcome(
+        inspectOrder: inspectList,
+        inspected: inspected,
+        previousPendingKinds: previousManifest?.pendingKinds ?? const {},
+        knownDates: allDates,
+        revisionsAtStart: revisionsAtStart,
+        currentRevisions: _scheduleGiteeDateRevisions,
+        // 检查过程中如果用户编辑了新日期，不能让本次检查覆盖它的缓存事实。
+        // 这些日期会在下一次检查中继续作为增量目标。
+        stillPendingDates: <String>{
+          ...pendingGiteeSyncDates,
+          ..._pendingScheduleGiteeDateKeys,
+        },
+        remoteShaByDate: remoteShaByDate,
+        remoteDates: remoteDates,
+      );
+      final pendingKinds = plan.pendingKinds;
+      final localChanged = plan.localChanged;
+      final failedDetails = plan.failures;
+      remoteShaByDate
+        ..clear()
+        ..addAll(plan.remoteShaByDate);
 
-      for (final dateKey in inspectList) {
-        final result = inspected[dateKey];
-        if (result == null) continue;
-        pendingKinds.remove(dateKey);
-        if (result.error != null) {
-          pendingKinds[dateKey] = 'error';
-          failedDetails.add('$dateKey：${result.error}');
-          continue;
-        }
-
-        final revisionChanged = (_scheduleGiteeDateRevisions[dateKey] ?? 0) !=
-            revisionsAtStart[dateKey];
-        if (revisionChanged) {
-          pendingKinds[dateKey] = 'upload';
-          _markScheduleGiteePendingWithoutScheduling(dateKey);
-          continue;
-        }
-
-        if (result.pendingKind != null) {
-          pendingKinds[dateKey] = result.pendingKind!;
-          _markScheduleGiteePendingWithoutScheduling(dateKey);
-          continue;
-        }
-
-        if (result.remoteAuthoritativeEntries != null) {
-          final daySlots =
-              _days.ensure(dateKey);
-          _applyScheduleEntriesToSlots(
-            daySlots,
-            result.remoteAuthoritativeEntries!,
-          );
-          _markSlotsDirty(dateKey);
-          _targetStatsCache.invalidateDate(dateKey);
-          _markFeishuPendingAfterRemoteApply(dateKey);
-          localChanged = true;
-        }
+      for (final dateKey in plan.pendingUploadDates) {
+        _markScheduleGiteePendingWithoutScheduling(dateKey);
+      }
+      for (final apply in plan.applyEntries) {
+        final daySlots = _days.ensure(apply.dateKey);
+        _applyScheduleEntriesToSlots(daySlots, apply.entries);
+        _markSlotsDirty(apply.dateKey);
+        _targetStatsCache.invalidateDate(apply.dateKey);
+        _markFeishuPendingAfterRemoteApply(apply.dateKey);
+      }
+      for (final dateKey in plan.clearPendingDates) {
         _clearScheduleGiteePendingWithoutScheduling(
           dateKey,
           userCode: selectedUserCode,
         );
-        if (result.remoteSha != null && remoteDates.contains(dateKey)) {
-          remoteShaByDate[dateKey] = result.remoteSha!;
-        }
-      }
-
-      // 检查过程中如果用户编辑了新日期，不能让本次检查覆盖它的缓存事实。
-      // 这些日期会在下一次检查中继续作为增量目标。
-      for (final dateKey in <String>{
-        ...pendingGiteeSyncDates,
-        ..._pendingScheduleGiteeDateKeys,
-      }) {
-        pendingKinds.putIfAbsent(dateKey, () => 'upload');
       }
 
       if (localChanged) _syncDirty = true;
@@ -7200,7 +7176,8 @@ class TimeProvider with ChangeNotifier {
 
   List<TemplateSlot> _recordedSlotsFromDay(List<TimeSlot> slotList,
       {bool excludeCalendar = false}) {
-    return ScheduleDayStore.encodeDay(slotList, excludeCalendar: excludeCalendar)
+    return ScheduleDayStore.encodeDay(slotList,
+            excludeCalendar: excludeCalendar)
         .map((m) => TemplateSlot(
               index: _parseInt(m['i']) ?? 0,
               label: m['l'] as String? ?? '',
@@ -9101,8 +9078,7 @@ class TimeProvider with ChangeNotifier {
 
     final rawCategories = backupList(data, 'categories', '.categories');
     final rawDailySlots = backupMap(data['dailySlots'], '.dailySlots');
-    checkBackupCount(
-        rawCategories.length, maxBackupEntityCount, '.categories');
+    checkBackupCount(rawCategories.length, maxBackupEntityCount, '.categories');
     checkBackupCount(rawDailySlots.length, maxBackupDays, '.dailySlots');
 
     final parsedCategories = <Category>[];
@@ -9314,8 +9290,7 @@ class TimeProvider with ChangeNotifier {
   ///
   /// 首页只渲染未归档前缀，拖拽/删除用的下标就是完整列表下标；
   /// 远端文档允许归档项夹在中间，所以每次载入或合并后都要规整一次。
-  bool _partitionArchivedLast() =>
-      _categoryState.partitionArchivedLast();
+  bool _partitionArchivedLast() => _categoryState.partitionArchivedLast();
 
   bool _ensureTempCategory() => _categoryState.ensureTempCategory(
         nowMs: DateTime.now().millisecondsSinceEpoch,

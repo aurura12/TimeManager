@@ -109,3 +109,118 @@ Future<ScheduleCheckDateResult> checkScheduleDate({
     remoteSha: remoteSha,
   );
 }
+
+/// 需要把远端内容覆盖到本地的日期。
+class ScheduleCheckApply {
+  const ScheduleCheckApply({required this.dateKey, required this.entries});
+
+  final String dateKey;
+  final List<Map<String, dynamic>> entries;
+}
+
+/// 一次状态检查的落地计划。
+///
+/// 把「检查结果 + 检查期间本地是否又被编辑」翻译成需要执行的副作用清单：
+/// 哪些日期要标欠推、哪些要清欠推、哪些要用远端内容覆盖、哪些无法确认。
+/// 分支判断集中在这里，调用方只负责执行 I/O，便于单独测这些边界。
+class ScheduleCheckPlan {
+  const ScheduleCheckPlan({
+    required this.pendingKinds,
+    required this.pendingUploadDates,
+    required this.clearPendingDates,
+    required this.applyEntries,
+    required this.failures,
+    required this.remoteShaByDate,
+  });
+
+  /// 检查结束后要写入同步基线的「日期 → 欠同步种类」。
+  final Map<String, String> pendingKinds;
+
+  /// 需要标记为待上传的日期（本地新编辑抢先、或远端落后）。
+  final List<String> pendingUploadDates;
+
+  /// 已确认一致、可以解除待上传标记的日期。
+  final List<String> clearPendingDates;
+
+  /// 需要把远端内容写回本地的日期。
+  final List<ScheduleCheckApply> applyEntries;
+
+  /// 无法确认的日期（形如「2026-01-01：原因」）。
+  final List<String> failures;
+
+  /// 合并了本次检查结果后的远端 SHA 表，供写入基线。
+  final Map<String, String> remoteShaByDate;
+
+  bool get localChanged => applyEntries.isNotEmpty;
+}
+
+/// 根据检查结果算出落地计划。
+///
+/// [stillPendingDates] 是检查过程中新产生的待同步日期：用户可能刚编辑了新
+/// 日期，本次检查不能覆盖它的缓存事实，只能保守地记成欠推。
+ScheduleCheckPlan planScheduleCheckOutcome({
+  required List<String> inspectOrder,
+  required Map<String, ScheduleCheckDateResult> inspected,
+  required Map<String, String> previousPendingKinds,
+  required Set<String> knownDates,
+  required Map<String, int> revisionsAtStart,
+  required Map<String, int> currentRevisions,
+  required Set<String> stillPendingDates,
+  required Map<String, String> remoteShaByDate,
+  required Set<String> remoteDates,
+}) {
+  final pendingKinds = <String, String>{...previousPendingKinds}
+    ..removeWhere((dateKey, _) => !knownDates.contains(dateKey));
+  final pendingUploadDates = <String>[];
+  final clearPendingDates = <String>[];
+  final applyEntries = <ScheduleCheckApply>[];
+  final failures = <String>[];
+  final shaByDate = <String, String>{...remoteShaByDate};
+
+  for (final dateKey in inspectOrder) {
+    final result = inspected[dateKey];
+    if (result == null) continue;
+    pendingKinds.remove(dateKey);
+    if (result.error != null) {
+      pendingKinds[dateKey] = 'error';
+      failures.add('$dateKey：${result.error}');
+      continue;
+    }
+
+    final revisionChanged =
+        (currentRevisions[dateKey] ?? 0) != (revisionsAtStart[dateKey] ?? 0);
+    if (revisionChanged) {
+      pendingKinds[dateKey] = 'upload';
+      pendingUploadDates.add(dateKey);
+      continue;
+    }
+
+    if (result.pendingKind != null) {
+      pendingKinds[dateKey] = result.pendingKind!;
+      pendingUploadDates.add(dateKey);
+      continue;
+    }
+
+    final entries = result.remoteAuthoritativeEntries;
+    if (entries != null) {
+      applyEntries.add(ScheduleCheckApply(dateKey: dateKey, entries: entries));
+    }
+    clearPendingDates.add(dateKey);
+    if (result.remoteSha != null && remoteDates.contains(dateKey)) {
+      shaByDate[dateKey] = result.remoteSha!;
+    }
+  }
+
+  for (final dateKey in stillPendingDates) {
+    pendingKinds.putIfAbsent(dateKey, () => 'upload');
+  }
+
+  return ScheduleCheckPlan(
+    pendingKinds: pendingKinds,
+    pendingUploadDates: pendingUploadDates,
+    clearPendingDates: clearPendingDates,
+    applyEntries: applyEntries,
+    failures: failures,
+    remoteShaByDate: shaByDate,
+  );
+}
