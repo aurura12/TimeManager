@@ -47,6 +47,7 @@ import '../services/backup_codec.dart';
 import '../services/schedule_check_planner.dart';
 import '../services/schedule_day_pull.dart';
 import '../services/schedule_day_push.dart';
+import '../services/schedule_overwrite_journal.dart';
 import '../services/local_store.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
@@ -509,112 +510,6 @@ class _RemoteViewCacheEntry {
 
   final List<Map<String, dynamic>> entries;
   final DateTime fetchedAt;
-}
-
-class _SchedulePreferencesSnapshot {
-  const _SchedulePreferencesSnapshot(this.values);
-
-  final Map<String, Object?> values;
-
-  Map<String, dynamic> toJournalMap() => {
-        for (final entry in values.entries)
-          entry.key: {
-            'present': entry.value != null,
-            if (entry.value != null) 'value': entry.value,
-          },
-      };
-
-  static _SchedulePreferencesSnapshot? fromJournalMap(dynamic raw) {
-    try {
-      if (raw is! Map) return null;
-      final values = <String, Object?>{};
-      for (final rawEntry in raw.entries) {
-        final key = rawEntry.key;
-        final entry = rawEntry.value;
-        if (key is! String) return null;
-        if (entry is! Map || entry['present'] is! bool) return null;
-        final present = entry['present'] as bool;
-        final value = entry['value'];
-        if (present && value is! String && value is! List) return null;
-        if (value is List && !value.every((item) => item is String)) {
-          return null;
-        }
-        values[key] = present
-            ? (value is List ? List<Object?>.from(value) : value)
-            : null;
-      }
-      return _SchedulePreferencesSnapshot(values);
-    } catch (_) {
-      return null;
-    }
-  }
-}
-
-class _ScheduleOverwriteJournal {
-  const _ScheduleOverwriteJournal({
-    required this.phase,
-    required this.before,
-    required this.after,
-  });
-
-  static const prepared = 'prepared';
-  static const committed = 'committed';
-
-  final String phase;
-  final _SchedulePreferencesSnapshot before;
-  final _SchedulePreferencesSnapshot after;
-
-  String encode() => jsonEncode({
-        'version': 2,
-        'phase': phase,
-        'before': before.toJournalMap(),
-        'after': after.toJournalMap(),
-      });
-
-  _ScheduleOverwriteJournal withPhase(String nextPhase) {
-    return _ScheduleOverwriteJournal(
-      phase: nextPhase,
-      before: before,
-      after: after,
-    );
-  }
-
-  static _ScheduleOverwriteJournal? fromEncoded(String encoded) {
-    try {
-      final decoded = jsonDecode(encoded);
-      if (decoded is! Map) return null;
-      final phase = decoded['phase'];
-      if (phase is String &&
-          (phase == prepared || phase == committed) &&
-          decoded.containsKey('before') &&
-          decoded.containsKey('after')) {
-        final before = _SchedulePreferencesSnapshot.fromJournalMap(
-          decoded['before'],
-        );
-        final after = _SchedulePreferencesSnapshot.fromJournalMap(
-          decoded['after'],
-        );
-        if (before == null || after == null) return null;
-        return _ScheduleOverwriteJournal(
-          phase: phase,
-          before: before,
-          after: after,
-        );
-      }
-
-      // d240b77 wrote only the old values at the root. Treat such a log as a
-      // prepared transaction so an upgrade still rolls back safely.
-      final legacy = _SchedulePreferencesSnapshot.fromJournalMap(decoded);
-      if (legacy == null) return null;
-      return _ScheduleOverwriteJournal(
-        phase: prepared,
-        before: legacy,
-        after: legacy,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
 }
 
 class TimeProvider with ChangeNotifier {
@@ -8296,9 +8191,9 @@ class TimeProvider with ChangeNotifier {
         _scheduleOverwriteJournalCleanupPending = false;
         return true;
       }
-      final journal = _ScheduleOverwriteJournal.fromEncoded(encoded);
+      final journal = ScheduleOverwriteJournal.fromEncoded(encoded);
       if (journal == null ||
-          journal.phase != _ScheduleOverwriteJournal.committed ||
+          journal.phase != ScheduleOverwriteJournal.committed ||
           !_schedulePreferencesMatch(prefs, journal.after)) {
         _markInitializationFailed('覆盖日程提交日志与本地数据不一致');
         return false;
@@ -8350,14 +8245,14 @@ class TimeProvider with ChangeNotifier {
       _identityDataKey('pending_sync_dates'): allPendingDates,
     };
     final previous = _captureSchedulePreferences(prefs, replacement.keys);
-    final replacementSnapshot = _SchedulePreferencesSnapshot(replacement);
-    final preparedJournal = _ScheduleOverwriteJournal(
-      phase: _ScheduleOverwriteJournal.prepared,
+    final replacementSnapshot = SchedulePreferencesSnapshot(replacement);
+    final preparedJournal = ScheduleOverwriteJournal(
+      phase: ScheduleOverwriteJournal.prepared,
       before: previous,
       after: replacementSnapshot,
     );
     var journalWritten = false;
-    Future<void> rollbackOrBlock(_ScheduleOverwriteJournal journal) async {
+    Future<void> rollbackOrBlock(ScheduleOverwriteJournal journal) async {
       if (_isDisposed) return;
       if (!await _rollbackScheduleOverwriteJournal(prefs, journal)) {
         _markInitializationFailed('覆盖日程回滚无法确认本地数据，请重启应用恢复');
@@ -8395,14 +8290,14 @@ class TimeProvider with ChangeNotifier {
       // A process death after this point must keep the new disk snapshot,
       // rather than let startup restore the old one.
       final committedJournal = preparedJournal.withPhase(
-        _ScheduleOverwriteJournal.committed,
+        ScheduleOverwriteJournal.committed,
       );
       if (!await _writeScheduleOverwriteJournal(prefs, committedJournal)) {
         await rollbackOrBlock(preparedJournal);
         return false;
       }
       _scheduleSnapshotJournalPhaseObserver?.call(
-        _ScheduleOverwriteJournal.committed,
+        ScheduleOverwriteJournal.committed,
       );
       if (!snapshot.isStillValid()) {
         await rollbackOrBlock(committedJournal);
@@ -8418,7 +8313,7 @@ class TimeProvider with ChangeNotifier {
     }
 
     if (journalWritten) {
-      final journal = _ScheduleOverwriteJournal.fromEncoded(
+      final journal = ScheduleOverwriteJournal.fromEncoded(
         prefs.getString(_scheduleOverwriteJournalKey) ?? '',
       );
       if (journal != null) {
@@ -8430,7 +8325,7 @@ class TimeProvider with ChangeNotifier {
 
   Future<bool> _writeScheduleOverwriteJournal(
     LocalStore prefs,
-    _ScheduleOverwriteJournal journal,
+    ScheduleOverwriteJournal journal,
   ) async {
     final encoded = journal.encode();
     final written = await prefs.setString(
@@ -8443,7 +8338,7 @@ class TimeProvider with ChangeNotifier {
 
   bool _schedulePreferencesMatch(
     LocalStore prefs,
-    _SchedulePreferencesSnapshot snapshot,
+    SchedulePreferencesSnapshot snapshot,
   ) {
     return snapshot.values.entries.every(
       (entry) => _schedulePreferenceValuesEqual(
@@ -8455,13 +8350,13 @@ class TimeProvider with ChangeNotifier {
 
   Future<bool> _rollbackScheduleOverwriteJournal(
     LocalStore prefs,
-    _ScheduleOverwriteJournal journal,
+    ScheduleOverwriteJournal journal,
   ) async {
-    final prepared = journal.phase == _ScheduleOverwriteJournal.prepared
+    final prepared = journal.phase == ScheduleOverwriteJournal.prepared
         ? journal
-        : journal.withPhase(_ScheduleOverwriteJournal.prepared);
+        : journal.withPhase(ScheduleOverwriteJournal.prepared);
     try {
-      if (journal.phase == _ScheduleOverwriteJournal.committed &&
+      if (journal.phase == ScheduleOverwriteJournal.committed &&
           !_schedulePreferencesMatch(prefs, journal.after)) {
         debugPrint('覆盖快照回滚前发现磁盘已不是 committed 快照，保留恢复日志');
         return false;
@@ -8499,9 +8394,9 @@ class TimeProvider with ChangeNotifier {
       if (_isDisposed) return false;
       final encoded = prefs.getString(_scheduleOverwriteJournalKey);
       if (encoded == null) return false;
-      final journal = _ScheduleOverwriteJournal.fromEncoded(encoded);
+      final journal = ScheduleOverwriteJournal.fromEncoded(encoded);
       if (journal == null ||
-          journal.phase != _ScheduleOverwriteJournal.committed ||
+          journal.phase != ScheduleOverwriteJournal.committed ||
           !_schedulePreferencesMatch(prefs, journal.after)) {
         return false;
       }
@@ -8524,7 +8419,7 @@ class TimeProvider with ChangeNotifier {
   }) async {
     if (_isDisposed) return false;
     LocalStore? prefs;
-    _ScheduleOverwriteJournal? journal;
+    ScheduleOverwriteJournal? journal;
     try {
       prefs = await _store();
       if (_isDisposed) return false;
@@ -8534,9 +8429,9 @@ class TimeProvider with ChangeNotifier {
       }
       final encoded = prefs.getString(_scheduleOverwriteJournalKey);
       if (encoded == null) return true;
-      journal = _ScheduleOverwriteJournal.fromEncoded(encoded);
+      journal = ScheduleOverwriteJournal.fromEncoded(encoded);
       if (journal == null ||
-          journal.phase != _ScheduleOverwriteJournal.committed ||
+          journal.phase != ScheduleOverwriteJournal.committed ||
           !_schedulePreferencesMatch(prefs, journal.after)) {
         debugPrint('覆盖快照提交日志无法验证，保留日志供启动恢复');
         _markInitializationFailed('覆盖日程提交日志与本地数据不一致');
@@ -8587,7 +8482,7 @@ class TimeProvider with ChangeNotifier {
 
   Future<bool> _retainCommittedScheduleOverwriteJournal(
     LocalStore prefs,
-    _ScheduleOverwriteJournal journal,
+    ScheduleOverwriteJournal journal,
   ) async {
     try {
       return await _writeScheduleOverwriteJournal(prefs, journal);
@@ -8605,7 +8500,7 @@ class TimeProvider with ChangeNotifier {
     return removed && !prefs.containsKey(_scheduleOverwriteJournalKey);
   }
 
-  _SchedulePreferencesSnapshot _captureSchedulePreferences(
+  SchedulePreferencesSnapshot _captureSchedulePreferences(
     LocalStore prefs,
     Iterable<String> keys,
   ) {
@@ -8614,7 +8509,7 @@ class TimeProvider with ChangeNotifier {
       final value = prefs.get(key);
       values[key] = value is List ? List<Object?>.from(value) : value;
     }
-    return _SchedulePreferencesSnapshot(values);
+    return SchedulePreferencesSnapshot(values);
   }
 
   Future<bool> _writeSchedulePreference(
@@ -8635,7 +8530,7 @@ class TimeProvider with ChangeNotifier {
 
   Future<bool> _restoreSchedulePreferences(
     LocalStore prefs,
-    _SchedulePreferencesSnapshot snapshot,
+    SchedulePreferencesSnapshot snapshot,
   ) async {
     var restored = true;
     for (final entry in snapshot.values.entries) {
@@ -8674,12 +8569,12 @@ class TimeProvider with ChangeNotifier {
     if (_isDisposed) return;
     final encoded = prefs.getString(_scheduleOverwriteJournalKey);
     if (encoded == null) return;
-    final journal = _ScheduleOverwriteJournal.fromEncoded(encoded);
+    final journal = ScheduleOverwriteJournal.fromEncoded(encoded);
     if (journal == null) {
       throw StateError('覆盖日程恢复日志格式无效');
     }
 
-    if (journal.phase == _ScheduleOverwriteJournal.committed) {
+    if (journal.phase == ScheduleOverwriteJournal.committed) {
       // A committed journal is the source of truth after a crash between
       // memory publication and cleanup.  Never roll it back to old values.
       if (!_schedulePreferencesMatch(prefs, journal.after)) {
