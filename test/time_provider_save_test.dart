@@ -36,6 +36,12 @@ class _CountingPreferencesStore extends InMemorySharedPreferencesStore {
   int completedPendingWrites = 0;
   bool failNextSlotWrite = false;
 
+  /// 指定键的写入直接失败，用于模拟分组写入中途出错。
+  final Set<String> failKeys = <String>{};
+
+  /// 所有尝试过的写入键（含失败），用于断言分组是否被中止。
+  final List<String> writeAttempts = <String>[];
+
   void resetCounters() {
     slotWriteKeys.clear();
     slotWrites.clear();
@@ -44,6 +50,8 @@ class _CountingPreferencesStore extends InMemorySharedPreferencesStore {
 
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
+    writeAttempts.add(key);
+    if (failKeys.any(key.endsWith)) return false;
     final isSlots = key.endsWith('daily_slots');
     if (isSlots) {
       slotWriteKeys.add(key);
@@ -319,6 +327,39 @@ void main() {
     expect(store.completedSlotWrites, hasLength(1));
     final root = jsonDecode(store.completedSlotWrites.single);
     expect(root[_dateKey(provider.currentDate)], hasLength(2));
+  });
+
+  test('分类分组中途写入失败时保留脏标记，下一次补齐全部键', () async {
+    final (provider, store) = await _createProvider(
+      localSaveDebounce: const Duration(hours: 1),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    store.failKeys.add('categories');
+    store.writeAttempts.clear();
+
+    provider.addCategory(Category(
+      id: 'new',
+      name: '新分类',
+      color: const Color(0xFF2196F3),
+      updatedAt: 1,
+    ));
+    await provider.onAppBackgrounded();
+
+    // 首键失败后同组后续键不再尝试；脏标记保留，下一次会把整组重写。
+    expect(store.writeAttempts.any((key) => key.endsWith('categories')), isTrue);
+    expect(
+      store.writeAttempts.any((key) => key.endsWith('deleted_categories')),
+      isFalse,
+    );
+
+    store.writeAttempts.clear();
+    store.failKeys.clear();
+    await provider.onAppBackgrounded();
+    expect(store.writeAttempts.any((key) => key.endsWith('categories')), isTrue);
+    expect(
+      store.writeAttempts.any((key) => key.endsWith('deleted_categories')),
+      isTrue,
+    );
   });
 
   test('待同步队列落盘期间新增日期，下一次保存仍写出新增日期与身份归属', () async {
