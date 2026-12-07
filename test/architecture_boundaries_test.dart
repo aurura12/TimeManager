@@ -118,6 +118,28 @@ void main() {
     );
   });
 
+  test('目标统计卡片只依赖 TargetStatsQuery，不再引用 TimeProvider', () {
+    final source =
+        File('lib/widgets/target_stats_section.dart').readAsStringSync();
+    expect(
+      source.contains('TimeProvider'),
+      isFalse,
+      reason: '统计卡片只该通过 contracts/target_stats_query.dart 暴露的读取接口取数',
+    );
+    expect(
+      source.contains('contracts/target_stats_query.dart'),
+      isTrue,
+    );
+
+    final calendarSource =
+        File('lib/widgets/target_calendar_day.dart').readAsStringSync();
+    expect(
+      calendarSource.contains('TimeProvider'),
+      isFalse,
+      reason: '日期明细弹层与统计卡片共用同一读取接口，不再依赖整个 Provider',
+    );
+  });
+
   test('TimeProvider 实现 ScheduleQuery 窄接口', () {
     final source = File('lib/providers/time_provider.dart').readAsStringSync();
     expect(source.contains('implements ScheduleQuery'), isTrue);

@@ -68,6 +68,7 @@ import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
 
 import '../contracts/schedule_query.dart';
+import '../contracts/target_stats_query.dart';
 import '../theme/app_semantic_colors.dart';
 
 typedef DailyStatistics = ({double hours, int count});
@@ -516,7 +517,8 @@ class _RemoteViewCacheEntry {
   final DateTime fetchedAt;
 }
 
-class TimeProvider with ChangeNotifier implements ScheduleQuery {
+class TimeProvider with ChangeNotifier
+    implements ScheduleQuery, TargetStatsQuery {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -1529,6 +1531,7 @@ class TimeProvider with ChangeNotifier implements ScheduleQuery {
   List<Target> get targets => List.unmodifiable(_targets);
 
   /// 按稳定 ID 获取当前目标，供详情页等长生命周期页面实时解析。
+  @override
   Target? targetById(String id) => _targetState.byId(id);
 
   @override
@@ -1573,6 +1576,9 @@ class TimeProvider with ChangeNotifier implements ScheduleQuery {
   // --- 目标统计缓存 ---
   final TargetStatsCache _targetStatsCache = TargetStatsCache();
   TargetStatsCache get targetStatsCache => _targetStatsCache;
+
+  @override
+  int get targetStatsRevision => _targetStatsCache.revision;
 
   // --- 统计缓存 ---
   String? _statsCacheKey;
@@ -9400,6 +9406,7 @@ class TimeProvider with ChangeNotifier implements ScheduleQuery {
   }
 
   /// 时长以小时计，次数按连续的匹配时间块计；缓存随日期编辑失效。
+  @override
   double getTargetValueOnDate(Target target, DateTime date) {
     final key = _getDateKey(date);
     final cached = _targetStatsCache.getCachedCount(target.id, key);
@@ -9494,6 +9501,7 @@ class TimeProvider with ChangeNotifier implements ScheduleQuery {
   }
 
   /// 卡片与日期明细共用完整周期的进度。
+  @override
   TargetProgress getTargetProgress(Target target,
       {DateTime? date, DateTime? now}) {
     final clock = now ?? DateTime.now();
@@ -9505,6 +9513,7 @@ class TimeProvider with ChangeNotifier implements ScheduleQuery {
   }
 
   /// 多日目标的日期格只显示当天记录；每日目标才显示当天的达标状态。
+  @override
   TargetProgress getTargetDayProgress(Target target, DateTime date,
       {DateTime? now}) {
     final clock = now ?? DateTime.now();
@@ -9545,6 +9554,7 @@ class TimeProvider with ChangeNotifier implements ScheduleQuery {
   }
 
   /// 已记录周期中的达标率；等于/少于目标只统计已经结束的周期。
+  @override
   double getTargetAchievementRate(Target target, DateTime start, DateTime end,
       {DateTime? now}) {
     final clock = now ?? DateTime.now();

@@ -10,7 +10,7 @@ import '../services/target_progress_calculator.dart';
 import 'target_calendar_day.dart';
 import 'target_progress_indicator.dart';
 import 'target_day_refresh.dart';
-import '../providers/time_provider.dart';
+import '../contracts/target_stats_query.dart';
 import '../utils/platform_features.dart';
 
 import '../theme/app_semantic_colors.dart';
@@ -19,7 +19,7 @@ import '../theme/app_tokens.dart';
 
 class TargetStatsSection extends StatefulWidget {
   final Target target;
-  final TimeProvider provider;
+  final TargetStatsQuery provider;
 
   const TargetStatsSection({
     super.key,
@@ -56,13 +56,13 @@ class _TargetStatsSectionState extends State<TargetStatsSection> {
   bool get _statsStale =>
       _cachedToday != TargetProgressCalculator.day(DateTime.now()) ||
       _cachedTargetId != widget.target.id ||
-      provider.targetStatsCache.revision != _statsRevision;
+      provider.targetStatsRevision != _statsRevision;
 
   /// 数据变化时重算全部 365 天统计，否则复用缓存
   void _maybeRefreshStats() {
     if (!_statsStale) return;
     _cachedToday = TargetProgressCalculator.day(DateTime.now());
-    _statsRevision = provider.targetStatsCache.revision;
+    _statsRevision = provider.targetStatsRevision;
     _cachedTargetId = widget.target.id;
     _cachedLatestMonth = _computeLatestRecordMonth();
     _cachedStreaks = _computeStreaks();
@@ -96,7 +96,7 @@ class _TargetStatsSectionState extends State<TargetStatsSection> {
   }
 
   Target get target => widget.target;
-  TimeProvider get provider => widget.provider;
+  TargetStatsQuery get provider => widget.provider;
 
   @override
   Widget build(BuildContext context) {

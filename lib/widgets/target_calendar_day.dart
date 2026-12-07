@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/target.dart';
 import '../models/target_progress.dart';
-import '../providers/time_provider.dart';
+import '../contracts/target_stats_query.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
@@ -125,7 +125,7 @@ class _AreaClipper extends CustomClipper<Rect> {
 }
 
 Future<void> showTargetDayDetails(
-    BuildContext context, TimeProvider provider, Target target, DateTime date) {
+    BuildContext context, TargetStatsQuery provider, Target target, DateTime date) {
   Widget content(BuildContext context) => TargetDayRefresh(
         builder: (context) => ListenableBuilder(
           listenable: provider,
