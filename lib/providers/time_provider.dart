@@ -40,6 +40,8 @@ import '../services/pending_google_day_sync.dart';
 import '../models/parsed_backup.dart';
 import '../services/app_log_service.dart';
 import '../services/backup_codec.dart';
+import '../services/schedule_check_planner.dart';
+import '../services/schedule_sync_baseline.dart';
 import '../services/calendar_block_merge.dart';
 import '../models/diary_kind.dart';
 import '../models/google_calendar_user.dart';
@@ -134,22 +136,6 @@ class _EventAttributionIndex {
     }
     return temporary;
   }
-}
-
-class _ScheduleCheckDateResult {
-  const _ScheduleCheckDateResult({
-    this.error,
-    this.pendingKind,
-    this.remoteAuthoritativeEntries,
-    this.remoteSha,
-  });
-
-  final String? error;
-  final String? pendingKind;
-  final List<Map<String, dynamic>>? remoteAuthoritativeEntries;
-  final String? remoteSha;
-
-  bool get isSuccess => error == null && pendingKind == null;
 }
 
 /// Import is a full replacement, so keep enough state to restore both memory
@@ -2267,7 +2253,7 @@ class TimeProvider with ChangeNotifier {
       //    完全一致时这里为空，后面一次正文请求都不会发出。
       final datesToInspect = <String>[
         for (final dateKey in visibleDates.toList()..sort())
-          if (_scheduleCheckNeedsInspection(
+          if (scheduleCheckNeedsInspection(
             dateKey: dateKey,
             previousManifest: previousManifest,
             remoteDates: freshRemoteDates,
@@ -3230,7 +3216,7 @@ class TimeProvider with ChangeNotifier {
       final sortedDates = allDates.toList()..sort();
       final datesToInspect = <String>{};
       for (final dateKey in sortedDates) {
-        if (_scheduleCheckNeedsInspection(
+        if (scheduleCheckNeedsInspection(
           dateKey: dateKey,
           previousManifest: previousManifest,
           remoteDates: remoteDates,
@@ -3245,7 +3231,7 @@ class TimeProvider with ChangeNotifier {
         for (final dateKey in datesToInspect)
           dateKey: _scheduleGiteeDateRevisions[dateKey] ?? 0,
       };
-      final inspected = <String, _ScheduleCheckDateResult>{};
+      final inspected = <String, ScheduleCheckDateResult>{};
       final inspectList = datesToInspect.toList()..sort();
       // Contents API 自身也限制并发为 4；按批次读取，避免一次打开同步中心
       // 就创建大量请求，同时保留远端检查的并发效率。
@@ -3257,7 +3243,8 @@ class TimeProvider with ChangeNotifier {
         final batch = inspectList.skip(offset).take(batchSize);
         final results = await Future.wait(
           batch.map(
-            (dateKey) => _checkScheduleDate(
+            (dateKey) => checkScheduleDate(
+              dependencies: _scheduleSyncDependencies,
               token: token,
               userCode: selectedUserCode,
               dateKey: dateKey,
@@ -3416,91 +3403,6 @@ class TimeProvider with ChangeNotifier {
       if (serialized.isNotEmpty) result[dateKey] = serialized;
     }
     return result;
-  }
-
-  bool _scheduleCheckNeedsInspection({
-    required String dateKey,
-    required ScheduleSyncManifest? previousManifest,
-    required Set<String> remoteDates,
-    required Map<String, String> remoteShaByDate,
-    required Map<String, List<Map<String, dynamic>>> localEntriesByDate,
-  }) {
-    if (previousManifest == null) return true;
-    if (previousManifest.pendingKinds[dateKey] == 'error') return true;
-
-    final hadRemote = previousManifest.remoteDates.contains(dateKey);
-    final hasRemote = remoteDates.contains(dateKey);
-    if (hadRemote != hasRemote) return true;
-    if (hasRemote &&
-        previousManifest.remoteShaByDate[dateKey] != remoteShaByDate[dateKey]) {
-      return true;
-    }
-
-    final currentFingerprint = scheduleEntriesFingerprint(
-      localEntriesByDate[dateKey] ?? const [],
-    );
-    if (previousManifest.localFingerprintByDate[dateKey] !=
-        currentFingerprint) {
-      return true;
-    }
-
-    final wasKnown = previousManifest.remoteDates.contains(dateKey) ||
-        previousManifest.localFingerprintByDate.containsKey(dateKey) ||
-        previousManifest.pendingKinds.containsKey(dateKey);
-    return !wasKnown;
-  }
-
-  Future<_ScheduleCheckDateResult> _checkScheduleDate({
-    required String token,
-    required String userCode,
-    required String dateKey,
-    required Set<String> remoteDates,
-    required Map<String, String> remoteShaByDate,
-    required List<Map<String, dynamic>> localEntries,
-  }) async {
-    List<Map<String, dynamic>> remoteEntries = const [];
-    String? remoteSha;
-    if (remoteDates.contains(dateKey)) {
-      final pullResult = await _scheduleSyncDependencies.pullDay(
-        token: token,
-        dateKey: dateKey,
-        userCode: userCode,
-      );
-      if (pullResult.notFound) {
-        return const _ScheduleCheckDateResult(
-          error: '远端文件在检查过程中消失，请重试',
-        );
-      }
-      if (!pullResult.success || pullResult.content == null) {
-        return _ScheduleCheckDateResult(
-          error: pullResult.error ?? '远端日程读取失败',
-        );
-      }
-      final parsed = parseScheduleContent(pullResult.content);
-      if (!parsed.isValid) {
-        return _ScheduleCheckDateResult(
-          error: parsed.error ?? '远端日程格式异常',
-        );
-      }
-      remoteEntries = parsed.slots;
-      remoteSha = pullResult.sha ?? remoteShaByDate[dateKey];
-    }
-
-    final merged = mergeScheduleSlots(
-      localEntries: localEntries,
-      remoteEntries: remoteEntries,
-    );
-    if (scheduleSlotsEquivalent(merged, remoteEntries)) {
-      return _ScheduleCheckDateResult(
-        remoteAuthoritativeEntries:
-            scheduleSlotsEquivalent(merged, localEntries) ? null : merged,
-        remoteSha: remoteSha,
-      );
-    }
-    return _ScheduleCheckDateResult(
-      pendingKind: 'upload',
-      remoteSha: remoteSha,
-    );
   }
 
   void _markScheduleGiteePendingWithoutScheduling(String dateKey) {
@@ -3831,12 +3733,14 @@ class TimeProvider with ChangeNotifier {
       }
       // 这次没有上传，但已经把远端版本读全了：记进基线，
       // 免得下一次后台轮询又把它当成"远端变了"重新下载。
-      await _recordScheduleBaselineForDate(
+      await recordScheduleBaselineForDate(
         userCode: userCode,
         dateKey: dateKey,
         remoteSha: expectedSha,
-        slots: slots,
-        expectedRevision: expectedRevision,
+        revisionUnchanged: () =>
+            expectedRevision == null ||
+            (_scheduleGiteeDateRevisions[dateKey] ?? 0) == expectedRevision,
+        serializeLocal: () => _serializeRecordedSlots(slots),
       );
       return true;
     }
@@ -3894,115 +3798,18 @@ class TimeProvider with ChangeNotifier {
     notifyListeners();
     // 回写新 SHA：否则下一次后台轮询会因为"远端 SHA 变了"把刚推上去的这一天
     // 重新下载一遍。
-    await _recordScheduleBaselineForDate(
+    await recordScheduleBaselineForDate(
       userCode: userCode,
       dateKey: dateKey,
       remoteSha: result.sha,
-      slots: slots,
-      expectedRevision: expectedRevision,
+      revisionUnchanged: () =>
+          expectedRevision == null ||
+          (_scheduleGiteeDateRevisions[dateKey] ?? 0) == expectedRevision,
+      serializeLocal: () => _serializeRecordedSlots(slots),
     );
     return true;
   }
 
-  /// 覆盖拉取成功后按"本地 == 远端"的事实重建同步基线。
-  ///
-  /// 不重建的话，旧基线的 SHA / 本地指纹必然对不上，下一轮轮询会把当前可见
-  /// 日期重新下载一遍（多一次正文请求 + 落盘 + UI 通知）。
-  Future<void> _rebuildScheduleBaselineAfterOverwrite({
-    required String userCode,
-    required Map<String, String> pathShaMap,
-  }) async {
-    try {
-      final remoteDates = <String>{};
-      final remoteShaByDate = <String, String>{};
-      pathShaMap.forEach((path, sha) {
-        final dateKey = ScheduleOverwriteSnapshot.dateKeyFromCanonicalPath(
-          path,
-          userCode: userCode,
-        );
-        if (dateKey == null || sha.trim().isEmpty) return;
-        remoteDates.add(dateKey);
-        remoteShaByDate[dateKey] = sha;
-      });
-      final localEntriesByDate = _localScheduleEntriesByDate();
-      await ScheduleSyncManifestStore.save(
-        userCode,
-        ScheduleSyncManifest(
-          remoteDates: remoteDates,
-          remoteShaByDate: remoteShaByDate,
-          localFingerprintByDate: <String, String>{
-            for (final dateKey in remoteDates)
-              dateKey: scheduleEntriesFingerprint(
-                localEntriesByDate[dateKey] ?? const [],
-              ),
-          },
-          pendingKinds: const <String, String>{},
-        ),
-      );
-    } catch (error) {
-      debugPrint('覆盖拉取后重建同步基线失败: $error');
-    }
-  }
-
-  /// 把一天的远端 SHA 与本地指纹写回 [ScheduleSyncManifest]，其余日期原样保留。
-  ///
-  /// 只在推送/合并成功后调用，用来让后台轮询立刻知道"这一天已经和远端对齐"。
-  /// [remoteSha] 为 null（服务端没回传，或远端文件不存在）时移除该天记录，
-  /// 下一次轮询会重新确认一次，行为与没有基线时一致。
-  ///
-  /// [expectedRevision] 是调用方在推送开始前记下的编辑版本号。若推送期间用户
-  /// 又改了这一天，就**不**更新本地指纹、也不清 `pendingKinds`——否则基线会把
-  /// "尚未推送的新编辑"当成已对齐。远端 SHA 本身仍是事实，照常记录。
-  Future<void> _recordScheduleBaselineForDate({
-    required String userCode,
-    required String dateKey,
-    required String? remoteSha,
-    required List<TimeSlot> slots,
-    int? expectedRevision,
-  }) async {
-    try {
-      final existing = await ScheduleSyncManifestStore.load(userCode);
-      // 版本判断与本地指纹取样必须放在读盘之后、且中间不能再有 await：
-      // 读盘期间用户可能刚好编辑了这一天，"版本未变"的旧结论就过期了。
-      final revisionUnchanged = expectedRevision == null ||
-          (_scheduleGiteeDateRevisions[dateKey] ?? 0) == expectedRevision;
-      final localFingerprint = revisionUnchanged
-          ? scheduleEntriesFingerprint(_serializeRecordedSlots(slots))
-          : null;
-      final hasRemote = remoteSha != null && remoteSha.isNotEmpty;
-      final remoteDates = <String>{...?existing?.remoteDates};
-      final remoteShaByDate = <String, String>{...?existing?.remoteShaByDate};
-      if (hasRemote) {
-        remoteDates.add(dateKey);
-        remoteShaByDate[dateKey] = remoteSha;
-      } else {
-        remoteDates.remove(dateKey);
-        remoteShaByDate.remove(dateKey);
-      }
-      final localFingerprintByDate = <String, String>{
-        ...?existing?.localFingerprintByDate,
-      };
-      final pendingKinds = <String, String>{...?existing?.pendingKinds};
-      if (localFingerprint != null) {
-        localFingerprintByDate[dateKey] = localFingerprint;
-        pendingKinds.remove(dateKey);
-      }
-      await ScheduleSyncManifestStore.save(
-        userCode,
-        ScheduleSyncManifest(
-          remoteDates: remoteDates,
-          remoteShaByDate: remoteShaByDate,
-          localFingerprintByDate: localFingerprintByDate,
-          pendingKinds: pendingKinds,
-        ),
-      );
-    } catch (error) {
-      // 基线只是加速用的缓存：写失败不影响同步正确性，下次轮询会补上。
-      debugPrint('日程同步基线回写失败: $error');
-    }
-  }
-
-  /// 将合并后的槽位 entries 应用到本地 slots（ts → modifiedAt）
   void _applyScheduleEntriesToSlots(
       List<TimeSlot> slots, List<Map<String, dynamic>> entries) {
     for (final s in slots) {
@@ -4764,9 +4571,10 @@ class TimeProvider with ChangeNotifier {
       _invalidateStatisticsCache();
       notifyListeners();
       // 覆盖后本地 == 远端，重建同步基线，免得下一轮轮询又把这些天重新下载一遍。
-      await _rebuildScheduleBaselineAfterOverwrite(
+      await rebuildScheduleBaselineAfterOverwrite(
         userCode: selectedUserCode,
         pathShaMap: listResult.pathShaMap,
+        localEntriesByDate: _localScheduleEntriesByDate(),
       );
       if (_isDisposed) return false;
       // Removal is cleanup only. If the platform reports a failed/ambiguous
