@@ -12,7 +12,6 @@ import '../models/feishu_calendar_models.dart';
 import '../services/feishu_calendar_sync_service.dart';
 import '../services/feishu_sync_queue.dart';
 import '../services/feishu_credentials_store.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import '../models/target.dart';
 import '../models/target_state.dart';
@@ -46,6 +45,7 @@ import '../models/parsed_backup.dart';
 import '../services/app_log_service.dart';
 import '../services/backup_codec.dart';
 import '../services/schedule_check_planner.dart';
+import '../services/local_store.dart';
 import '../services/schedule_editor.dart';
 import '../services/schedule_sync_baseline.dart';
 import '../services/calendar_block_merge.dart';
@@ -215,7 +215,7 @@ class _BackupImportSnapshot {
   final Map<String, Object?> persistedPreferences;
 
   static Future<_BackupImportSnapshot> capture(TimeProvider provider) async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await provider._store();
     final preferenceKeys = TimeProvider._identityScopedPreferenceBases
         .map(provider._identityDataKey)
         .toSet();
@@ -381,7 +381,7 @@ class _BackupImportSnapshot {
     if (hadCategoriesGiteeTimer) provider._markCategoriesGiteePending();
     if (hadTargetsGiteeTimer) provider._markTargetsGiteePending();
 
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await provider._store();
     for (final entry in persistedPreferences.entries) {
       final value = entry.value;
       bool restored;
@@ -666,6 +666,10 @@ class TimeProvider with ChangeNotifier {
   final SyncStatusCoordinator? _statusCoordinator;
   final Future<bool> Function()? _saveDataOverride;
 
+  /// 键值持久化端口。null 表示使用默认的 SharedPreferences 实现。
+  final LocalStore? _localStore;
+  LocalStore? _resolvedStore;
+
   /// 日程落盘后的提交回调（时间块提醒据此重排），不反向依赖提醒服务。
   final void Function()? _onScheduleCommitted;
   final void Function(String key)? _scheduleSnapshotWriteObserver;
@@ -697,6 +701,13 @@ class TimeProvider with ChangeNotifier {
         ..._pendingScheduleGiteeDateKeys,
         ...pendingGiteeSyncDates,
       }.length;
+
+  /// 取持久化端口：优先注入实现，否则按需打开 SharedPreferences。
+  Future<LocalStore> _store() async {
+    final injected = _localStore;
+    if (injected != null) return injected;
+    return _resolvedStore ??= await SharedPreferencesStore.open();
+  }
 
   void _reportSyncBegin(
     SyncModule module, {
@@ -968,7 +979,7 @@ class TimeProvider with ChangeNotifier {
     if (_scheduleUser == kind && _hasSelectedScheduleUser) return;
     final previousKind = _scheduleUser;
     final previousHasSelectedUser = _hasSelectedScheduleUser;
-    SharedPreferences? prefs;
+    LocalStore? prefs;
     String? previousStoredKind;
     var persistenceNeedsRestore = false;
     // 桌面版本地时间块与待同步队列不分身份：若切换前仍有本会话产生的
@@ -994,7 +1005,7 @@ class TimeProvider with ChangeNotifier {
           !await _saveData()) {
         return;
       }
-      prefs = await SharedPreferences.getInstance();
+      prefs = await _store();
       if (!_canContinueScheduleIdentityMutation()) return;
       previousStoredKind = prefs.getString(_scheduleUserKey);
 
@@ -1096,7 +1107,7 @@ class TimeProvider with ChangeNotifier {
     }
 
     _scheduleIdentityMutationInProgress = true;
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _store();
     final previousModeCode = prefs.getString(AppIdentityService.modeKey);
     final previousSyncEnabled = prefs.getBool(AppIdentityService.legacySyncKey);
     final previousScheduleUserCode = prefs.getString(_scheduleUserKey);
@@ -1164,7 +1175,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   Future<void> _restoreIdentityPersistence(
-    SharedPreferences prefs, {
+    LocalStore prefs, {
     required String? previousModeCode,
     required bool? previousSyncEnabled,
     required DiaryKind? previousManualKind,
@@ -1269,7 +1280,7 @@ class TimeProvider with ChangeNotifier {
     _categoryIdMapCache = null;
   }
 
-  Future<void> _migrateLegacyDataToNamespace(SharedPreferences prefs) async {
+  Future<void> _migrateLegacyDataToNamespace(LocalStore prefs) async {
     if (!_usesMobileIdentityFlow || _localIdentityCode == null) return;
     if (prefs.getBool(_legacyIdentityDataMigratedKey) == true) return;
 
@@ -1338,7 +1349,7 @@ class TimeProvider with ChangeNotifier {
         _addSyncStatus('Google 日历同步已关闭');
       }
     }
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _store();
     if (!_isScheduleReady || _scheduleOverwriteCleanupInProgress) return false;
     if (!await prefs.setBool(AppIdentityService.legacySyncKey, enabled) ||
         !_isScheduleReady ||
@@ -1365,7 +1376,7 @@ class TimeProvider with ChangeNotifier {
     }
 
     _scheduleIdentityMutationInProgress = true;
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _store();
     final previousModeCode = prefs.getString(AppIdentityService.modeKey);
     final previousSyncEnabled = prefs.getBool(AppIdentityService.legacySyncKey);
     final previousScheduleUserCode = prefs.getString(_scheduleUserKey);
@@ -1457,7 +1468,7 @@ class TimeProvider with ChangeNotifier {
     }
 
     _scheduleIdentityMutationInProgress = true;
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _store();
     final previousModeCode = prefs.getString(AppIdentityService.modeKey);
     final previousSyncEnabled = prefs.getBool(AppIdentityService.legacySyncKey);
     final previousScheduleUserCode = prefs.getString(_scheduleUserKey);
@@ -1729,6 +1740,7 @@ class TimeProvider with ChangeNotifier {
     AppLogService? appLogService,
     SyncStatusCoordinator? statusCoordinator,
     Future<bool> Function()? saveDataOverride,
+    LocalStore? localStore,
     void Function(String key)? scheduleSnapshotWriteObserver,
     void Function(String phase)? scheduleSnapshotJournalPhaseObserver,
     Future<bool> Function()? scheduleSnapshotJournalRemoveOverride,
@@ -1761,6 +1773,7 @@ class TimeProvider with ChangeNotifier {
         _appLogService = appLogService ?? AppLogService.instance,
         _statusCoordinator = statusCoordinator,
         _saveDataOverride = saveDataOverride,
+        _localStore = localStore,
         _scheduleSnapshotWriteObserver = scheduleSnapshotWriteObserver,
         _scheduleSnapshotJournalPhaseObserver =
             scheduleSnapshotJournalPhaseObserver,
@@ -1855,7 +1868,7 @@ class TimeProvider with ChangeNotifier {
       _googleIdentityId = user.id;
       _scheduleUser = kind;
       _hasSelectedScheduleUser = true;
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _store();
       await _migrateLegacyDataToNamespace(prefs);
       await _loadData();
       AppIdentityService.notifyChanged();
@@ -1898,7 +1911,7 @@ class TimeProvider with ChangeNotifier {
       if (_usesMobileIdentityFlow) {
         try {
           await _loadScheduleUserFromStore();
-          final prefs = await SharedPreferences.getInstance();
+          final prefs = await _store();
           await _migrateLegacyDataToNamespace(prefs);
         } catch (e, stackTrace) {
           debugPrint('初始身份加载失败: $e');
@@ -1966,7 +1979,7 @@ class TimeProvider with ChangeNotifier {
       if (manualKind == null) {
         // 旧版本的桌面端只把身份存在 SharedPreferences（schedule_user_kind）。
         // 升级后安全存储里还没有记录时回退读取，避免用户丢失已选身份。
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await _store();
         final legacy = prefs.getString(_scheduleUserKey);
         if (legacy != null && legacy.isNotEmpty) {
           manualKind = DiaryKindX.fromCode(legacy);
@@ -8342,7 +8355,7 @@ class TimeProvider with ChangeNotifier {
       return saved;
     }
 
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _store();
     if (!_isScheduleReady || !canPersist()) return false;
 
     // 1. 保存分类（仅在变化时）
@@ -8576,7 +8589,7 @@ class TimeProvider with ChangeNotifier {
   Future<bool> _prepareSchedulePersistence() async {
     if (!_scheduleOverwriteJournalCleanupPending) return true;
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _store();
       if (_isDisposed || _initializationFailed) return false;
       final encoded = prefs.getString(_scheduleOverwriteJournalKey);
       if (encoded == null) {
@@ -8614,7 +8627,7 @@ class TimeProvider with ChangeNotifier {
   /// validity check, restore and verify the complete old snapshot.
   Future<bool> _saveScheduleSnapshot(_ScheduleSaveSnapshot snapshot) async {
     if (!snapshot.isStillValid()) return false;
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _store();
     if (!snapshot.isStillValid()) return false;
 
     final slotsJson = <String, dynamic>{};
@@ -8716,7 +8729,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   Future<bool> _writeScheduleOverwriteJournal(
-    SharedPreferences prefs,
+    LocalStore prefs,
     _ScheduleOverwriteJournal journal,
   ) async {
     final encoded = journal.encode();
@@ -8729,7 +8742,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   bool _schedulePreferencesMatch(
-    SharedPreferences prefs,
+    LocalStore prefs,
     _SchedulePreferencesSnapshot snapshot,
   ) {
     return snapshot.values.entries.every(
@@ -8741,7 +8754,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   Future<bool> _rollbackScheduleOverwriteJournal(
-    SharedPreferences prefs,
+    LocalStore prefs,
     _ScheduleOverwriteJournal journal,
   ) async {
     final prepared = journal.phase == _ScheduleOverwriteJournal.prepared
@@ -8782,7 +8795,7 @@ class TimeProvider with ChangeNotifier {
   Future<bool> _rollbackCommittedScheduleOverwrite() async {
     if (_isDisposed) return false;
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _store();
       if (_isDisposed) return false;
       final encoded = prefs.getString(_scheduleOverwriteJournalKey);
       if (encoded == null) return false;
@@ -8810,10 +8823,10 @@ class TimeProvider with ChangeNotifier {
     bool Function()? isStillValid,
   }) async {
     if (_isDisposed) return false;
-    SharedPreferences? prefs;
+    LocalStore? prefs;
     _ScheduleOverwriteJournal? journal;
     try {
-      prefs = await SharedPreferences.getInstance();
+      prefs = await _store();
       if (_isDisposed) return false;
       if (_initializationFailed) {
         _scheduleOverwriteJournalCleanupPending = true;
@@ -8873,7 +8886,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   Future<bool> _retainCommittedScheduleOverwriteJournal(
-    SharedPreferences prefs,
+    LocalStore prefs,
     _ScheduleOverwriteJournal journal,
   ) async {
     try {
@@ -8885,7 +8898,7 @@ class TimeProvider with ChangeNotifier {
     }
   }
 
-  Future<bool> _removeScheduleOverwriteJournal(SharedPreferences prefs) async {
+  Future<bool> _removeScheduleOverwriteJournal(LocalStore prefs) async {
     final removed = _scheduleSnapshotJournalRemoveOverride == null
         ? await prefs.remove(_scheduleOverwriteJournalKey)
         : await _scheduleSnapshotJournalRemoveOverride!();
@@ -8893,7 +8906,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   _SchedulePreferencesSnapshot _captureSchedulePreferences(
-    SharedPreferences prefs,
+    LocalStore prefs,
     Iterable<String> keys,
   ) {
     final values = <String, Object?>{};
@@ -8905,7 +8918,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   Future<bool> _writeSchedulePreference(
-    SharedPreferences prefs,
+    LocalStore prefs,
     String key,
     Object? value,
   ) async {
@@ -8921,7 +8934,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   Future<bool> _restoreSchedulePreferences(
-    SharedPreferences prefs,
+    LocalStore prefs,
     _SchedulePreferencesSnapshot snapshot,
   ) async {
     var restored = true;
@@ -8957,7 +8970,7 @@ class TimeProvider with ChangeNotifier {
     return left == right;
   }
 
-  Future<void> _recoverScheduleOverwriteJournal(SharedPreferences prefs) async {
+  Future<void> _recoverScheduleOverwriteJournal(LocalStore prefs) async {
     if (_isDisposed) return;
     final encoded = prefs.getString(_scheduleOverwriteJournalKey);
     if (encoded == null) return;
@@ -9465,7 +9478,7 @@ class TimeProvider with ChangeNotifier {
   }
 
   Future<void> _loadData() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _store();
     if (_isDisposed) return;
     await _recoverScheduleOverwriteJournal(prefs);
     if (_isDisposed) return;
