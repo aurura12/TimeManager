@@ -48,6 +48,7 @@ import '../services/schedule_check_planner.dart';
 import '../services/schedule_day_pull.dart';
 import '../services/schedule_day_push.dart';
 import '../services/category_rename_propagation.dart';
+import '../services/schedule_diff_message.dart';
 import '../services/schedule_overwrite_journal.dart';
 import '../services/local_store.dart';
 import '../services/schedule_day_store.dart';
@@ -3425,11 +3426,11 @@ class TimeProvider with ChangeNotifier {
     }
 
     // 4) 生成差异描述（对比远端原内容与合并结果）
-    final commitMessage = _buildScheduleDiffMessage(
-      userLabel,
-      dateKey,
-      remoteContent,
-      merged,
+    final commitMessage = buildScheduleDiffMessage(
+      userLabel: userLabel,
+      dateKey: dateKey,
+      oldContent: remoteContent,
+      newEntries: merged,
     );
 
     // 5) 推送合并结果（正文已由计划器按新格式包装）
@@ -6578,195 +6579,6 @@ class TimeProvider with ChangeNotifier {
   DateTime _slotIndexToDateTime(int index, [DateTime? date]) {
     final d = date ?? _currentDate;
     return DateTime(d.year, d.month, d.day, index ~/ 6, (index % 6) * 10);
-  }
-
-  /// 将 slot 索引转换为 HH:mm 格式时间字符串。
-  String _slotIndexToTimeString(int index) {
-    final h = index ~/ 6;
-    final m = (index % 6) * 10;
-    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
-  }
-
-  /// 将按索引排序的条目分组为连续时间段（同标签相邻 slot 合并为一个事件）。
-  /// 返回 [{label, startIndex, endIndex}]，endIndex 为该段最后一个 slot 的 index + 1。
-  List<({String label, int start, int end})> _groupConsecutiveSlots(
-      List<Map<String, dynamic>> entries) {
-    if (entries.isEmpty) return [];
-    final sorted = List<Map<String, dynamic>>.from(entries)
-      ..sort(
-          (a, b) => (_parseInt(a['i']) ?? 0).compareTo(_parseInt(b['i']) ?? 0));
-    final result = <({String label, int start, int end})>[];
-    var start = _parseInt(sorted.first['i']) ?? 0;
-    var prevLabel = sorted.first['l']?.toString() ?? '';
-    var prevIndex = start;
-    for (int i = 1; i < sorted.length; i++) {
-      final curIndex = _parseInt(sorted[i]['i']) ?? 0;
-      final curLabel = sorted[i]['l']?.toString() ?? '';
-      if (curLabel != prevLabel || curIndex != prevIndex + 1) {
-        result.add((label: prevLabel, start: start, end: prevIndex + 1));
-        start = curIndex;
-        prevLabel = curLabel;
-      }
-      prevIndex = curIndex;
-    }
-    result.add((label: prevLabel, start: start, end: prevIndex + 1));
-    return result;
-  }
-
-  /// 生成日程差异描述的 commit message。
-  /// 对比旧数据（Gitee 上的内容）与新数据，返回格式化的变更摘要。
-  String _buildScheduleDiffMessage(
-    String userLabel,
-    String dateKey,
-    String? oldContent,
-    List<Map<String, dynamic>> newEntries,
-  ) {
-    // 解析旧数据（兼容新对象格式与旧裸数组格式）
-    final Map<int, Map<String, dynamic>> oldByIndex = {};
-    if (oldContent != null && oldContent.isNotEmpty) {
-      final old = parseScheduleContent(oldContent);
-      for (final map in old.slots) {
-        final idx = _parseInt(map['i']);
-        if (idx == null) continue;
-        oldByIndex[idx] = map;
-      }
-    }
-
-    // 按 index 索引新数据
-    final Map<int, Map<String, dynamic>> newByIndex = {};
-    for (final entry in newEntries) {
-      final idx = _parseInt(entry['i']);
-      if (idx == null) continue;
-      newByIndex[idx] = entry;
-    }
-
-    // 对比分类
-    final added = <({String label, int start, int end})>[];
-    final deleted = <({String label, int start, int end})>[];
-    final modified = <({String label, int start, int end, String oldLabel})>[];
-
-    // 分别提取新增、删除、修改的条目
-    final addedEntries = <Map<String, dynamic>>[];
-    final deletedEntries = <Map<String, dynamic>>[];
-    final modifiedEntries = <Map<String, dynamic>>[];
-    final modifiedOldLabels = <int, String>{};
-
-    for (final idx in newByIndex.keys) {
-      final newEntry = newByIndex[idx]!;
-      if (newEntry['del'] == true) {
-        // 墓碑：旧数据有此槽则视为"删除"，旧数据无则忽略（纯清理）
-        if (oldByIndex.containsKey(idx)) {
-          deletedEntries.add(oldByIndex[idx]!);
-        }
-        continue;
-      }
-      if (!oldByIndex.containsKey(idx)) {
-        addedEntries.add(newEntry);
-      } else {
-        final oldLabel = oldByIndex[idx]!['l']?.toString() ?? '';
-        final newLabel = newEntry['l']?.toString() ?? '';
-        if (oldLabel != newLabel) {
-          modifiedEntries.add(newEntry);
-          modifiedOldLabels[idx] = oldLabel;
-        }
-      }
-    }
-    for (final idx in oldByIndex.keys) {
-      if (!newByIndex.containsKey(idx)) {
-        deletedEntries.add(oldByIndex[idx]!);
-      }
-    }
-
-    // 分组
-    for (final group in _groupConsecutiveSlots(addedEntries)) {
-      added.add(group);
-    }
-    for (final group in _groupConsecutiveSlots(deletedEntries)) {
-      deleted.add(group);
-    }
-    // 修改的条目需要单独处理：提取时带上旧标签
-    if (modifiedEntries.isNotEmpty) {
-      final modifiedSorted = List<Map<String, dynamic>>.from(modifiedEntries)
-        ..sort((a, b) =>
-            (_parseInt(a['i']) ?? 0).compareTo(_parseInt(b['i']) ?? 0));
-      var start = _parseInt(modifiedSorted.first['i']) ?? 0;
-      var prevOldLabel = modifiedOldLabels[start] ?? '';
-      var prevNewLabel = modifiedSorted.first['l']?.toString() ?? '';
-      var prevIndex = start;
-      for (int i = 1; i < modifiedSorted.length; i++) {
-        final curIndex = _parseInt(modifiedSorted[i]['i']) ?? 0;
-        final curNewLabel = modifiedSorted[i]['l']?.toString() ?? '';
-        final curOldLabel = modifiedOldLabels[curIndex] ?? '';
-        // 如果新旧标签对不一致，不能合并
-        if (curNewLabel != prevNewLabel ||
-            curOldLabel != prevOldLabel ||
-            curIndex != prevIndex + 1) {
-          modified.add((
-            label: prevNewLabel,
-            start: start,
-            end: prevIndex + 1,
-            oldLabel: prevOldLabel
-          ));
-          start = curIndex;
-          prevNewLabel = curNewLabel;
-          prevOldLabel = curOldLabel;
-        }
-        prevIndex = curIndex;
-      }
-      modified.add((
-        label: prevNewLabel,
-        start: start,
-        end: prevIndex + 1,
-        oldLabel: prevOldLabel
-      ));
-    }
-
-    // 格式化事件描述
-    String formatEvent(({String label, int start, int end}) ev) {
-      final timeStr = ev.start == ev.end - 1
-          ? _slotIndexToTimeString(ev.start)
-          : '${_slotIndexToTimeString(ev.start)}-${_slotIndexToTimeString(ev.end)}';
-      return '$timeStr ${ev.label}';
-    }
-
-    String formatModified(
-        ({String label, int start, int end, String oldLabel}) ev) {
-      final timeStr = ev.start == ev.end - 1
-          ? _slotIndexToTimeString(ev.start)
-          : '${_slotIndexToTimeString(ev.start)}-${_slotIndexToTimeString(ev.end)}';
-      return '$timeStr ${ev.oldLabel} → ${ev.label}';
-    }
-
-    final parts = <String>[];
-    const maxDisplay = 3;
-
-    if (added.isNotEmpty) {
-      final items = added.take(maxDisplay).map(formatEvent).join(', ');
-      final suffix = added.length > maxDisplay ? ' 等${added.length}条' : '';
-      parts.add('新增: $items$suffix');
-    }
-    if (deleted.isNotEmpty) {
-      final items = deleted.take(maxDisplay).map(formatEvent).join(', ');
-      final suffix = deleted.length > maxDisplay ? ' 等${deleted.length}条' : '';
-      parts.add('删除: $items$suffix');
-    }
-    if (modified.isNotEmpty) {
-      final items = modified.take(maxDisplay).map(formatModified).join(', ');
-      final suffix =
-          modified.length > maxDisplay ? ' 等${modified.length}条' : '';
-      parts.add('修改: $items$suffix');
-    }
-
-    if (parts.isEmpty) {
-      // 无变化：列出当前所有日程（墓碑不参与展示）
-      final allEvents = _groupConsecutiveSlots(
-          newEntries.where((e) => e['del'] != true).toList());
-      final lines = allEvents.take(5).map(formatEvent).toList();
-      final suffix = allEvents.length > 5 ? ' 等${allEvents.length}条' : '';
-      return '日程($userLabel): $dateKey\n${lines.join('\n')}$suffix';
-    }
-
-    return '日程($userLabel): $dateKey\n${parts.join('\n')}';
   }
 
   // --- Google 日历下拉 ---
