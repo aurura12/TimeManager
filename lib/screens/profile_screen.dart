@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
+import '../models/daily_statistics.dart';
 import '../models/main_tab_id.dart';
 import '../providers/main_tab_provider.dart';
 import '../widgets/profile_settings_drawer.dart';

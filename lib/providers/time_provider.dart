@@ -71,87 +71,10 @@ import '../utils/schedule_date_key.dart';
 import '../contracts/schedule_query.dart';
 import '../contracts/category_sidebar_view.dart';
 import '../contracts/target_stats_query.dart';
+import '../models/daily_statistics.dart';
+import '../services/event_attribution_index.dart';
+import '../services/schedule_statistics_service.dart';
 import '../theme/app_semantic_colors.dart';
-
-typedef DailyStatistics = ({double hours, int count});
-typedef _EventStatisticsKey = ({String label, String? categoryId});
-typedef _EventAttribution = ({
-  Category? category,
-  DeletedEventRelation? deleted
-});
-
-/// 按父事件 ID 优先解析历史记录；只有旧数据缺少可识别的 ID 时才按名称兜底。
-class _EventAttributionIndex {
-  _EventAttributionIndex(
-      List<Category> categories, List<DeletedEventRelation> relations) {
-    for (final category in categories) {
-      categoriesById[category.id] = category;
-      if (category.name == TimeProvider.temporaryCategoryName) continue;
-      for (final label in {
-        category.name,
-        ...category.subCategories,
-        ...category.hiddenSubCategories,
-      }) {
-        categoriesByLabel.putIfAbsent(label, () => []).add(category);
-      }
-    }
-    for (final relation in relations) {
-      deletedByIdentity[(relation.categoryId, relation.eventName)] = relation;
-      deletedByLabel.putIfAbsent(relation.eventName, () => []).add(relation);
-    }
-  }
-
-  final categoriesById = <String, Category>{};
-  final categoriesByLabel = <String, List<Category>>{};
-  final deletedByIdentity = <(String, String), DeletedEventRelation>{};
-  final deletedByLabel = <String, List<DeletedEventRelation>>{};
-
-  _EventAttribution resolve(String label, String? categoryId) {
-    const temporary = (category: null, deleted: null);
-    if (label == TimeProvider.temporaryCategoryName ||
-        label == TimeProvider.deletedCategoryName) {
-      return temporary;
-    }
-    final category = categoryId == null ? null : categoriesById[categoryId];
-    if (category != null) {
-      if (category.name == TimeProvider.temporaryCategoryName) return temporary;
-      if (category.name == label ||
-          category.subCategories.contains(label) ||
-          category.hiddenSubCategories.contains(label)) {
-        return (category: category, deleted: null);
-      }
-      final deleted = deletedByIdentity[(category.id, label)];
-      if (deleted != null) return (category: null, deleted: deleted);
-      // 新设备没有本机删除关系时，匹配到稳定父 ID 但不再属于该父事件的
-      // 旧标签，仍保留为已删除子事件；不需要把本机关系写入远端文档。
-      return (
-        category: null,
-        deleted: DeletedEventRelation(
-          categoryId: category.id,
-          parentName: category.name,
-          eventName: label,
-          isParentEvent: false,
-          deletedAt: category.updatedAt > 0 ? category.updatedAt : 1,
-        ),
-      );
-    }
-    if (categoryId != null && categoryId.isNotEmpty) {
-      final deleted = deletedByIdentity[(categoryId, label)];
-      if (deleted != null) return (category: null, deleted: deleted);
-    }
-    // 兼容没有可识别父 ID 的旧记录；有歧义时不猜测归属。
-    final liveMatches = categoriesByLabel[label] ?? const <Category>[];
-    final deletedMatches =
-        deletedByLabel[label] ?? const <DeletedEventRelation>[];
-    if (liveMatches.length == 1 && deletedMatches.isEmpty) {
-      return (category: liveMatches.single, deleted: null);
-    }
-    if (liveMatches.isEmpty && deletedMatches.length == 1) {
-      return (category: null, deleted: deletedMatches.single);
-    }
-    return temporary;
-  }
-}
 
 /// Import is a full replacement, so keep enough state to restore both memory
 /// and the identity-scoped preferences if the final persistence step fails.
@@ -179,12 +102,7 @@ class _BackupImportSnapshot {
     required this.calendarDirty,
     required this.syncDirty,
     required this.categoryExpandDirty,
-    required this.statsCache,
-    required this.statsCacheKey,
-    required this.dailyStatsCache,
-    required this.dailyStatsCacheKey,
-    required this.occurrenceCache,
-    required this.occurrenceCacheKey,
+    required this.statisticsCache,
     required this.categoriesUserCode,
     required this.targetsUserCode,
     required this.hadCategoriesGiteeTimer,
@@ -214,12 +132,7 @@ class _BackupImportSnapshot {
   final bool calendarDirty;
   final bool syncDirty;
   final bool categoryExpandDirty;
-  final Map<String, double>? statsCache;
-  final String? statsCacheKey;
-  final List<DailyStatistics>? dailyStatsCache;
-  final String? dailyStatsCacheKey;
-  final Map<String, int>? occurrenceCache;
-  final String? occurrenceCacheKey;
+  final StatisticsCacheSnapshot statisticsCache;
   final String categoriesUserCode;
   final String targetsUserCode;
   final bool hadCategoriesGiteeTimer;
@@ -309,16 +222,7 @@ class _BackupImportSnapshot {
       calendarDirty: provider._calendarDirty,
       syncDirty: provider._syncDirty,
       categoryExpandDirty: provider._categoryExpandDirty,
-      statsCache: provider._statsCache == null
-          ? null
-          : Map<String, double>.from(provider._statsCache!),
-      statsCacheKey: provider._statsCacheKey,
-      dailyStatsCache: provider._dailyStatsCache,
-      dailyStatsCacheKey: provider._dailyStatsCacheKey,
-      occurrenceCache: provider._occurrenceCache == null
-          ? null
-          : Map<String, int>.from(provider._occurrenceCache!),
-      occurrenceCacheKey: provider._occurrenceCacheKey,
+      statisticsCache: provider._statistics.capture(),
       categoriesUserCode: provider._categoriesUserCode,
       targetsUserCode: provider._targetsUserCode,
       hadCategoriesGiteeTimer: provider._categoriesGiteeTimer != null,
@@ -372,18 +276,7 @@ class _BackupImportSnapshot {
     provider._calendarDirty = calendarDirty;
     provider._syncDirty = syncDirty;
     provider._categoryExpandDirty = categoryExpandDirty;
-    provider._statsCache =
-        statsCache == null ? null : Map<String, double>.from(statsCache!);
-    provider._statsCacheKey = statsCacheKey;
-    // 分类归属缓存可能在导入期间被重建；回滚后必须按恢复的数据重算。
-    provider._eventStatsCache = null;
-    provider._eventStatsCacheKey = null;
-    provider._dailyStatsCache = dailyStatsCache;
-    provider._dailyStatsCacheKey = dailyStatsCacheKey;
-    provider._occurrenceCache = occurrenceCache == null
-        ? null
-        : Map<String, int>.from(occurrenceCache!);
-    provider._occurrenceCacheKey = occurrenceCacheKey;
+    provider._statistics.restore(statisticsCache);
     provider._categoriesUserCode = categoriesUserCode;
     provider._targetsUserCode = targetsUserCode;
     provider._invalidateLabelCategoryIdCache();
@@ -1603,15 +1496,13 @@ class TimeProvider
     findCategoryById: findCategoryById,
   );
 
-  // --- 统计缓存 ---
-  String? _statsCacheKey;
-  Map<String, double>? _statsCache;
-  String? _eventStatsCacheKey;
-  Map<_EventStatisticsKey, double>? _eventStatsCache;
-  String? _dailyStatsCacheKey;
-  List<DailyStatistics>? _dailyStatsCache;
-  String? _occurrenceCacheKey;
-  Map<String, int>? _occurrenceCache;
+  // --- 统计 ---
+  late final ScheduleStatisticsService _statistics = ScheduleStatisticsService(
+    slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
+    recordedDateKeys: () => _days.dateKeys,
+    categories: () => _categories,
+    deletedRelations: () => _effectiveDeletedRelations(),
+  );
 
   // --- 标签到分类ID映射缓存 ---
   Map<String, String>? _labelCategoryIdCache;
@@ -7349,7 +7240,8 @@ class TimeProvider
     if (eventName == deletedCategoryName) return true;
     if (_liveCategoryLabels().contains(eventName)) return false;
     if (_effectiveDeletedLabels().contains(eventName)) return true;
-    final index = _eventAttributionIndex();
+    final index =
+        EventAttributionIndex(_categories, _effectiveDeletedRelations());
     return _days.days.any((slots) => slots.any((slot) =>
         slot.recorded &&
         slot.label == eventName &&
@@ -7569,36 +7461,7 @@ class TimeProvider
   // --- 数据持久化逻辑 ---
 
   void _invalidateStatisticsCache({String? dateKey}) {
-    bool intersects(String? cacheKey) {
-      if (dateKey == null || cacheKey == null) return true;
-      final rangeKey = cacheKey.startsWith('_occ_')
-          ? cacheKey.substring('_occ_'.length)
-          : cacheKey;
-      final bounds = rangeKey.split('_');
-      if (bounds.length != 2) return true;
-      final start = bounds.first.split('T').first;
-      final end = bounds.last.split('T').first;
-      final day = _normalizeDateKey(dateKey);
-      return day.compareTo(start) >= 0 && day.compareTo(end) <= 0;
-    }
-
-    // 缓存跟随内存编辑立即失效，不等待防抖保存；范围外的编辑保留缓存。
-    if (intersects(_statsCacheKey)) {
-      _statsCache = null;
-      _statsCacheKey = null;
-    }
-    if (intersects(_eventStatsCacheKey)) {
-      _eventStatsCache = null;
-      _eventStatsCacheKey = null;
-    }
-    if (intersects(_dailyStatsCacheKey)) {
-      _dailyStatsCache = null;
-      _dailyStatsCacheKey = null;
-    }
-    if (intersects(_occurrenceCacheKey)) {
-      _occurrenceCache = null;
-      _occurrenceCacheKey = null;
-    }
+    _statistics.invalidate(dateKey: dateKey);
   }
 
   void _scheduleDataSave() {
@@ -9464,48 +9327,13 @@ class TimeProvider
   Map<String, List<String>> getTargetHistory(Target target) =>
       _targetHistory.build(target);
 
-
   // 兼容旧调用方，所有端的数值与状态统一走相同周期解析。
   double calculateTargetProgress(Target target) =>
       _targetStats.progress(target).value;
 
-  // 日期统计忽略时分秒，并按自然日推进，避免跨日不足 24 小时或夏令时漏天。
-  Iterable<String> _statisticsDateKeys(DateTime start, DateTime end) sync* {
-    var date = DateTime(start.year, start.month, start.day);
-    final lastDay = DateTime(end.year, end.month, end.day);
-    while (!date.isAfter(lastDay)) {
-      yield _getDateKey(date);
-      date = DateTime(date.year, date.month, date.day + 1);
-    }
-  }
-
-  void _addDayStatistics(String dateKey, Map<String, double> stats) {
-    for (final slot in _days[dateKey] ?? const <TimeSlot>[]) {
-      if (slot.recorded && slot.label != null) {
-        // 每个格子代表 1/6 小时 (10 分钟)。
-        stats[slot.label!] = (stats[slot.label!] ?? 0) + (1 / 6);
-      }
-    }
-  }
-
   /// 按日期升序返回每日总时长与不同事件数，供趋势图复用独立缓存。
-  List<DailyStatistics> getDailyStatistics(DateTime start, DateTime end) {
-    final cacheKey = '${_getDateKey(start)}_${_getDateKey(end)}';
-    if (_dailyStatsCacheKey == cacheKey && _dailyStatsCache != null) {
-      return _dailyStatsCache!;
-    }
-    final daily = <DailyStatistics>[];
-    for (final key in _statisticsDateKeys(start, end)) {
-      final stats = <String, double>{};
-      _addDayStatistics(key, stats);
-      daily.add((
-        hours: stats.values.fold(0.0, (sum, hours) => sum + hours),
-        count: stats.length,
-      ));
-    }
-    _dailyStatsCacheKey = cacheKey;
-    return _dailyStatsCache = List<DailyStatistics>.unmodifiable(daily);
-  }
+  List<DailyStatistics> getDailyStatistics(DateTime start, DateTime end) =>
+      _statistics.daily(start, end);
 
   /// 最早有「已记录且带事件名」槽位的自然日；没有任何记录时返回 null。
   ///
@@ -9519,148 +9347,25 @@ class TimeProvider
   ) =>
       ScheduleDayStore.earliestRecordedDayIn(dailySlots);
 
-  Map<String, double> getStatistics(DateTime start, DateTime end) {
-    final cacheKey = '${_getDateKey(start)}_${_getDateKey(end)}';
-    if (_statsCacheKey == cacheKey && _statsCache != null) {
-      // 返回不可变包装，防止调用方修改污染缓存
-      return Map.unmodifiable(_statsCache!);
-    }
+  Map<String, double> getStatistics(DateTime start, DateTime end) =>
+      _statistics.totals(start, end);
 
-    Map<String, double> stats = {};
-
-    for (final key in _statisticsDateKeys(start, end)) {
-      _addDayStatistics(key, stats);
-    }
-
-    _statsCacheKey = cacheKey;
-    _statsCache = stats;
-    return Map.unmodifiable(stats);
-  }
-
-  _EventAttributionIndex _eventAttributionIndex() =>
-      _EventAttributionIndex(_categories, _effectiveDeletedRelations());
-
-  Map<_EventStatisticsKey, double> _eventStatisticsForDays(
-      Iterable<String> dateKeys) {
-    final stats = <_EventStatisticsKey, double>{};
-    for (final dateKey in dateKeys) {
-      for (final slot in _days[dateKey] ?? const <TimeSlot>[]) {
-        if (!slot.recorded || slot.label == null) continue;
-        final key = (label: slot.label!, categoryId: slot.categoryId);
-        stats[key] = (stats[key] ?? 0) + 1 / 6;
-      }
-    }
-    return stats;
-  }
-
-  Map<_EventStatisticsKey, double> _eventStatistics(
-      DateTime start, DateTime end) {
-    final key = '${_getDateKey(start)}_${_getDateKey(end)}';
-    if (_eventStatsCacheKey == key && _eventStatsCache != null) {
-      return _eventStatsCache!;
-    }
-    _eventStatsCacheKey = key;
-    return _eventStatsCache =
-        _eventStatisticsForDays(_statisticsDateKeys(start, end));
-  }
-
-  /// 获取按父事件汇总的统计（每个父事件包含自己的时间 + 所有子事件的时间）。
-  /// [includeDeleted] 为 false 时完全排除已删除事件。
   Map<String, double> getParentStatistics(DateTime start, DateTime end,
-      {bool includeDeleted = true}) {
-    final stats = <String, double>{};
-    final index = _eventAttributionIndex();
-    for (final entry in _eventStatistics(start, end).entries) {
-      final attribution = index.resolve(entry.key.label, entry.key.categoryId);
-      if (!includeDeleted && attribution.deleted != null) continue;
-      final name = attribution.category?.name ??
-          (attribution.deleted == null
-              ? temporaryCategoryName
-              : deletedCategoryName);
-      stats[name] = (stats[name] ?? 0) + entry.value;
-    }
-    return stats;
-  }
+          {bool includeDeleted = true}) =>
+      _statistics.parentTotals(start, end, includeDeleted: includeDeleted);
 
-  /// 收集日期范围内不属于任何分类（父事件/子事件/隐藏子事件）的历史标签，
-  /// 即统计视图中应归入"临时"聚合项的临时事件名。
-  ///
-  /// 不传日期范围时保留全部历史的行为，供临时事件详情使用。
-  Set<String> getTemporaryLabels([DateTime? start, DateTime? end]) {
-    final index = _eventAttributionIndex();
-    final stats = start == null || end == null
-        ? _eventStatisticsForDays(_days.dateKeys)
-        : _eventStatistics(start, end);
-    final temps = <String>{};
-    for (final key in stats.keys) {
-      final attribution = index.resolve(key.label, key.categoryId);
-      if (attribution.category == null && attribution.deleted == null) {
-        temps.add(key.label);
-      }
-    }
-    return temps;
-  }
+  Set<String> getTemporaryLabels([DateTime? start, DateTime? end]) =>
+      _statistics.temporaryLabels(start, end);
 
-  /// 获取“全部事件”统计：当前有归属的事件保持独立，无归属历史标签合并为“临时”。
-  /// [groupDeleted] 为 true 时将有效已删除事件合并为“已删除”。
-  /// [includeDeleted] 为 false 时完全排除已删除事件。
   Map<String, double> getStatisticsWithTemporaryGrouped(
-      DateTime start, DateTime end,
-      {bool groupDeleted = true, bool includeDeleted = true}) {
-    final stats = <String, double>{};
-    final index = _eventAttributionIndex();
-    for (final entry in _eventStatistics(start, end).entries) {
-      final attribution = index.resolve(entry.key.label, entry.key.categoryId);
-      if (!includeDeleted && attribution.deleted != null) continue;
-      final name = attribution.deleted != null && groupDeleted
-          ? deletedCategoryName
-          : attribution.category == null && attribution.deleted == null
-              ? temporaryCategoryName
-              : entry.key.label;
-      stats[name] = (stats[name] ?? 0) + entry.value;
-    }
-    return stats;
-  }
+          DateTime start, DateTime end,
+          {bool groupDeleted = true, bool includeDeleted = true}) =>
+      _statistics.totalsWithTemporaryGrouped(start, end,
+          groupDeleted: groupDeleted, includeDeleted: includeDeleted);
 
   /// 统计每个事件在日期范围内出现的连续块次数（用于词云权重）
-  Map<String, int> getEventOccurrenceCounts(DateTime start, DateTime end) {
-    final cacheKey = '_occ_${_getDateKey(start)}_${_getDateKey(end)}';
-    if (_occurrenceCacheKey == cacheKey && _occurrenceCache != null) {
-      // 返回不可变包装，防止调用方修改污染缓存
-      return Map.unmodifiable(_occurrenceCache!);
-    }
-
-    final counts = <String, int>{};
-
-    for (final key in _statisticsDateKeys(start, end)) {
-      final daySlots = _days[key];
-      if (daySlots == null || daySlots.isEmpty) continue;
-
-      var j = 0;
-      while (j < daySlots.length) {
-        final slot = daySlots[j];
-        if (!(slot.recorded && slot.label != null && slot.label!.isNotEmpty)) {
-          j++;
-          continue;
-        }
-
-        final label = slot.label!;
-        counts[label] = (counts[label] ?? 0) + 1;
-
-        // 跳过同一连续块
-        j++;
-        while (j < daySlots.length &&
-            daySlots[j].recorded &&
-            daySlots[j].label == label) {
-          j++;
-        }
-      }
-    }
-
-    _occurrenceCacheKey = cacheKey;
-    _occurrenceCache = counts;
-    return Map.unmodifiable(counts);
-  }
+  Map<String, int> getEventOccurrenceCounts(DateTime start, DateTime end) =>
+      _statistics.occurrenceCounts(start, end);
 
   Map<String, List<EventHistoryItem>> getEventHistory(
       String eventName, int tabIndex,
@@ -9695,7 +9400,8 @@ class TimeProvider
       }
     }
 
-    final index = _eventAttributionIndex();
+    final index =
+        EventAttributionIndex(_categories, _effectiveDeletedRelations());
     final deletedOnly = isDeletedEventName(eventName);
     final eventHasLiveLabel = _liveCategoryLabels().contains(eventName);
     Category? parentCategory;

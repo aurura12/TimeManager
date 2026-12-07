@@ -8,6 +8,7 @@ import 'package:google_sign_in_platform_interface/google_sign_in_platform_interf
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/category.dart';
+import 'package:time_manager/models/daily_statistics.dart';
 import 'package:time_manager/models/main_tab_id.dart';
 import 'package:time_manager/models/global_search_result.dart';
 import 'package:time_manager/providers/main_tab_provider.dart';
