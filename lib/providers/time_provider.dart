@@ -61,12 +61,12 @@ import '../models/google_calendar_user.dart';
 import '../services/app_user_identity_store.dart';
 import '../services/app_identity_service.dart';
 import '../services/sync_status_coordinator.dart';
+import '../services/schedule_search_service.dart';
 import '../services/target_history_service.dart';
 import '../services/target_stats_service.dart';
 import '../utils/schedule_view_dates.dart';
 import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
-import '../utils/time_parsing.dart';
 
 import '../contracts/schedule_query.dart';
 import '../contracts/category_sidebar_view.dart';
@@ -1595,6 +1595,12 @@ class TimeProvider
     slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
     recordedDateKeys: () => _days.dateKeys,
     slotMatchesTarget: slotMatchesTarget,
+  );
+
+  late final ScheduleSearchService _search = ScheduleSearchService(
+    slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
+    recordedDateKeys: () => _days.dateKeys,
+    findCategoryById: findCategoryById,
   );
 
   // --- 统计缓存 ---
@@ -9794,78 +9800,17 @@ class TimeProvider
     return list;
   }
 
-  bool _slotMatchesSearchQuery(TimeSlot slot, String queryLower) {
-    if (!slot.recorded || slot.label == null) return false;
-    if (slot.label!.toLowerCase().contains(queryLower)) return true;
-    final cat = findCategoryById(slot.categoryId);
-    if (cat != null && cat.name.toLowerCase().contains(queryLower)) {
-      return true;
-    }
-    return false;
-  }
-
   /// 按关键词搜索历史记录，结果按日期倒序
   List<SearchRecordGroup> searchRecords(
     String query, {
     DateTime? startDate,
     DateTime? endDate,
-  }) {
-    final queryLower = query.trim().toLowerCase();
-    if (queryLower.isEmpty) return [];
-
-    final now = DateTime.now();
-    final endDay = endDate != null
-        ? DateTime(endDate.year, endDate.month, endDate.day)
-        : DateTime(now.year, now.month, now.day);
-    final startDay = startDate != null
-        ? DateTime(startDate.year, startDate.month, startDate.day)
-        : DateTime(2020);
-
-    final startKey = _getDateKey(startDay);
-    final endKey = _getDateKey(endDay);
-
-    // 只遍历范围内有记录的日期，避免对每一天（含大量空日期）逐日扫描
-    final keys = _days.dateKeys
-        .where((k) => k.compareTo(startKey) >= 0 && k.compareTo(endKey) <= 0)
-        .toList()
-      ..sort((a, b) => b.compareTo(a)); // 按日期倒序
-
-    final groups = <SearchRecordGroup>[];
-    for (final dateKey in keys) {
-      final daySlots = _days[dateKey];
-      if (daySlots == null) continue;
-      final entries = <SearchRecordEntry>[];
-      int i = 0;
-      while (i < daySlots.length) {
-        if (!_slotMatchesSearchQuery(daySlots[i], queryLower)) {
-          i++;
-          continue;
-        }
-        final label = daySlots[i].label!;
-        final color = daySlots[i].color;
-        final startIdx = i;
-        // 连续块内 label 相同且首槽已匹配，无需对每个槽位重复匹配查询
-        while (i < daySlots.length &&
-            daySlots[i].recorded &&
-            daySlots[i].label == label) {
-          i++;
-        }
-        entries.add(SearchRecordEntry(
-          label: label,
-          timeRange: formatSlotRange(startIdx, i - 1),
-          color: color,
-          durationMinutes: (i - startIdx) * 10,
-        ));
-      }
-      if (entries.isNotEmpty) {
-        groups.add(SearchRecordGroup(
-          date: DateTime.parse(dateKey),
-          entries: entries,
-        ));
-      }
-    }
-    return groups;
-  }
+  }) =>
+      _search.searchRecords(
+        query,
+        startDate: startDate,
+        endDate: endDate,
+      );
 }
 
 /// 在后台 isolate 中执行全量时间块 JSON 编码（compute 回调必须是顶层函数）
