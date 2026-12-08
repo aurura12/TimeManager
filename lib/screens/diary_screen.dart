@@ -13,7 +13,7 @@ import '../models/sync_center_state.dart';
 import '../providers/controllers/diary_draft_controller.dart';
 import '../providers/controllers/diary_remote_context_controller.dart';
 import '../providers/controllers/diary_remote_index.dart';
-import '../services/diary_gitee_service.dart';
+import '../providers/controllers/diary_file_tree_controller.dart';
 import '../services/diary_local_store.dart';
 import '../services/diary_sync_service.dart';
 import '../services/diary_search_service.dart';
@@ -179,6 +179,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       _changeDateByShortcut(_selectedDate.add(const Duration(days: 1))));
 
   final DiaryRemoteIndex _remote = DiaryRemoteIndex();
+  final DiaryFileTreeController _tree = DiaryFileTreeController();
 
   final Set<String> _expandedRemoteFolders = {};
 
@@ -476,7 +477,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   Future<void> _loadRemoteFileToEditor(String path) async {
     // 直接从远程仓库拉取，避免陈旧搜索缓存覆盖新内容
     final result =
-        await DiaryGiteeService.pullDiary(token: _remote.token!, path: path);
+        await _tree.pullFile(token: _remote.token!, path: path);
     if (!mounted) return;
     if (!result.success) {
       _showMessage(result.error ?? '加载远程文件失败');
@@ -528,9 +529,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       _remote.treeLoading = true;
       _remote.treeError = null;
     });
-    final listResult = await DiaryGiteeService.listDiaryPathsWithSha(
-      token: _remote.token!,
-    );
+    final listResult = await _tree.loadListing(token: _remote.token!);
     if (!mounted) return;
     if (listResult.success) {
       _remote.applyListing(listResult.pathShaMap);
@@ -721,7 +720,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       // 和其他日记同步共用同一把锁：回前台的自动上传可能同时在读这一天。
       final pull = await SyncOperationLock.instance.run(
         SyncModule.diary,
-        () => DiaryGiteeService.pullDiary(token: token, path: entry.remotePath),
+        () => _tree.pullFile(token: token, path: entry.remotePath),
       );
       if (!mounted) return;
       if (!pull.success && !pull.notFound) {
