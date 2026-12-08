@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/foundation.dart' hide Category;
 import '../models/backup_models.dart';
 import '../models/time_slot.dart'; // 确保导入了模型
 import '../models/time_slot_resize.dart';
@@ -33,7 +32,6 @@ import '../services/schedule_gitee_service.dart';
 import '../services/schedule_overwrite.dart';
 import '../services/schedule_sync_dependencies.dart';
 import '../services/schedule_sync_manifest_store.dart';
-import '../services/schedule_json_codec.dart';
 import '../services/category_document_merge.dart';
 import '../services/category_sync_dependencies.dart';
 import '../services/target_document_merge.dart';
@@ -51,8 +49,8 @@ import '../services/category_rename_propagation.dart';
 import '../services/schedule_diff_message.dart';
 import '../services/schedule_overwrite_journal.dart';
 import '../services/local_store.dart';
-import '../services/local_store_writer.dart';
 import '../services/schedule_save_writer.dart';
+import '../services/schedule_save_plan.dart';
 import '../services/preference_decoder.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
@@ -7512,149 +7510,59 @@ class TimeProvider
     final syncDirtyAtStart = _syncDirty;
     final expandDirtyAtStart = _categoryExpandDirty;
 
-    final writer = ScheduleSaveWriter(store: prefs, canPersist: canPersist);
-    final report = await writer.write(ScheduleSaveBatch(
+    final plan = ScheduleSavePlan(
       // 1. 分类（含删除墓碑与文档时间戳）
-      categories: categoriesDirtyAtStart
-          ? () async => [
-                PreferenceWrite.stringList(
-                  _identityDataKey('categories'),
-                  _categories.map((c) => json.encode(c.toJson())).toList(),
-                ),
-                // 分类删除墓碑（id → 删除时间戳）与文档时间戳随分类一并持久化
-                PreferenceWrite.string(
-                  _identityDataKey('deleted_categories'),
-                  json.encode(_deletedCategories),
-                ),
-                PreferenceWrite.stringList(
-                  _identityDataKey('deleted_relations'),
-                  _deletedRelations
-                      .map((relation) => json.encode(relation.toJson()))
-                      .toList(),
-                ),
-                PreferenceWrite.intValue(
-                  _identityDataKey('categories_doc_updated_at'),
-                  _categoriesDocUpdatedAt,
-                ),
-              ]
-          : null,
+      categories: CategorySaveInput(
+        dirty: categoriesDirtyAtStart,
+        categories: _categories,
+        deletedCategories: _deletedCategories,
+        deletedRelations: _deletedRelations,
+        docUpdatedAt: _categoriesDocUpdatedAt,
+      ),
       // 2. 目标（含删除墓碑与文档时间戳）
-      targets: targetsDirtyAtStart
-          ? () async => [
-                PreferenceWrite.stringList(
-                  _identityDataKey('targets'),
-                  _targets.map((t) => json.encode(t.toJson())).toList(),
-                ),
-                PreferenceWrite.string(
-                  _identityDataKey('deleted_targets'),
-                  json.encode(_deletedTargets),
-                ),
-                PreferenceWrite.intValue(
-                  _identityDataKey('targets_doc_updated_at'),
-                  _targetsDocUpdatedAt,
-                ),
-              ]
-          : null,
+      targets: TargetSaveInput(
+        dirty: targetsDirtyAtStart,
+        targets: _targets,
+        deletedTargets: _deletedTargets,
+        docUpdatedAt: _targetsDocUpdatedAt,
+      ),
       // 3. 时间块：全量或按脏日期增量，大 JSON 编码放后台 isolate
-      slots: (allSlotsDirtyAtStart || dirtyDatesAtStart.isNotEmpty)
-          ? () async {
-              if (allSlotsDirtyAtStart) {
-                final slotsJson = <String, dynamic>{};
-                _days.forEach((dateKey, daySlots) {
-                  final recordedSlots = ScheduleDayStore.encodeDay(daySlots);
-                  if (recordedSlots.isNotEmpty) {
-                    slotsJson[dateKey] = recordedSlots;
-                  }
-                });
-                final encoded = await compute(_encodeSlotsJson, slotsJson);
-                return [
-                  PreferenceWrite.string(
-                    _identityDataKey('daily_slots'),
-                    encoded,
-                  ),
-                ];
-              }
-              final changedDays = <String, List<Map<String, dynamic>>>{
-                for (final dateKey in dirtyDatesAtStart)
-                  dateKey: _days[dateKey] == null
-                      ? <Map<String, dynamic>>[]
-                      : ScheduleDayStore.encodeDay(_days[dateKey]!),
-              };
-              final encoded = await compute(
-                encodeScheduleJsonPatch,
-                ScheduleJsonPatch(
-                  existingJson:
-                      prefs.getString(_identityDataKey('daily_slots')),
-                  changedDays: changedDays,
-                ),
-              );
-              return [
-                PreferenceWrite.string(
-                  _identityDataKey('daily_slots'),
-                  encoded,
-                ),
-              ];
-            }
-          : null,
+      slots: SlotsSaveInput(
+        allDirty: allSlotsDirtyAtStart,
+        dirtyDates: dirtyDatesAtStart,
+        days: _days,
+      ),
       // 4. 日程模板
-      templates: templatesDirtyAtStart
-          ? () async => [
-                PreferenceWrite.string(
-                  _identityDataKey('schedule_templates'),
-                  json.encode(_templates.map((t) => t.toJson()).toList()),
-                ),
-              ]
-          : null,
+      templates: TemplateSaveInput(
+        dirty: templatesDirtyAtStart,
+        templates: _templates,
+      ),
       // 5. 已忽略的 Google 日历导入
-      calendar: calendarDirtyAtStart
-          ? () async {
-              final ignoredJson = <String, dynamic>{};
-              _ignoredCalendarImports.forEach((dateKey, ids) {
-                if (ids.isNotEmpty) ignoredJson[dateKey] = ids.toList();
-              });
-              return [
-                PreferenceWrite.string(
-                  _identityDataKey('ignored_calendar_imports'),
-                  json.encode(ignoredJson),
-                ),
-              ];
-            }
-          : null,
+      calendarImports: CalendarImportSaveInput(
+        dirty: calendarDirtyAtStart,
+        ignoredImports: _ignoredCalendarImports,
+      ),
       // 6. 待同步日期与身份归属
-      sync: syncDirtyAtStart
-          ? () async => [
-                PreferenceWrite.stringList(
-                  _identityDataKey('pending_gitee_sync_dates'),
-                  pendingGiteeSyncDates.toList()..sort(),
-                ),
-                PreferenceWrite.stringList(
-                  _identityDataKey('pending_google_sync_dates'),
-                  pendingGoogleSyncDates.toList()..sort(),
-                ),
-                PreferenceWrite.stringList(
-                  _identityDataKey('pending_sync_dates'),
-                  _pendingSyncState.allDates.toList()..sort(),
-                ),
-                // 每个待同步日期的身份归属（桌面端队列跨身份共享，重启后要靠它判断能否自动补推）
-                PreferenceWrite.string(
-                  _identityDataKey('pending_gitee_sync_owners'),
-                  json.encode(_pendingGiteeOwnerByDate.map(
-                    (dateKey, codes) =>
-                        MapEntry(dateKey, codes.toList()..sort()),
-                  )),
-                ),
-              ]
-          : null,
+      syncQueue: SyncQueueSaveInput(
+        dirty: syncDirtyAtStart,
+        giteeDates: pendingGiteeSyncDates,
+        googleDates: pendingGoogleSyncDates,
+        allDates: _pendingSyncState.allDates,
+        giteeOwners: _pendingGiteeOwnerByDate,
+      ),
       // 7. 分类展开状态（体积小，但只在变化时写）
-      expand: expandDirtyAtStart
-          ? () async => [
-                PreferenceWrite.string(
-                  _identityDataKey('category_expand_states'),
-                  json.encode(_categoryExpandStates),
-                ),
-              ]
-          : null,
-    ));
+      expandStates: ExpandStateSaveInput(
+        dirty: expandDirtyAtStart,
+        states: _categoryExpandStates,
+      ),
+    );
+
+    final writer = ScheduleSaveWriter(store: prefs, canPersist: canPersist);
+    final report = await writer.write(
+      plan.toBatch(
+        ScheduleSavePlanContext(dataKey: _identityDataKey, store: prefs),
+      ),
+    );
     if (!report.success) return false;
 
     if (report.completedSection(ScheduleSaveSection.categories) &&
@@ -9134,7 +9042,3 @@ class TimeProvider
         endDate: endDate,
       );
 }
-
-/// 在后台 isolate 中执行全量时间块 JSON 编码（compute 回调必须是顶层函数）
-String _encodeSlotsJson(Map<String, dynamic> slotsJson) =>
-    json.encode(slotsJson);
