@@ -6,11 +6,10 @@ import 'package:provider/provider.dart';
 import '../models/check_in_goal.dart';
 import '../models/check_in_record.dart';
 import '../models/check_in_view_filter.dart';
-import '../models/known_google_users.dart';
 import '../models/sync_center_state.dart';
+import '../providers/controllers/check_in_page_controller.dart';
 import '../providers/desktop_layout_provider.dart';
 import '../services/app_identity_service.dart';
-import '../services/check_in_reminder_service.dart';
 import '../services/check_in_sync_service.dart';
 import '../services/sync_center_service.dart';
 import '../theme/app_semantic_colors.dart';
@@ -43,118 +42,36 @@ class _CheckInScreenState extends State<CheckInScreen> {
   /// 本次新增、需要播放一次入场动画的打卡目标。
   String? _enteringId;
 
-  late final CheckInSyncService _sync;
-  CheckInViewFilter _filter = CheckInViewFilter.all;
-  late final StreamSubscription<void> _identitySubscription;
-
-  /// 同步中心「拉取远端」结束的通知；页面据此重读本地存储。
-  StreamSubscription<SyncModule>? _pullCompletedSubscription;
+  late final CheckInPageController _controller;
 
   @override
   void initState() {
     super.initState();
     // 打卡同步结果直接写入全局同步状态中心，同步中心无需重新同步即可
     // 看到最近一次成功时间。Provider 不存在时（页面级测试）允许为空。
-    _sync = CheckInSyncService(
-      statusCoordinator: context.read<SyncStatusCoordinator?>(),
-    );
-    // 同步中心的拉取跑在它自己的服务实例上，只写本地存储：不订阅这个信号，
-    // 页面会一直用旧副本渲染。
-    _pullCompletedSubscription = context
-        .read<SyncCenterController?>()
-        ?.pullCompleted
-        .where((module) => module == SyncModule.checkIn)
-        .listen((_) => unawaited(_reloadFromLocal()));
-    _identitySubscription = AppIdentityService.changes.listen((_) {
-      if (mounted) setState(() {});
-    });
-    _load();
+    _controller = CheckInPageController(
+      sync: CheckInSyncService(
+        statusCoordinator: context.read<SyncStatusCoordinator?>(),
+      ),
+      // 同步中心的拉取跑在它自己的服务实例上，只写本地存储：不订阅这个信号，
+      // 页面会一直用旧副本渲染。
+      pullCompleted: context.read<SyncCenterController?>()?.pullCompleted,
+      identityChanges: AppIdentityService.changes,
+    )..addListener(_handleControllerChanged);
+    unawaited(_controller.load());
   }
 
   @override
   void dispose() {
-    _pullCompletedSubscription?.cancel();
-    _identitySubscription.cancel();
+    _controller.dispose();
     super.dispose();
   }
 
-  /// 重读被同步中心写入的本地打卡数据。
-  Future<void> _reloadFromLocal() async {
-    await _sync.reloadLocal();
-    if (!mounted) return;
-    setState(() {});
-    // 目标列表是提醒的权威来源：拉取可能带来别的设备删掉的目标，
-    // 这里和 [_load] 一样顺手清一次失效提醒。
-    unawaited(
-        CheckInReminderService.reconcile(allGoals: _allGoals, force: true));
-  }
-
-  Future<void> _load() async {
-    setState(() {});
-    await _sync.initialize(silent: false);
+  /// 视图模型变了就重画；逻辑本身在 [CheckInPageController] 里。
+  void _handleControllerChanged() {
     if (mounted) setState(() {});
-    // 目标列表是提醒的权威来源：刷新冗余的目标名/日期/归档状态，
-    // 并清掉那些目标已不存在的提醒（另一端删了目标并同步过来时唯一的清理时机）。
-    unawaited(
-        CheckInReminderService.reconcile(allGoals: _allGoals, force: true));
   }
 
-  String? get _currentUserId => _sync.currentUser?.id;
-
-  List<CheckInGoal> get _allGoals => _sync.goalsWithRecords;
-
-  List<CheckInGoal> get _filteredGoals {
-    final visibleGoals = _allGoals.where((g) => g.isVisibleInMainList).toList();
-    switch (_filter) {
-      case CheckInViewFilter.all:
-        return visibleGoals;
-      case CheckInViewFilter.guaiGuai:
-        return visibleGoals
-            .where((g) => g.isOwnedBy(
-                  '',
-                  email: KnownGoogleUsers.guaiGuaiEmail,
-                ))
-            .toList();
-      case CheckInViewFilter.jingJing:
-        return visibleGoals
-            .where((g) => g.isOwnedBy(
-                  '',
-                  email: KnownGoogleUsers.jingJingEmail,
-                ))
-            .toList();
-    }
-  }
-
-  List<CheckInGoal> get _archivedGoals =>
-      _allGoals.where((g) => g.isArchived).toList();
-
-  int get _archivedCount => _archivedGoals.length;
-
-  List<CheckInRecord> get _filteredRecords {
-    final records = _allGoals.expand((g) => g.records);
-    switch (_filter) {
-      case CheckInViewFilter.all:
-        return records.toList();
-      case CheckInViewFilter.guaiGuai:
-      case CheckInViewFilter.jingJing:
-        return records
-            .where((r) => r.belongsTo(
-                  '',
-                  _filter == CheckInViewFilter.guaiGuai
-                      ? KnownGoogleUsers.guaiGuaiEmail
-                      : KnownGoogleUsers.jingJingEmail,
-                ))
-            .toList();
-    }
-  }
-
-  int get _todaySelectedCheckedCount {
-    return _filteredGoals
-        .where((g) => g.isCompletedTodayBy(g.ownerId, email: g.ownerEmail))
-        .length;
-  }
-
-  int get _selectedGoalCount => _filteredGoals.length;
 
   void _showMessage(String msg) {
     if (!mounted) return;
@@ -171,8 +88,9 @@ class _CheckInScreenState extends State<CheckInScreen> {
   }
 
   Future<void> _openAddGoal() async {
-    if (!_sync.hasIdentity) {
-      _showMessage('请先在「我的」中选择身份或完成 Google 登录');
+    final blocked = _controller.addGoalBlockedReason();
+    if (blocked != null) {
+      _showMessage(blocked);
       return;
     }
     final result = await Navigator.push<CheckInGoal>(
@@ -181,7 +99,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
     );
     if (result == null) return;
 
-    final saveResult = await _sync.saveGoal(result);
+    final saveResult = await _controller.sync.saveGoal(result);
     if (!mounted) return;
     setState(() => _enteringId = saveResult.success ? result.id : null);
     _showMessage(
@@ -193,24 +111,16 @@ class _CheckInScreenState extends State<CheckInScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => CheckInDetailScreen(goal: goal, syncService: _sync),
+        builder: (_) => CheckInDetailScreen(goal: goal, syncService: _controller.sync),
       ),
     );
-    if (mounted) setState(() {});
+    _controller.refresh();
   }
 
   Future<void> _quickCheckIn(CheckInGoal goal) async {
-    if (!_sync.hasIdentity) {
-      _showMessage('请先选择身份或完成 Google 登录');
-      return;
-    }
-    final userId = _currentUserId;
-    if (userId == null) {
-      _showMessage('无法获取用户信息，请重新登录');
-      return;
-    }
-    if (!goal.isOwnedBy(userId, email: _sync.currentUser?.email)) {
-      _showMessage('只能在自己的目标下打卡');
+    final blocked = _controller.checkInBlockedReason(goal);
+    if (blocked != null) {
+      _showMessage(blocked);
       return;
     }
 
@@ -218,26 +128,18 @@ class _CheckInScreenState extends State<CheckInScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => CheckInPhotoSheet(goal: goal, syncService: _sync),
+      builder: (_) => CheckInPhotoSheet(goal: goal, syncService: _controller.sync),
     );
     if (ok == true && mounted) {
-      setState(() {});
+      _controller.refresh();
       _showMessage('「${goal.name}」打卡成功');
     }
   }
 
   Future<void> _backfillCheckIn(CheckInGoal goal) async {
-    if (!_sync.hasIdentity) {
-      _showMessage('请先选择身份或完成 Google 登录');
-      return;
-    }
-    final userId = _currentUserId;
-    if (userId == null) {
-      _showMessage('无法获取用户信息，请重新登录');
-      return;
-    }
-    if (!goal.isOwnedBy(userId, email: _sync.currentUser?.email)) {
-      _showMessage('只能在自己的目标下打卡');
+    final blocked = _controller.checkInBlockedReason(goal);
+    if (blocked != null) {
+      _showMessage(blocked);
       return;
     }
 
@@ -272,12 +174,12 @@ class _CheckInScreenState extends State<CheckInScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => CheckInPhotoSheet(
         goal: goal,
-        syncService: _sync,
+        syncService: _controller.sync,
         initialDate: backfillDt,
       ),
     );
     if (ok == true && mounted) {
-      setState(() {});
+      _controller.refresh();
       _showMessage('「${goal.name}」补打卡成功');
     }
   }
@@ -288,7 +190,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
         builder: (_) => DesktopShortcutHost(
           autofocus: true,
           onNewItem: () => unawaited(_openAddGoal()),
-          isAvailable: (_) => !_sync.loading && !_sync.syncing,
+          isAvailable: (_) => !_controller.loading && !_controller.syncing,
           child: _buildPage(context),
         ),
       );
@@ -313,11 +215,11 @@ class _CheckInScreenState extends State<CheckInScreen> {
           ),
         ],
       ),
-      body: _sync.loading
+      body: _controller.loading
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
-                if (!_sync.hasIdentity) _buildSignInBanner(colorScheme),
+                if (!_controller.hasIdentity) _buildSignInBanner(colorScheme),
                 _buildFilterBar(colorScheme),
                 Expanded(
                   child: _buildBody(colorScheme),
@@ -359,17 +261,16 @@ class _CheckInScreenState extends State<CheckInScreen> {
               ),
             )
             .toList(),
-        selected: {_filter},
-        onSelectionChanged: (s) => setState(() => _filter = s.first),
+        selected: {_controller.filter},
+        onSelectionChanged: (s) => _controller.setFilter(s.first),
       ),
     );
   }
 
   Widget _buildBody(ColorScheme colorScheme) {
-    final records = _filteredRecords;
-    final userId = _currentUserId;
+    final records = _controller.filteredRecords;
     final layout = context.watch<DesktopLayoutProvider?>();
-    final orderedGoals = _sortGoalsByOrder(_filteredGoals, layout);
+    final orderedGoals = _sortGoalsByOrder(_controller.filteredGoals, layout);
     final notStartedGoals =
         orderedGoals.where((goal) => goal.isNotStarted).toList();
     final startedGoals =
@@ -391,15 +292,15 @@ class _CheckInScreenState extends State<CheckInScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '${_filter.label}的打卡目标',
+                '${_controller.filter.label}的打卡目标',
                 style: AppText.sectionTitle.copyWith(
                   fontWeight: FontWeight.bold,
                   color: colorScheme.onSurface,
                 ),
               ),
-              if (_filter != CheckInViewFilter.all)
+              if (_controller.filter != CheckInViewFilter.all)
                 Text(
-                  '今日 $_todaySelectedCheckedCount/$_selectedGoalCount',
+                  '今日 $_controller.todaySelectedCheckedCount/$_controller.selectedGoalCount',
                   style: AppText.caption.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -407,27 +308,27 @@ class _CheckInScreenState extends State<CheckInScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          if (_filteredGoals.isEmpty)
+          if (_controller.filteredGoals.isEmpty)
             _buildGoalsEmptyHint(colorScheme)
           else ...[
             if (notStartedGoals.isNotEmpty) ...[
               _buildGoalGroupLabel('未开始', colorScheme, desktop: desktop),
               if (desktop)
-                _buildGoalBoard(notStartedGoals, colorScheme, userId)
+                _buildGoalBoard(notStartedGoals, colorScheme)
               else
-                ..._buildGoalCards(notStartedGoals, colorScheme, userId),
+                ..._buildGoalCards(notStartedGoals, colorScheme),
             ],
             if (startedGoals.isNotEmpty) ...[
               if (notStartedGoals.isNotEmpty) const SizedBox(height: 4),
               if (notStartedGoals.isNotEmpty)
                 _buildGoalGroupLabel('进行中', colorScheme, desktop: desktop),
               if (desktop)
-                _buildGoalBoard(startedGoals, colorScheme, userId)
+                _buildGoalBoard(startedGoals, colorScheme)
               else
-                ..._buildGoalCards(startedGoals, colorScheme, userId),
+                ..._buildGoalCards(startedGoals, colorScheme),
             ],
           ],
-          if (_archivedCount > 0) ...[
+          if (_controller.archivedCount > 0) ...[
             const SizedBox(height: 16),
             _buildArchiveEntry(colorScheme),
           ],
@@ -454,10 +355,9 @@ class _CheckInScreenState extends State<CheckInScreen> {
   List<Widget> _buildGoalCards(
     List<CheckInGoal> goals,
     ColorScheme colorScheme,
-    String? userId,
   ) {
     return [
-      for (final goal in goals) _buildGoalCard(goal, colorScheme, userId),
+      for (final goal in goals) _buildGoalCard(goal, colorScheme),
     ];
   }
 
@@ -465,7 +365,6 @@ class _CheckInScreenState extends State<CheckInScreen> {
   Widget _buildGoalBoard(
     List<CheckInGoal> goals,
     ColorScheme colorScheme,
-    String? userId,
   ) {
     final layout = context.read<DesktopLayoutProvider?>();
     return CheckInGoalBoard(
@@ -484,7 +383,6 @@ class _CheckInScreenState extends State<CheckInScreen> {
         return _buildGoalCard(
           goal,
           colorScheme,
-          userId,
           dragHandle: dragHandle,
           minHeight: minHeight,
         );
@@ -515,7 +413,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
     if (layout == null) return;
     // 用全部可见目标算顺序，避免在「晶晶」筛选下排序时把乖乖的目标挤出列表。
     final ids = _sortGoalsByOrder(
-      _allGoals.where((goal) => goal.isVisibleInMainList).toList(),
+      _controller.goals.where((goal) => goal.isVisibleInMainList).toList(),
       layout,
     ).map((goal) => goal.id).toList();
     final next = moveCheckInGoalToSlot(
@@ -529,7 +427,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
     } on Object {
       _showMessage('保存排序失败，请重试');
     }
-    if (mounted) setState(() {});
+    _controller.refresh();
   }
 
   Future<void> _handleGoalHeight(CheckInGoal goal, double? height) async {
@@ -540,7 +438,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
     } on Object {
       _showMessage('保存卡片高度失败，请重试');
     }
-    if (mounted) setState(() {});
+    _controller.refresh();
   }
 
   Future<void> _setGoalCardWidth(
@@ -554,7 +452,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
     } on Object {
       _showMessage('保存卡片宽度失败，请重试');
     }
-    if (mounted) setState(() {});
+    _controller.refresh();
   }
 
   Future<void> _resetGoalLayout() async {
@@ -565,7 +463,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
     } on Object {
       _showMessage('重置卡片布局失败，请重试');
     }
-    if (mounted) setState(() {});
+    _controller.refresh();
   }
 
   /// 右键卡片：切换宽度档位、恢复高度、重置全部。
@@ -683,10 +581,10 @@ class _CheckInScreenState extends State<CheckInScreen> {
                 color: colorScheme.onSurfaceVariant.withValues(alpha: 0.45)),
             const SizedBox(height: 12),
             Text(
-              '${_filter.label}还没有打卡目标',
+              '${_controller.filter.label}还没有打卡目标',
               style: TextStyle(color: colorScheme.onSurfaceVariant),
             ),
-            if (_filter == CheckInViewFilter.all) ...[
+            if (_controller.filter == CheckInViewFilter.all) ...[
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: _openAddGoal,
@@ -707,10 +605,10 @@ class _CheckInScreenState extends State<CheckInScreen> {
         await Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => CheckInArchiveScreen(syncService: _sync),
+            builder: (_) => CheckInArchiveScreen(syncService: _controller.sync),
           ),
         );
-        if (mounted) setState(() {});
+        _controller.refresh();
       },
       // 归档计数 chip 的底是 onSurfaceVariant 淡涂 10%，文字色按涂后的底取
       child: Builder(builder: (context) {
@@ -745,7 +643,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
                   borderRadius: AppRadius.controlAll,
                 ),
                 child: Text(
-                  '$_archivedCount',
+                  '$_controller.archivedCount',
                   style: AppText.caption.copyWith(
                     color: AppSemanticColors.onTint(
                         colorScheme.onSurfaceVariant, pageSurface,
@@ -764,7 +662,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
   }
 
   Widget _buildSummaryCard(ColorScheme colorScheme, int recordCount) {
-    final selectedGoals = _filteredGoals;
+    final selectedGoals = _controller.filteredGoals;
     final maxStreak = selectedGoals.isEmpty
         ? 0
         : selectedGoals
@@ -814,7 +712,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
           Expanded(
             child: _SummaryItem(
               label: '目标数',
-              value: '${_filteredGoals.length}',
+              value: '${_controller.filteredGoals.length}',
               unit: '个',
               textColor: colorScheme.onPrimaryContainer,
             ),
@@ -856,13 +754,13 @@ class _CheckInScreenState extends State<CheckInScreen> {
                   context,
                   MaterialPageRoute(
                     builder: (_) => CheckInMapScreen(
-                      goals: _allGoals,
-                      syncService: _sync,
-                      initialFilter: _filter,
+                      goals: _controller.goals,
+                      syncService: _controller.sync,
+                      initialFilter: _controller.filter,
                     ),
                   ),
                 );
-                if (mounted) setState(() {});
+                _controller.refresh();
               },
               child: const Text('查看全部'),
             ),
@@ -877,13 +775,13 @@ class _CheckInScreenState extends State<CheckInScreen> {
               context,
               MaterialPageRoute(
                 builder: (_) => CheckInMapScreen(
-                  goals: _allGoals,
-                  syncService: _sync,
-                  initialFilter: _filter,
+                  goals: _controller.goals,
+                  syncService: _controller.sync,
+                  initialFilter: _controller.filter,
                 ),
               ),
             );
-            if (mounted) setState(() {});
+            _controller.refresh();
           },
         ),
       ],
@@ -892,8 +790,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
 
   Widget _buildGoalCard(
     CheckInGoal goal,
-    ColorScheme colorScheme,
-    String? userId, {
+    ColorScheme colorScheme, {
     Widget? dragHandle,
     double? minHeight,
   }) {
@@ -910,10 +807,8 @@ class _CheckInScreenState extends State<CheckInScreen> {
     final quickActionBg = AppSemanticColors.tint(onCardColor, cardColor, 0.15);
     // 图标块的底同样是 onCardColor 淡涂，图标色要按涂后的底重算
     final iconChipBg = AppSemanticColors.tint(onCardColor, cardColor, 0.15);
-    final isMine = userId != null &&
-        goal.isOwnedBy(userId, email: _sync.currentUser?.email);
-    final checked = userId != null &&
-        goal.isCompletedTodayBy(userId, email: _sync.currentUser?.email);
+    final isMine = _controller.isOwnedByCurrentUser(goal);
+    final checked = _controller.isCheckedTodayByCurrentUser(goal);
     final canCheckIn = isMine && !goal.isNotStarted;
     // “全部”只改变目标列表，不应把每个目标的进度改成全用户聚合。
     // 目标卡始终按目标所有者统计，并同时传入 email 兼容手动/Google 两种 id。
