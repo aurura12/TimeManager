@@ -5,7 +5,6 @@ import '../models/time_slot_resize.dart';
 import '../models/category.dart';
 import '../models/category_state.dart';
 import '../models/category_labels.dart' as category_labels;
-import 'dart:convert';
 import '../services/google_calendar_service.dart';
 import '../models/feishu_calendar_models.dart';
 import '../services/feishu_calendar_sync_service.dart';
@@ -30,12 +29,10 @@ import '../services/schedule_day_merge.dart';
 import '../services/schedule_overwrite.dart';
 import '../services/schedule_sync_dependencies.dart';
 import '../services/schedule_sync_manifest_store.dart';
-import '../services/category_document_merge.dart';
 import '../services/category_sync_dependencies.dart';
 import '../services/target_sync_dependencies.dart';
 import '../services/app_log_service.dart';
 import '../services/schedule_check_planner.dart';
-import '../services/category_id_remap.dart';
 import '../services/category_reference_service.dart';
 import '../services/backup_parser.dart';
 import '../services/category_history_lookup.dart';
@@ -43,11 +40,9 @@ import '../services/schedule_backup_service.dart';
 import '../services/schedule_read_view.dart';
 import '../services/schedule_overwrite_transaction.dart';
 import '../services/local_store.dart';
-import '../services/schedule_save_writer.dart';
-import '../services/schedule_save_plan.dart';
 import '../services/schedule_save_coordinator.dart';
 import '../services/schedule_save_tracker.dart';
-import '../services/schedule_loader.dart';
+import '../services/schedule_persistence_service.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
 import '../services/schedule_sync_reporter.dart';
@@ -327,24 +322,6 @@ class _BackupImportSnapshot {
 }
 
 /// An immutable full replacement used by the serialized save queue.
-/// It keeps an overwrite candidate invisible to listeners until the save and
-/// its final identity/revision guard both succeed.
-class _ScheduleSaveSnapshot {
-  const _ScheduleSaveSnapshot({
-    required this.dailySlots,
-    required this.giteePendingDates,
-    required this.googlePendingDates,
-    required this.isStillValid,
-  });
-
-  final Map<String, List<TimeSlot>> dailySlots;
-  final Set<String> giteePendingDates;
-  final Set<String> googlePendingDates;
-  final bool Function() isStillValid;
-}
-
-enum _ScheduleSaveMode { normal, remoteViewTransition }
-
 /// 远程视图（查看对方日程）的单日缓存条目。
 ///
 /// [entries] 是校验过的远端槽位 entries（`parseScheduleContent(...).slots`），
@@ -821,7 +798,7 @@ class TimeProvider
     _deletedCategories.clear();
     _deletedRelations.clear();
     _deletedTargets.clear();
-    _categoryExpandStates.clear();
+    _categoryState.expandStates.clear();
     _pendingSyncState.replace();
     _pendingGiteeOwnerByDate.clear();
     _categoriesDocUpdatedAt = 0;
@@ -914,10 +891,6 @@ class TimeProvider
   List<Category> get _categories => _categoryState.categories;
   set _categories(List<Category> value) => _categoryState.categories = value;
   Map<String, int> get _deletedCategories => _categoryState.deletedCategories;
-  Map<String, bool> get _categoryExpandStates => _categoryState.expandStates;
-  set _categoryExpandStates(Map<String, bool> value) =>
-      _categoryState.expandStates = value;
-  int get _categoriesDocUpdatedAt => _categoryState.docUpdatedAt;
   set _categoriesDocUpdatedAt(int value) => _categoryState.docUpdatedAt = value;
   bool get _categoriesDirty => _categoryState.dirty;
   set _categoriesDirty(bool value) => _categoryState.dirty = value;
@@ -1574,6 +1547,52 @@ class TimeProvider
           _recordAppError('本地数据保存失败', error, stackTrace),
       saveDataOverride: _saveDataOverride,
     );
+    _persistence = SchedulePersistenceService(
+      effects: SchedulePersistenceEffects(
+        isDisposed: () => _isDisposed,
+        isScheduleReady: () => _isScheduleReady,
+        isPersistenceBlocked: () => _isSchedulePersistenceBlocked,
+        initializationFailed: () => _initializationFailed,
+        overwriteInProgress: () => _scheduleOverwriteInProgress,
+        canContinueRemoteViewPersistence: _canContinueRemoteViewPersistence,
+        isDesktop: () => isDesktopPlatform,
+        nowMs: () => DateTime.now().millisecondsSinceEpoch,
+        dataKey: _identityDataKey,
+        usesMobileIdentityFlow: () => _usesMobileIdentityFlow,
+        isGoogleIdentityMode: () => _identityMode == AppIdentityMode.google,
+        supportsGoogleCalendarSync: () => _supportsGoogleCalendarSync,
+        scheduleUserKey: () => _scheduleUserKey,
+        store: _store,
+        reportError: _recordAppError,
+        logInfo: (message, {source = 'App'}) =>
+            _appLogService.info(message, source: source),
+        invalidateStatisticsCache: _invalidateStatisticsCache,
+        invalidateCategoryCaches: _invalidateLabelCategoryIdCache,
+        markSlotsDirty: _markSlotsDirty,
+        markCategoriesChanged: _markCategoriesChanged,
+        markTargetsDirty: () => _targetsDirty = true,
+        setGoogleCalendarSyncEnabled: (enabled) =>
+            _googleCalendarSyncEnabled = enabled,
+        setScheduleUser: (kind) => _scheduleUser = kind,
+        refreshHomeWidget: _refreshHomeWidget,
+        onScheduleCommitted: () => _onScheduleCommitted?.call(),
+        clearLoadedIdentityData: _clearLoadedIdentityData,
+        removeDeletedRelationsForLiveLabels: () =>
+            _category.removeDeletedRelationsForLiveLabels(),
+      ),
+      categories: _categoryState,
+      targets: _targetState,
+      days: _days,
+      templates: _templateState,
+      deletedRelations: _deletedRelations,
+      ignoredCalendarImports: _ignoredCalendarImports,
+      pendingSync: _pendingSyncState,
+      pendingGiteeOwners: _pendingGiteeOwnerByDate,
+      tracker: _saveTracker,
+      saveCoordinator: _saveCoordinator,
+      journal: _overwriteJournal,
+      references: _categoryReferences,
+    );
     _backup = ScheduleBackupService(
       days: _days,
       categories: _categoryState,
@@ -1670,7 +1689,7 @@ class TimeProvider
           isStillValid,
         ) =>
             _saveData(
-          snapshot: _ScheduleSaveSnapshot(
+          snapshot: ScheduleSaveSnapshot(
             dailySlots: dailySlots,
             giteePendingDates: giteePendingDates,
             googlePendingDates: googlePendingDates,
@@ -2381,6 +2400,7 @@ class TimeProvider
   late final GiteeScheduleOverwriteCoordinator _giteeOverwrite;
   late final RemoteViewCoordinator _remoteView;
   late final ScheduleCatalogSyncCoordinator _catalogSync;
+  late final SchedulePersistenceService _persistence;
   Timer? get _scheduleGiteeTimer => _giteePush.timer;
   set _scheduleGiteeTimer(Timer? value) => _giteePush.timer = value;
   bool get _scheduleGiteeSyncing => _giteePush.syncing;
@@ -2731,188 +2751,23 @@ class TimeProvider
     _stats.invalidateStatistics(dateKey: dateKey);
   }
 
-  void _scheduleDataSave() {
-    _saveCoordinator.scheduleDataSave(saveData: _saveData);
-  }
 
-  Future<bool> _saveDataForRemoteViewTransition(int epoch) {
-    return _saveData(
-      mode: _ScheduleSaveMode.remoteViewTransition,
-      remoteViewTransitionEpoch: epoch,
-    );
-  }
-
-  /// 只有本地存储真的不可写时才值得打扰用户：初始化失败、身份切换、覆盖事务
-  /// 都会让保存返回 false，但那是既定状态，不是写盘失败。
+  void _scheduleDataSave() => _persistence.scheduleDataSave();
+  Future<bool> _saveDataForRemoteViewTransition(int epoch) =>
+      _persistence.saveForRemoteViewTransition(epoch);
   bool _shouldReportLocalSaveFailure() =>
-      !_isDisposed &&
-      _isScheduleReady &&
-      !_initializationFailed &&
-      !_isSchedulePersistenceBlocked &&
-      !_scheduleOverwriteInProgress;
-
-  /// 「重试保存」入口：立刻把还欠着的改动再写一次。
-  ///
-  /// 失败时脏标记保留，成功后会广播并让横幅消失。
-  Future<bool> retryLocalSave() => _saveData();
-
+      _persistence.shouldReportLocalSaveFailure();
+  Future<bool> retryLocalSave() => _persistence.save();
   Future<bool> _saveData({
-    _ScheduleSaveSnapshot? snapshot,
-    _ScheduleSaveMode mode = _ScheduleSaveMode.normal,
+    ScheduleSaveSnapshot? snapshot,
+    ScheduleSaveMode mode = ScheduleSaveMode.normal,
     int? remoteViewTransitionEpoch,
-  }) async {
-    if (_categoriesDirty || _targetsDirty) _invalidateStatisticsCache();
-    // 所有需要等待落盘的调用都绕过防抖，并一并保存尚在等待的普通编辑；
-    // 防抖、串行化、覆盖欠账与失败横幅统一交给协调器。
-    return _saveCoordinator.save(
-      ScheduleSaveRequest(
-        hasSnapshot: snapshot != null,
-        isRemoteViewTransition: mode == _ScheduleSaveMode.remoteViewTransition,
-        remoteViewTransitionEpoch: remoteViewTransitionEpoch,
-      ),
-      perform: (requestRevision) => _saveDataImpl(
-        requestRevision,
-        snapshot,
+  }) =>
+      _persistence.save(
+        snapshot: snapshot,
         mode: mode,
         remoteViewTransitionEpoch: remoteViewTransitionEpoch,
-      ),
-    );
-  }
-
-  Future<bool> _saveDataImpl(
-    int requestRevision,
-    _ScheduleSaveSnapshot? snapshot, {
-    required _ScheduleSaveMode mode,
-    int? remoteViewTransitionEpoch,
-  }) async {
-    bool canPersist() {
-      if (mode == _ScheduleSaveMode.remoteViewTransition) {
-        return remoteViewTransitionEpoch != null &&
-            _canContinueRemoteViewPersistence(remoteViewTransitionEpoch);
-      }
-      return !_isSchedulePersistenceBlocked;
-    }
-
-    if (!_isScheduleReady || !canPersist()) return false;
-    if (mode == _ScheduleSaveMode.normal &&
-        snapshot == null &&
-        _scheduleOverwriteInProgress) {
-      // 覆盖在 prepare 之后、真正写入之前开始：欠账留给事务结束时补。
-      _saveCoordinator.markDeferred();
-      return false;
-    }
-    if (snapshot != null) {
-      final saved = await _saveScheduleSnapshot(snapshot);
-      if (saved) _onScheduleCommitted?.call();
-      return saved;
-    }
-
-    final prefs = await _store();
-    if (!_isScheduleReady || !canPersist()) return false;
-
-    // 先拍下各域的脏标记：写入期间产生的新编辑要保留给下一次保存。
-    final dirty = _saveTracker.capture();
-
-    final plan = ScheduleSavePlan(
-      // 1. 分类（含删除墓碑与文档时间戳）
-      categories: CategorySaveInput(
-        dirty: dirty.categories,
-        categories: _categories,
-        deletedCategories: _deletedCategories,
-        deletedRelations: _deletedRelations,
-        docUpdatedAt: _categoriesDocUpdatedAt,
-      ),
-      // 2. 目标（含删除墓碑与文档时间戳）
-      targets: TargetSaveInput(
-        dirty: dirty.targets,
-        targets: _targets,
-        deletedTargets: _deletedTargets,
-        docUpdatedAt: _targetsDocUpdatedAt,
-      ),
-      // 3. 时间块：全量或按脏日期增量，大 JSON 编码放后台 isolate
-      slots: SlotsSaveInput(
-        allDirty: dirty.allSlotsDirty,
-        dirtyDates: dirty.slotDates,
-        days: _days,
-      ),
-      // 4. 日程模板
-      templates: TemplateSaveInput(
-        dirty: dirty.templates,
-        templates: _templates,
-      ),
-      // 5. 已忽略的 Google 日历导入
-      calendarImports: CalendarImportSaveInput(
-        dirty: dirty.calendar,
-        ignoredImports: _ignoredCalendarImports,
-      ),
-      // 6. 待同步日期与身份归属
-      syncQueue: SyncQueueSaveInput(
-        dirty: dirty.sync,
-        giteeDates: pendingGiteeSyncDates,
-        googleDates: pendingGoogleSyncDates,
-        allDates: _pendingSyncState.allDates,
-        giteeOwners: _pendingGiteeOwnerByDate,
-      ),
-      // 7. 分类展开状态（体积小，但只在变化时写）
-      expandStates: ExpandStateSaveInput(
-        dirty: dirty.expand,
-        states: _categoryExpandStates,
-      ),
-    );
-
-    final writer = ScheduleSaveWriter(store: prefs, canPersist: canPersist);
-    final report = await writer.write(
-      plan.toBatch(
-        ScheduleSavePlanContext(dataKey: _identityDataKey, store: prefs),
-      ),
-    );
-    if (!report.success) return false;
-
-    _saveTracker.applyReport(
-      report,
-      dirty,
-      requestStillCurrent: _saveCoordinator.isRequestCurrent(requestRevision),
-    );
-
-    final slotsChanged = report.completedSection(ScheduleSaveSection.slots);
-    final expandChanged = report.completedSection(ScheduleSaveSection.expand);
-
-    // 小组件只在 slots 或展开状态实际变化时刷新，
-    // 避免每次保存（含无变化调用）都走平台通道
-    if (slotsChanged || expandChanged) {
-      await _refreshHomeWidget();
-      if (!canPersist()) return false;
-    }
-    if (slotsChanged) _onScheduleCommitted?.call();
-    return true;
-  }
-
-  /// 覆盖写入走与增量保存同一条串行链；失败的候选不能部分保留，
-  /// 由事务服务整组恢复旧快照。
-  Future<bool> _saveScheduleSnapshot(_ScheduleSaveSnapshot snapshot) async {
-    if (!snapshot.isStillValid()) return false;
-    final slotsJson = <String, dynamic>{};
-    snapshot.dailySlots.forEach((dateKey, daySlots) {
-      final recorded = ScheduleDayStore.encodeDay(daySlots);
-      if (recorded.isNotEmpty) slotsJson[dateKey] = recorded;
-    });
-    final allPendingDates = {
-      ...snapshot.giteePendingDates,
-      ...snapshot.googlePendingDates,
-    }.toList()
-      ..sort();
-    return _overwriteJournal.writeSnapshot(
-      {
-        _identityDataKey('daily_slots'): json.encode(slotsJson),
-        _identityDataKey('pending_gitee_sync_dates'):
-            snapshot.giteePendingDates.toList()..sort(),
-        _identityDataKey('pending_google_sync_dates'):
-            snapshot.googlePendingDates.toList()..sort(),
-        _identityDataKey('pending_sync_dates'): allPendingDates,
-      },
-      isStillValid: snapshot.isStillValid,
-    );
-  }
+      );
 
   Future<void> _refreshHomeWidget() async {
     // 桌面小组件仅 Android 支持，桌面端与 iOS 都无实现，直接跳过避免报错。
@@ -2947,139 +2802,8 @@ class TimeProvider
   /// 远端文档允许归档项夹在中间，所以每次载入或合并后都要规整一次。
   bool _partitionArchivedLast() => _categoryState.partitionArchivedLast();
 
-  bool _ensureTempCategory() => _categoryState.ensureTempCategory(
-        nowMs: DateTime.now().millisecondsSinceEpoch,
-      );
 
-  Future<void> _loadData() async {
-    final prefs = await _store();
-    if (_isDisposed) return;
-    await _overwriteJournal.recover(prefs);
-    if (_isDisposed) return;
-    _clearLoadedIdentityData();
-
-    final loaded = ScheduleLoader(
-      store: prefs,
-      dataKey: _identityDataKey,
-      desktop: isDesktopPlatform,
-      nowMs: DateTime.now().millisecondsSinceEpoch,
-      onError: _recordAppError,
-    ).load();
-
-    // 1. 加载分类
-    _categories = List<Category>.from(loaded.categories);
-    if (loaded.categoriesNeedMigration) _categoriesDirty = true;
-    _deletedCategories.addAll(loaded.deletedCategories);
-    _deletedRelations.addAll(loaded.deletedRelations);
-    _categoriesDocUpdatedAt = loaded.categoriesDocUpdatedAt;
-
-    // 2. 加载目标同步元数据和目标
-    _deletedTargets.addAll(loaded.deletedTargets);
-    _targetsDocUpdatedAt = loaded.targetsDocUpdatedAt;
-    if (loaded.targetsShouldReplace) {
-      _targets
-        ..clear()
-        ..addAll(loaded.targets);
-    }
-    if (loaded.targetsNeedMigration) _targetsDirty = true;
-    if (_targetsDocUpdatedAt <= 0 && _targets.isNotEmpty) {
-      _targetsDocUpdatedAt = _targets.fold<int>(
-        0,
-        (latest, target) =>
-            target.updatedAt > latest ? target.updatedAt : latest,
-      );
-    }
-
-    // 3. 加载时间块
-    // 只有解析成功才替换，避免解析失败后留下半空状态，
-    // 被下一次保存把未解析的日期从磁盘抹掉。
-    final days = loaded.days;
-    if (days != null) {
-      _days.replaceAll(days);
-      // 历史空标签坏记录已还原为删除状态：标脏这些日期，让下一次保存
-      // 落盘为 del:true 墓碑，而非继续保留 l:null。
-      if (loaded.repairedDates.isNotEmpty) {
-        for (final dateKey in loaded.repairedDates) {
-          _markSlotsDirty(dateKey);
-        }
-        _appLogService.info(
-          '加载日程时修复了历史空标签记录：${loaded.repairedDates.length} 天'
-          '（${loaded.repairedDates.join(',')}）',
-          source: 'schedule_sync',
-        );
-      }
-    }
-
-    // 4. 日程模板
-    final templates = loaded.templates;
-    if (templates != null) {
-      _templates
-        ..clear()
-        ..addAll(templates);
-    }
-
-    // 5. 已忽略的 Google 日历导入
-    final ignored = loaded.ignoredImports;
-    if (ignored != null) {
-      _ignoredCalendarImports
-        ..clear()
-        ..addAll(ignored);
-    }
-
-    // 6. 待同步日期与身份归属
-    _pendingSyncState.replace(
-      giteeDates: loaded.giteePendingDates,
-      googleDates: loaded.googlePendingDates,
-    );
-    _pendingGiteeOwnerByDate
-      ..clear()
-      ..addAll(loaded.pendingOwners);
-    _googleCalendarSyncEnabled = !_supportsGoogleCalendarSync ||
-            (_usesMobileIdentityFlow && _identityMode != AppIdentityMode.google)
-        ? false
-        : (prefs.getBool(AppIdentityService.legacySyncKey) ?? true);
-    if (!_usesMobileIdentityFlow) {
-      _scheduleUser = DiaryKindX.fromCode(prefs.getString(_scheduleUserKey));
-    }
-
-    // 7. 分类展开状态（key 为 Category ID）
-    final expandStates = loaded.expandStates;
-    if (expandStates != null) {
-      _categoryExpandStates = expandStates;
-    }
-
-    final previousCategories = List<Category>.from(_categories);
-    final normalizedCategories =
-        normalizeCategoriesForStorage(previousCategories);
-    _categories
-      ..clear()
-      ..addAll(normalizedCategories.categories);
-    final categoryIdRemap = buildCategoryIdRemap(
-      previousCategories,
-      _categories,
-    );
-    final referencesChanged = _categoryReferences.remapCategoryReferences(
-      categoryIdRemap,
-      scheduleRemoteSync: false,
-    );
-    if (normalizedCategories.changed || referencesChanged) {
-      _categoriesDirty = true;
-    }
-    if (_ensureTempCategory()) {
-      _categoriesDirty = true;
-    }
-    if (_partitionArchivedLast()) {
-      _categoriesDirty = true;
-    }
-    _invalidateLabelCategoryIdCache();
-    _categoryReferences.migrateCategoryIds();
-    if (_category.removeDeletedRelationsForLiveLabels()) {
-      _categoriesDirty = true;
-    }
-    // 身份切换（含失败回滚）与备份恢复都会整体换掉 _days，而小组件的
-    // prefs 是全局的：这里不重绘，小组件会继续显示上一个身份的一天。
-    await _refreshHomeWidget();
-  }
+  Future<void> _loadData() => _persistence.load();
 
   /// 移动子分类到另一个分类
   void moveSubCategory(

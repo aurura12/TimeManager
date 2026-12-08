@@ -451,6 +451,32 @@ void main() {
     );
   });
 
+  test('本地加载保存由服务持有，门面只转发', () {
+    final facade = File('lib/providers/time_provider.dart').readAsStringSync();
+    expect(
+      facade,
+      isNot(contains('Future<void> _loadData() async {')),
+      reason: '加载流程应留在 SchedulePersistenceService',
+    );
+    expect(
+      facade,
+      isNot(contains('Future<bool> _saveDataImpl(')),
+      reason: '保存计划组装应留在服务',
+    );
+    expect(facade, contains('SchedulePersistenceService'));
+
+    final service = File(
+      'lib/services/schedule_persistence_service.dart',
+    ).readAsStringSync();
+    expect(service, contains('Future<void> load()'));
+    expect(service, contains('ScheduleSavePlan'));
+    expect(
+      service,
+      isNot(contains('time_provider.dart')),
+      reason: '服务不得反向依赖门面',
+    );
+  });
+
   test('日程编辑 controller 不自带通知通道', () {
     final controller = File(
       'lib/providers/controllers/schedule_edit_controller.dart',
