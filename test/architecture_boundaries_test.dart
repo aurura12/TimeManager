@@ -346,24 +346,39 @@ void main() {
     );
   });
 
-  test('Gitee 日程推送队列由协调器持有，门面只转发', () {
+  test('推送拆成待同步队列与推送执行，门面只转发', () {
     final facade = File('lib/providers/time_provider.dart').readAsStringSync();
     expect(
       facade,
       isNot(contains('Future<bool> _flushPendingScheduleGiteeSync() async {')),
-      reason: '待同步队列与推送流程应留在 GiteeSchedulePushCoordinator',
+      reason: '推送流程应留在 GiteeSchedulePushCoordinator',
     );
     expect(facade, contains('GiteeSchedulePushCoordinator'));
+    expect(facade, contains('SchedulePushQueue'));
 
-    final coordinator = File(
+    final runner = File(
       'lib/providers/gitee_schedule_push_coordinator.dart',
     ).readAsStringSync();
-    expect(coordinator, contains('syncScheduleToGitee'));
-    expect(
-      coordinator,
-      isNot(contains('time_provider.dart')),
-      reason: '协调器不得反向依赖门面',
-    );
+    final queue = File('lib/providers/schedule_push_queue.dart').readAsStringSync();
+    expect(runner, contains('syncScheduleToGitee'));
+    expect(queue, contains('markPending'));
+    expect(queue, contains('clearPendingForDate'));
+    expect(queue, isNot(contains('Timer(')), reason: '队列只存状态，不排定时器');
+    expect(queue, isNot(contains('syncScheduleToGitee')));
+    for (final source in [runner, queue]) {
+      expect(
+        source,
+        isNot(contains('time_provider.dart')),
+        reason: '协调器不得反向依赖门面',
+      );
+    }
+    final ports = RegExp(r'\bthis\.(\w+)')
+        .allMatches(queue.substring(
+          queue.indexOf('class PushQueueEffects'),
+          queue.indexOf('\n}', queue.indexOf('class PushQueueEffects')),
+        ))
+        .length;
+    expect(ports, lessThanOrEqualTo(20), reason: '队列端口不应继续膨胀');
   });
 
   test('批量同步拆成状态检查与全量同步，门面只转发', () {

@@ -9,7 +9,31 @@ void _assembleTimeProvider(TimeProvider self) {
     isAlive: () => !self._isDisposed,
     onChanged: self.notifyListeners,
   );
+  self._pushQueue = SchedulePushQueue(
+    effects: PushQueueEffects(
+      isScheduleReady: () => self._isScheduleReady,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      overwriteInProgress: () => self._scheduleOverwriteInProgress,
+      overwriteCleanupInProgress: () =>
+          self._scheduleOverwriteCleanupInProgress,
+      remoteViewTransitionInProgress: () =>
+          self._remoteViewTransitionInProgress,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      currentDateKey: () => self._getDateKey(self._currentDate),
+      scheduleUserCode: () => self._scheduleUser.code,
+      pendingGiteeDates: () => self.pendingGiteeSyncDates,
+      markGiteePending: self._pendingSyncState.markGitee,
+      clearGiteePending: self._pendingSyncState.clearGitee,
+      setSyncDirty: () => self._saveTracker.syncDirty = true,
+      reportPending: self._reportSyncPending,
+      notify: self.notifyListeners,
+      saveData: () => unawaited(self._saveData()),
+    ),
+  );
   self._giteePush = GiteeSchedulePushCoordinator(
+    queue: self._pushQueue,
     effects: GiteeSchedulePushEffects(
       isScheduleReady: () => self._isScheduleReady,
       initialLoadFinished: () => self._isInitialLoadFinished,

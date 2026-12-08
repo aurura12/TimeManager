@@ -63,6 +63,7 @@ import 'sync_coordinator.dart';
 import 'google_calendar_sync_coordinator.dart';
 import 'gitee_schedule_push_coordinator.dart';
 import 'schedule_bulk_coordinator.dart';
+import 'schedule_push_queue.dart';
 import 'schedule_sync_state_checker.dart';
 import 'gitee_schedule_overwrite_coordinator.dart';
 import 'remote_view_cache.dart';
@@ -1409,6 +1410,7 @@ class TimeProvider
   }
 
   /// Gitee 日程推送队列由协调器持有，门面保留同名桥接给检查/拉取侧与身份切换。
+  late final SchedulePushQueue _pushQueue;
   late final GiteeSchedulePushCoordinator _giteePush;
   late final ScheduleSyncStateChecker _syncStateChecker;
   late final ScheduleBulkCoordinator _bulkSync;

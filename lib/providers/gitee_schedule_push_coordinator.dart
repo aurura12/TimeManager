@@ -12,6 +12,7 @@ import '../services/schedule_gitee_service.dart';
 import '../services/schedule_sync_baseline.dart';
 import '../services/schedule_sync_dependencies.dart';
 import '../services/schedule_sync_reporter.dart';
+import 'schedule_push_queue.dart';
 
 /// Gitee 日程推送队列与推送流程需要的宿主门禁与状态端口。
 class GiteeSchedulePushEffects {
@@ -105,6 +106,7 @@ class GiteeSchedulePushEffects {
 class GiteeSchedulePushCoordinator {
   GiteeSchedulePushCoordinator({
     required this.effects,
+    required this.queue,
     required this.days,
     required this.reporter,
     required this.dependencies,
@@ -112,6 +114,7 @@ class GiteeSchedulePushCoordinator {
   });
 
   final GiteeSchedulePushEffects effects;
+  final SchedulePushQueue queue;
   final ScheduleDayStore days;
   final ScheduleSyncReporter reporter;
   final ScheduleSyncDependencies dependencies;
@@ -119,37 +122,13 @@ class GiteeSchedulePushCoordinator {
 
   Timer? timer;
   bool syncing = false;
-  final Set<String> pendingDates = {};
-  final Map<String, int> revisions = {};
-  final Map<String, Set<String>> owners = {};
 
-  bool get hasPendingUpload => pendingDates.isNotEmpty;
-
-  int get _pendingScheduleUploadCount => <String>{
-        ...pendingDates,
-        ...effects.pendingGiteeDates(),
-      }.length;
-
-  bool _canMarkPending() =>
-      effects.isScheduleReady() &&
-      !effects.overwriteJournalCleanupPending() &&
-      !effects.overwriteInProgress() &&
-      !effects.overwriteCleanupInProgress() &&
-      !effects.remoteViewTransitionInProgress() &&
-      !effects.remoteViewEnabled();
+  bool get hasPendingUpload => queue.hasPendingUpload;
 
   /// 标记某日期需要同步（带防抖）。多日期编辑时保留所有待同步日期。
   void markPending([String? dateKey]) {
-    if (!_canMarkPending()) return;
     final target = dateKey ?? effects.currentDateKey();
-    pendingDates.add(target);
-    revisions[target] = (revisions[target] ?? 0) + 1;
-    effects.reportPending(
-      SyncModule.schedule,
-      uploadCount: _pendingScheduleUploadCount,
-      message: '有日程修改待上传',
-      source: '日程页',
-    );
+    if (!queue.markPending(target)) return;
     timer?.cancel();
     timer = Timer(effects.debounce, () {
       timer = null;
@@ -157,12 +136,12 @@ class GiteeSchedulePushCoordinator {
     });
   }
 
-  void retainPending(String dateKey) {
-    pendingDates.add(dateKey);
-    recordOwner(dateKey);
-    effects.markGiteePending(dateKey);
-    effects.setSyncDirty();
-  }
+  void retainPending(String dateKey) => queue.retainPending(dateKey);
+
+  /// 兼容读取：待同步状态由 [SchedulePushQueue] 持有。
+  Set<String> get pendingDates => queue.pendingDates;
+  Map<String, int> get revisions => queue.revisions;
+  Map<String, Set<String>> get owners => queue.owners;
 
   /// 返回是否真的处理了队列：false 表示被同步锁/未就绪挡下，仍需重试。
   Future<bool> flushPending() async {
@@ -182,76 +161,23 @@ class GiteeSchedulePushCoordinator {
 
     // 真的要推了：切后台那次"欠账"可以销掉。
     effects.setBackgroundFlushOwed(false);
-    final targets = List<String>.from(pendingDates);
+    final targets = List<String>.from(queue.pendingDates);
     for (final target in targets) {
       await syncScheduleToGitee(dateKey: target);
     }
     return true;
   }
 
-  /// 标记远端需要下载/本地需要上传，但不启动防抖定时器。
-  void markPendingWithoutScheduling(String dateKey) {
-    // 归属必须先记：这一天可能已经在共享队列里（属于别的身份），
-    // 但当前身份同样欠着它——比如远端文件被删时也要能自动重建。
-    recordOwner(dateKey);
-    // PendingSyncState.giteeDates 是不可变视图，必须走 markGitee。
-    if (effects.pendingGiteeDates().contains(dateKey)) return;
-    effects.markGiteePending(dateKey);
-    effects.setSyncDirty();
-  }
+  void markPendingWithoutScheduling(String dateKey) =>
+      queue.markPendingWithoutScheduling(dateKey);
 
-  /// 记下这个待同步日期属于哪个身份。
-  void recordOwner(String dateKey) {
-    if (!effects.hasSelectedScheduleUser()) return;
-    final ownerSet = owners.putIfAbsent(dateKey, () => <String>{});
-    if (!ownerSet.add(effects.scheduleUserCode())) return;
-    effects.setSyncDirty();
-  }
+  void recordOwner(String dateKey) => queue.recordOwner(dateKey);
 
-  ({bool removed, bool empty}) releaseOwner(
-    String dateKey,
-    String userCode,
-  ) {
-    final ownerSet = owners[dateKey];
-    if (ownerSet == null) return (removed: false, empty: true);
-    final removed = ownerSet.remove(userCode);
-    if (ownerSet.isEmpty) owners.remove(dateKey);
-    return (removed: removed, empty: ownerSet.isEmpty);
-  }
+  void clearPendingWithoutScheduling(String dateKey, {String? userCode}) =>
+      queue.clearPendingWithoutScheduling(dateKey, userCode: userCode);
 
-  void clearPendingWithoutScheduling(
-    String dateKey, {
-    String? userCode,
-  }) {
-    final release = releaseOwner(dateKey, userCode ?? effects.scheduleUserCode());
-    var changed = pendingDates.remove(dateKey) || release.removed;
-    if (release.empty && effects.pendingGiteeDates().contains(dateKey)) {
-      effects.clearGiteePending(dateKey);
-      changed = true;
-    }
-    if (changed) effects.setSyncDirty();
-  }
-
-  /// 清除某天在 [userCode] 下的待推送状态；仍有其它身份欠着时保留在队列里。
-  void clearPendingForDate([String? dateKey, String? userCode]) {
-    if (!effects.isScheduleReady() ||
-        effects.overwriteCleanupInProgress() ||
-        effects.remoteViewTransitionInProgress() ||
-        effects.remoteViewEnabled()) {
-      return;
-    }
-    final key = dateKey ?? effects.currentDateKey();
-    final release = releaseOwner(key, userCode ?? effects.scheduleUserCode());
-    var changed = release.removed;
-    if (release.empty && effects.pendingGiteeDates().contains(key)) {
-      effects.clearGiteePending(key);
-      changed = true;
-    }
-    if (!changed) return;
-    effects.setSyncDirty();
-    effects.notify();
-    unawaited(effects.saveData());
-  }
+  void clearPendingForDate([String? dateKey, String? userCode]) =>
+      queue.clearPendingForDate(dateKey, userCode);
 
   Future<void> syncScheduleToGitee({String? dateKey}) async {
     if (!effects.initialLoadFinished() ||
@@ -276,7 +202,7 @@ class GiteeSchedulePushCoordinator {
       return;
     }
     final effectiveDateKey = dateKey ?? effects.currentDateKey();
-    final syncRevision = revisions[effectiveDateKey] ?? 0;
+    final syncRevision = queue.revisions[effectiveDateKey] ?? 0;
     final selectedUserCode = effects.scheduleUserCode();
     if (effects.syncBlocked()) return;
     syncing = true;
@@ -331,8 +257,8 @@ class GiteeSchedulePushCoordinator {
           completed: 1,
           total: 1,
         );
-        if ((revisions[effectiveDateKey] ?? 0) == syncRevision) {
-          pendingDates.remove(effectiveDateKey);
+        if ((queue.revisions[effectiveDateKey] ?? 0) == syncRevision) {
+          queue.pendingDates.remove(effectiveDateKey);
           clearPendingForDate(effectiveDateKey, selectedUserCode);
         }
         reporter.addStatus("日程同步成功");
@@ -340,7 +266,7 @@ class GiteeSchedulePushCoordinator {
           SyncModule.schedule,
           SyncOperationResult.success(
             message: '日程同步完成：$effectiveDateKey',
-            pendingUploadCount: _pendingScheduleUploadCount,
+            pendingUploadCount: queue.pendingUploadCount,
           ),
           scope: selectedUserCode,
           source: '日程页',
@@ -503,7 +429,7 @@ class GiteeSchedulePushCoordinator {
         remoteSha: expectedSha,
         revisionUnchanged: () =>
             expectedRevision == null ||
-            (revisions[dateKey] ?? 0) == expectedRevision,
+            (queue.revisions[dateKey] ?? 0) == expectedRevision,
         serializeLocal: () => ScheduleDayStore.encodeDay(slots),
       );
       return true;
@@ -558,7 +484,7 @@ class GiteeSchedulePushCoordinator {
       remoteSha: result.sha,
       revisionUnchanged: () =>
           expectedRevision == null ||
-          (revisions[dateKey] ?? 0) == expectedRevision,
+          (queue.revisions[dateKey] ?? 0) == expectedRevision,
       serializeLocal: () => ScheduleDayStore.encodeDay(slots),
     );
     return true;
