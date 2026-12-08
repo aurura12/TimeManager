@@ -215,16 +215,16 @@ class _BackupImportSnapshot {
       },
       categoriesDirty: provider._categoriesDirty,
       categoriesRevision: provider._categoriesRevision,
-      targetsDirty: provider._targetsDirty,
+      targetsDirty: provider._targetState.dirty,
       targetsDocUpdatedAt: provider._targetsDocUpdatedAt,
       targetsGiteePending: provider._targetsGiteePending,
       templatesRevision: provider._templatesRevision,
-      slotsRevision: provider._slotsRevision,
-      slotsDirty: Set<String>.from(provider._slotsDirty),
-      allSlotsDirty: provider._allSlotsDirty,
+      slotsRevision: provider._saveTracker.slotsRevision,
+      slotsDirty: Set<String>.from(provider._saveTracker.slotDates),
+      allSlotsDirty: provider._saveTracker.allSlotsDirty,
       templatesDirty: provider._templatesDirty,
-      calendarDirty: provider._calendarDirty,
-      syncDirty: provider._syncDirty,
+      calendarDirty: provider._saveTracker.calendarDirty,
+      syncDirty: provider._saveTracker.syncDirty,
       categoryExpandDirty: provider._categoryExpandDirty,
       statisticsCache: provider._stats.captureStatisticsCache(),
       categoriesUserCode: provider._categoriesUserCode,
@@ -267,18 +267,18 @@ class _BackupImportSnapshot {
       });
     provider._categoriesDirty = categoriesDirty;
     provider._categoriesRevision = categoriesRevision;
-    provider._targetsDirty = targetsDirty;
+    provider._targetState.dirty = targetsDirty;
     provider._targetsDocUpdatedAt = targetsDocUpdatedAt;
     provider._targetsGiteePending = targetsGiteePending;
     provider._templatesRevision = templatesRevision;
-    provider._slotsRevision = slotsRevision;
-    provider._slotsDirty
+    provider._saveTracker.slotsRevision = slotsRevision;
+    provider._saveTracker.slotDates
       ..clear()
       ..addAll(slotsDirty);
-    provider._allSlotsDirty = allSlotsDirty;
+    provider._saveTracker.allSlotsDirty = allSlotsDirty;
     provider._templatesDirty = templatesDirty;
-    provider._calendarDirty = calendarDirty;
-    provider._syncDirty = syncDirty;
+    provider._saveTracker.calendarDirty = calendarDirty;
+    provider._saveTracker.syncDirty = syncDirty;
     provider._categoryExpandDirty = categoryExpandDirty;
     provider._stats.restoreStatisticsCache(statisticsCache);
     provider._categoriesUserCode = categoriesUserCode;
@@ -342,10 +342,8 @@ class TimeProvider
   static bool isReservedCategoryLabel(String label) =>
       category_labels.isReservedCategoryLabel(label);
 
-  /// Google 同步状态由协调器持有，门面保留同名桥接供同步门禁与身份切换使用。
+  /// Google 同步状态由协调器持有，门面只读它的同步标记与在途计数。
   late final GoogleCalendarSyncCoordinator _googleSync;
-  Timer? get _debounceTimer => _googleSync.debounceTimer;
-  set _debounceTimer(Timer? value) => _googleSync.debounceTimer = value;
   final Duration _localSaveDebounce;
 
   /// 防抖、串行化、覆盖欠账与失败横幅由独立服务持有；门面只保留公开签名。
@@ -382,8 +380,7 @@ class TimeProvider
   final void Function(String key)? _scheduleSnapshotWriteObserver;
   final void Function(String phase)? _scheduleSnapshotJournalPhaseObserver;
   final Future<bool> Function()? _scheduleSnapshotJournalRemoveOverride;
-  String? get _lastScheduleOverwriteFailure => _giteeOverwrite.lastFailure;
-  String? get lastScheduleOverwriteFailure => _lastScheduleOverwriteFailure;
+  String? get lastScheduleOverwriteFailure => _giteeOverwrite.lastFailure;
   /// 覆盖日志的清理欠账由事务服务持有，Provider 只沿用原有字段名读写。
   bool get _scheduleOverwriteJournalCleanupPending =>
       _overwriteJournal.cleanupPending;
@@ -399,8 +396,6 @@ class TimeProvider
   late final ScheduleSyncCoordinator _syncCoordinator;
   bool get _scheduleIdentityMutationInProgress =>
       _identity.mutationInProgress;
-  int get _googleSyncGeneration => _identity.googleSyncGeneration;
-  set _googleSyncGeneration(int value) => _identity.googleSyncGeneration = value;
   String get _scheduleUserKey => ScheduleIdentityCoordinator.scheduleUserKey;
 
   /// 由同步中心发起的模块同步由控制器统一上报结果；用集合记录具体模块，
@@ -410,7 +405,7 @@ class TimeProvider
   /// 日程/分类/目标当前同步身份对应的状态上下文。切换身份后新的同步会
   /// 写到新身份的状态键上，不会覆盖另一个身份的同步时间。
   String get _scheduleSyncScope =>
-      _hasSelectedScheduleUser ? _scheduleUser.code : 'unbound';
+      hasSelectedScheduleUser ? _scheduleUser.code : 'unbound';
 
 
   int get _pendingScheduleUploadCount => <String>{
@@ -511,7 +506,7 @@ class TimeProvider
                   ? '远程视图只读，修改已忽略'
                   : '覆盖拉取进行中，修改已忽略';
     }
-    if (_usesMobileIdentityFlow && !_hasSelectedScheduleUser) return '请先选择身份';
+    if (_usesMobileIdentityFlow && !hasSelectedScheduleUser) return '请先选择身份';
     return null;
   }
 
@@ -545,7 +540,7 @@ class TimeProvider
       );
       return false;
     }
-    if (_usesMobileIdentityFlow && !_hasSelectedScheduleUser) return true;
+    if (_usesMobileIdentityFlow && !hasSelectedScheduleUser) return true;
     return _allowScheduleMutation();
   }
 
@@ -561,7 +556,7 @@ class TimeProvider
         !_scheduleIdentityMutationInProgress &&
         (allowRemoteViewTransition ||
             (!_remoteViewTransitionInProgress && !_remoteViewEnabled)) &&
-        _hasSelectedScheduleUser &&
+        hasSelectedScheduleUser &&
         _scheduleUser.code == selectedUserCode;
   }
 
@@ -574,7 +569,8 @@ class TimeProvider
         !_remoteViewTransitionInProgress;
   }
 
-  bool get _hasScheduleSyncInFlight =>
+  /// 当前是否仍有日程/分类同步任务在执行。
+  bool get hasScheduleSyncInFlight =>
       _scheduleGiteeSyncing ||
       _scheduleSyncChecking ||
       _allScheduleSyncing ||
@@ -584,9 +580,6 @@ class TimeProvider
       _googleCalendarPullsInProgress > 0 ||
       _categoriesGiteeSyncing ||
       _targetsGiteeSyncing;
-
-  /// 当前是否仍有日程/分类同步任务在执行。
-  bool get hasScheduleSyncInFlight => _hasScheduleSyncInFlight;
 
   /// 仅表示日程 Gitee 及日程拉取自身是否正在执行，供同步中心展示日程卡片。
   /// 不包含分类、目标或 Google 日历，避免不同模块互相显示“同步中”。
@@ -618,8 +611,7 @@ class TimeProvider
   bool get _isGoogleCalendarSignedIn => _identity.isGoogleSignedIn;
   bool get googleCalendarSyncEnabled => _identity.canSyncToGoogle;
   bool get isWindows => isDesktopPlatform;
-  bool get _hasSelectedScheduleUser => _identity.hasSelectedUser;
-  bool get hasSelectedScheduleUser => _hasSelectedScheduleUser;
+  bool get hasSelectedScheduleUser => _identity.hasSelectedUser;
   AppIdentityMode get _identityMode => _identity.mode;
   String? get _localIdentityCode => _identity.localCode;
 
@@ -753,11 +745,10 @@ class TimeProvider
 
   /// 身份切换时停掉所有旧身份的定时任务与待同步欠账。
   void _invalidateIdentityScopedOperations() {
-    _googleSyncGeneration++;
+    _identity.bumpGoogleSyncGeneration();
     _feishu.resetForIdentityChange();
-    _debounceTimer?.cancel();
+    _googleSync.cancelDebounce();
     _saveCoordinator.cancelDebounce();
-    _debounceTimer = null;
     _scheduleGiteeTimer?.cancel();
     _scheduleGiteeTimer = null;
     _categoriesGiteeTimer?.cancel();
@@ -799,19 +790,19 @@ class TimeProvider
     _targetsDocUpdatedAt = 0;
     _targetsUserCode = '';
     _categoriesDirty = false;
-    _targetsDirty = false;
+    _targetState.dirty = false;
     _templatesDirty = false;
-    _slotsDirty.clear();
-    _allSlotsDirty = false;
-    _calendarDirty = false;
-    _syncDirty = false;
+    _saveTracker.slotDates.clear();
+    _saveTracker.allSlotsDirty = false;
+    _saveTracker.calendarDirty = false;
+    _saveTracker.syncDirty = false;
     _categoryExpandDirty = false;
     _invalidateStatisticsCache();
     _category.invalidateCaches();
   }
 
   void _pullIdentityScopedRemoteData() {
-    if (_isDisposed || !_hasSelectedScheduleUser) return;
+    if (_isDisposed || !hasSelectedScheduleUser) return;
     unawaited(pullCategoriesFromGitee(force: true));
     unawaited(_pullTargetsFromGitee());
     // 身份切换会停掉自动刷新定时器，切成功后在这里恢复。
@@ -945,8 +936,6 @@ class TimeProvider
   Map<String, int> get _deletedTargets => _targetState.deletedTargets;
   int get _targetsDocUpdatedAt => _targetState.docUpdatedAt;
   set _targetsDocUpdatedAt(int value) => _targetState.docUpdatedAt = value;
-  bool get _targetsDirty => _targetState.dirty;
-  set _targetsDirty(bool value) => _targetState.dirty = value;
   String get _targetsUserCode => _targetState.userCode;
   set _targetsUserCode(String value) => _targetState.userCode = value;
 
@@ -989,20 +978,12 @@ class TimeProvider
   set _categoriesRevision(int value) => _domain.categoriesRevision = value;
   int get categoriesRevision => _categoriesRevision;
   int get templatesRevision => _templatesRevision;
-  /// 保存脏标记统一由记账对象持有，下面保留原字段名做桥接。
+  /// 保存脏标记、槽位改动集合与修订号统一由记账对象持有，
+  /// 用到的地方直接读 [_saveTracker]，门面不再做同名字段桥接。
   ScheduleSaveTracker get _saveTracker => _domain.saveTracker;
 
-  int get _slotsRevision => _saveTracker.slotsRevision;
-  set _slotsRevision(int value) => _saveTracker.slotsRevision = value;
   @override
-  int get slotsRevision => _slotsRevision;
-  Set<String> get _slotsDirty => _saveTracker.slotDates;
-  bool get _allSlotsDirty => _saveTracker.allSlotsDirty;
-  set _allSlotsDirty(bool value) => _saveTracker.allSlotsDirty = value;
-  bool get _calendarDirty => _saveTracker.calendarDirty;
-  set _calendarDirty(bool value) => _saveTracker.calendarDirty = value;
-  bool get _syncDirty => _saveTracker.syncDirty;
-  set _syncDirty(bool value) => _saveTracker.syncDirty = value;
+  int get slotsRevision => _saveTracker.slotsRevision;
 
   // --- 目标统计 / 统计 / 搜索 ---
   late final StatisticsController _stats;
@@ -1020,8 +1001,8 @@ class TimeProvider
   @override
   void dispose() {
     _isDisposed = true;
-    _googleSyncGeneration++;
-    _debounceTimer?.cancel();
+    _identity.bumpGoogleSyncGeneration();
+    _googleSync.cancelDebounce();
     _saveCoordinator.dispose();
     _scheduleGiteeTimer?.cancel();
     _scheduleAutoRefreshTimer?.cancel();
@@ -1111,13 +1092,12 @@ class TimeProvider
     final wasFailed = _initializationFailed;
     _initializationFailed = true;
     _initializationFailureMessage = message;
-    _googleSyncGeneration++;
-    _debounceTimer?.cancel();
+    _identity.bumpGoogleSyncGeneration();
+    _googleSync.cancelDebounce();
     _scheduleGiteeTimer?.cancel();
     _stopScheduleAutoRefreshTimer();
     _categoriesGiteeTimer?.cancel();
     _targetsGiteeTimer?.cancel();
-    _debounceTimer = null;
     _scheduleGiteeTimer = null;
     _categoriesGiteeTimer = null;
     _targetsGiteeTimer = null;
@@ -1373,9 +1353,6 @@ class TimeProvider
 
   /// 切后台时那次"有意补推"是否还没真正执行（被轮询的同步锁挡掉了）。
   /// 置位后允许轮询收尾在后台补做一次，避免慢网络下这次补推被永久丢掉。
-  bool get _backgroundFlushOwed => _foreground.backgroundFlushOwed;
-  set _backgroundFlushOwed(bool value) =>
-      _foreground.backgroundFlushOwed = value;
 
   /// 每个待同步日期欠着哪些身份的推送。桌面端待同步队列跨身份共享（本地时间块
   /// 本身也不分身份），同一天可能在两个身份下都改了且都推送失败，所以归属必须
@@ -1496,7 +1473,7 @@ class TimeProvider
     if (_supportsGoogleCalendarSync) {
       _pendingSyncState.markGoogle(key);
     }
-    _syncDirty = true;
+    _saveTracker.syncDirty = true;
     _markScheduleGiteePending(key);
     _feishu.markPending(key);
   }
@@ -1692,14 +1669,14 @@ class TimeProvider
   void _markTemplatesChanged() => _templateState.markChanged();
 
   void _markSlotsDirty(String dateKey) {
-    _slotsDirty.add(dateKey);
-    _slotsRevision++;
+    _saveTracker.slotDates.add(dateKey);
+    _saveTracker.slotsRevision++;
     _invalidateStatisticsCache(dateKey: dateKey);
   }
 
   void _markAllSlotsDirty() {
-    _allSlotsDirty = true;
-    _slotsRevision++;
+    _saveTracker.allSlotsDirty = true;
+    _saveTracker.slotsRevision++;
     _invalidateStatisticsCache();
   }
 

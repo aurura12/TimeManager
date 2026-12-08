@@ -115,7 +115,16 @@ class GoogleCalendarSyncCoordinator {
 
   bool isSyncing = false;
   int pullsInProgress = 0;
-  Timer? debounceTimer;
+
+  /// 防抖计时器只由本协调器读写：外部想取消排队的自动同步，
+  /// 一律调用 [cancelDebounce]，不再直接改这个字段。
+  Timer? _debounceTimer;
+
+  /// 取消尚未触发的防抖同步。
+  void cancelDebounce() {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+  }
 
   String get _googleSyncScope => AppIdentityService.googleUser?.id ?? 'none';
   bool get canSyncToCalendar =>
@@ -172,7 +181,7 @@ class GoogleCalendarSyncCoordinator {
           : const SyncOperationResult.busy('已有日历同步任务正在进行，请稍后再试');
     }
     final generation = effects.googleSyncGeneration();
-    if (debounceTimer?.isActive ?? false) debounceTimer!.cancel();
+    if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
 
     Future<SyncOperationResult> executeSync() async {
       if (_blocked(includeSyncing: true) ||
@@ -358,7 +367,7 @@ class GoogleCalendarSyncCoordinator {
     }
 
     if (delay) {
-      debounceTimer = Timer(debounce, () {
+      _debounceTimer = Timer(debounce, () {
         unawaited(executeSync().then<void>((_) {}));
       });
     } else {
@@ -386,7 +395,7 @@ class GoogleCalendarSyncCoordinator {
     if (effects.overwriteInProgress()) {
       return const SyncOperationResult.busy('已有日历同步任务正在进行，请稍后再试');
     }
-    if (debounceTimer?.isActive ?? false) debounceTimer!.cancel();
+    if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
 
     // 可能与自动同步并发：等待当前同步完成，避免手动点击被无声忽略
     var waitedMs = 0;

@@ -138,6 +138,9 @@ class ScheduleIdentityCoordinator {
   bool scheduleUserLoadFinished = false;
   int googleSyncGeneration = 0;
 
+  /// 递增 Google 同步代数，让在途的日历同步结果作废。
+  void bumpGoogleSyncGeneration() => googleSyncGeneration++;
+
   bool get usesMobileFlow =>
       identityModePlatformOverride ?? !effects.isDesktopPlatform();
   bool get usesDesktopScheduleView => !usesMobileFlow;

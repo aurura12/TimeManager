@@ -24,7 +24,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
       remoteViewEnabled: () => self._remoteViewEnabled,
-      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
       isAppForeground: () => self._isAppForeground,
       syncBlocked: () => self._isAnyScheduleSyncBlocked,
       canContinue: self._canContinueScheduleSync,
@@ -33,8 +33,8 @@ void _assembleTimeProvider(TimeProvider self) {
       pendingGiteeDates: () => self.pendingGiteeSyncDates,
       markGiteePending: self._pendingSyncState.markGitee,
       clearGiteePending: self._pendingSyncState.clearGitee,
-      setSyncDirty: () => self._syncDirty = true,
-      setBackgroundFlushOwed: (value) => self._backgroundFlushOwed = value,
+      setSyncDirty: () => self._saveTracker.syncDirty = true,
+      setBackgroundFlushOwed: (value) => self._foreground.backgroundFlushOwed = value,
       reportPending: self._reportSyncPending,
       markSlotsDirty: self._markSlotsDirty,
       invalidateTargetDate: (dateKey) =>
@@ -65,15 +65,15 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
       remoteViewEnabled: () => self._remoteViewEnabled,
-      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
       hasScheduleModuleSyncInFlight: () => self.hasScheduleModuleSyncInFlight,
       canContinue: self._canContinueScheduleSync,
       scheduleUserCode: () => self._scheduleUser.code,
       googleSyncScope: () => AppIdentityService.googleUser?.id ?? 'none',
       pendingGiteeDates: () => self.pendingGiteeSyncDates,
       pendingUploadCount: () => self._pendingScheduleUploadCount,
-      isSyncDirty: () => self._syncDirty,
-      setSyncDirty: () => self._syncDirty = true,
+      isSyncDirty: () => self._saveTracker.syncDirty,
+      setSyncDirty: () => self._saveTracker.syncDirty = true,
       normalizeDateKey: TimeProvider._normalizeDateKey,
       markSlotsDirty: self._markSlotsDirty,
       invalidateTargetDate: (dateKey) =>
@@ -110,14 +110,14 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewEnabled: () => self._remoteViewEnabled,
       googleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
       googleSignedIn: () => self._isGoogleCalendarSignedIn,
-      googleSyncGeneration: () => self._googleSyncGeneration,
+      googleSyncGeneration: () => self._identity.googleSyncGeneration,
       currentDate: () => self._currentDate,
       dateKeyOf: self._getDateKey,
       pendingGoogleDates: () => self.pendingGoogleSyncDates,
       markGooglePending: self._pendingSyncState.markGoogle,
       clearGooglePending: self._pendingSyncState.clearGoogle,
-      setSyncDirty: () => self._syncDirty = true,
-      setCalendarDirty: () => self._calendarDirty = true,
+      setSyncDirty: () => self._saveTracker.syncDirty = true,
+      setCalendarDirty: () => self._saveTracker.calendarDirty = true,
       markSlotsDirty: self._markSlotsDirty,
       invalidateTargetDate: (dateKey) =>
           self._stats.invalidateTargetDate(dateKey),
@@ -187,8 +187,7 @@ void _assembleTimeProvider(TimeProvider self) {
       stopAutoRefreshTimer: self._stopScheduleAutoRefreshTimer,
       refreshHomeWidget: self._refreshHomeWidget,
       cancelGoogleDebounce: () {
-        self._debounceTimer?.cancel();
-        self._debounceTimer = null;
+        self._googleSync.cancelDebounce();
       },
       notify: self.notifyListeners,
       reportError: self._recordAppError,
@@ -213,10 +212,10 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
       remoteViewEnabled: () => self._remoteViewEnabled,
-      hasScheduleSyncInFlight: () => self._hasScheduleSyncInFlight,
+      hasScheduleSyncInFlight: () => self.hasScheduleSyncInFlight,
       overwriteJournalCleanupPending: () =>
           self._scheduleOverwriteJournalCleanupPending,
-      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
       googleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
       googleSignedIn: () => self._isGoogleCalendarSignedIn,
       isDesktop: () => isDesktopPlatform,
@@ -231,8 +230,8 @@ void _assembleTimeProvider(TimeProvider self) {
       hasPendingTargets: () => self.hasPendingTargetsGiteeUpload,
       appForeground: () => self._isAppForeground,
       setAppForeground: (value) => self._isAppForeground = value,
-      backgroundFlushOwed: () => self._backgroundFlushOwed,
-      setBackgroundFlushOwed: (value) => self._backgroundFlushOwed = value,
+      backgroundFlushOwed: () => self._foreground.backgroundFlushOwed,
+      setBackgroundFlushOwed: (value) => self._foreground.backgroundFlushOwed = value,
       autoRefreshInFlight: () => self._scheduleAutoRefreshInFlight,
       stopAutoRefreshTimer: self._stopScheduleAutoRefreshTimer,
       ensureAutoRefreshTimer: self._ensureScheduleAutoRefreshTimer,
@@ -260,8 +259,7 @@ void _assembleTimeProvider(TimeProvider self) {
         self._targetsGiteeTimer = null;
       },
       cancelGoogleDebounce: () {
-        self._debounceTimer?.cancel();
-        self._debounceTimer = null;
+        self._googleSync.cancelDebounce();
       },
       syncAllSchedules: self.syncAllSchedulesToGitee,
       syncCategories: self._syncCategoriesToGitee,
@@ -356,7 +354,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewEnabled: () => self._remoteViewEnabled,
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
-      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
       currentUserCode: () => self._scheduleUser.code,
       scheduleSyncScope: () => self._scheduleSyncScope,
       statusPendingCount: (module) =>
@@ -374,7 +372,7 @@ void _assembleTimeProvider(TimeProvider self) {
           self._categoryState.ensureTempCategory(nowMs: nowMs),
       partitionArchivedLast: self._partitionArchivedLast,
       markCategoriesChanged: self._markCategoriesChanged,
-      markTargetsDirty: () => self._targetsDirty = true,
+      markTargetsDirty: () => self._targetState.dirty = true,
     ),
     categories: self._categoryState,
     targets: self._targetState,
@@ -466,7 +464,7 @@ void _assembleTimeProvider(TimeProvider self) {
       invalidateCategoryCaches: self._invalidateLabelCategoryIdCache,
       markSlotsDirty: self._markSlotsDirty,
       markCategoriesChanged: self._markCategoriesChanged,
-      markTargetsDirty: () => self._targetsDirty = true,
+      markTargetsDirty: () => self._targetState.dirty = true,
       setGoogleCalendarSyncEnabled: (enabled) =>
           self._googleCalendarSyncEnabled = enabled,
       setScheduleUser: (kind) => self._scheduleUser = kind,
@@ -511,11 +509,11 @@ void _assembleTimeProvider(TimeProvider self) {
           self._categoryReferences.migrateCategoryIds(persist: false),
       markCategoriesChanged: self._markCategoriesChanged,
       markCategoriesPending: self._markCategoriesGiteePending,
-      markTargetsDirty: () => self._targetsDirty = true,
+      markTargetsDirty: () => self._targetState.dirty = true,
       markAllSlotsDirty: self._markAllSlotsDirty,
       markTemplatesChanged: self._markTemplatesChanged,
-      markCalendarDirty: () => self._calendarDirty = true,
-      markSyncDirty: () => self._syncDirty = true,
+      markCalendarDirty: () => self._saveTracker.calendarDirty = true,
+      markSyncDirty: () => self._saveTracker.syncDirty = true,
       invalidateTargetStats: self._invalidateTargetStats,
       clearSlotHistory: self._editor.clearHistory,
       save: self._saveData,
@@ -543,7 +541,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewEnabled: () => self._remoteViewEnabled,
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
-      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
       identityMutationInProgress: () => self._scheduleIdentityMutationInProgress,
       isScheduleIdentityReady: () => self._isScheduleIdentityReady,
       scheduleGiteeSyncing: () => self._scheduleGiteeSyncing,
@@ -565,18 +563,17 @@ void _assembleTimeProvider(TimeProvider self) {
           self._stats.invalidateTargetDate(dateKey),
       markFeishuPending: self._markFeishuPendingAfterRemoteApply,
       storeRemoteViewCache: self._storeRemoteViewCacheEntry,
-      slotsRevision: () => self._slotsRevision,
-      setSlotsRevision: (value) => self._slotsRevision = value,
+      slotsRevision: () => self._saveTracker.slotsRevision,
+      setSlotsRevision: (value) => self._saveTracker.slotsRevision = value,
       setOverwriteCleanupInProgress: (value) =>
           self._scheduleOverwriteCleanupInProgress = value,
-      incrementGoogleSyncGeneration: () => self._googleSyncGeneration++,
+      incrementGoogleSyncGeneration: () => self._identity.bumpGoogleSyncGeneration(),
       cancelGiteeTimer: () {
         self._scheduleGiteeTimer?.cancel();
         self._scheduleGiteeTimer = null;
       },
       cancelGoogleDebounce: () {
-        self._debounceTimer?.cancel();
-        self._debounceTimer = null;
+        self._googleSync.cancelDebounce();
       },
       saveWithSnapshot: (
         dailySlots,
@@ -602,9 +599,9 @@ void _assembleTimeProvider(TimeProvider self) {
         self._pendingGiteeOwnerByDate.clear();
         self._pendingScheduleGiteeDateKeys.clear();
         self._scheduleGiteeDateRevisions.clear();
-        self._allSlotsDirty = false;
-        self._slotsDirty.clear();
-        self._syncDirty = false;
+        self._saveTracker.allSlotsDirty = false;
+        self._saveTracker.slotDates.clear();
+        self._saveTracker.syncDirty = false;
       },
       clearStatsCache: () {
         self._stats.invalidateTargetStats();
@@ -625,12 +622,12 @@ void _assembleTimeProvider(TimeProvider self) {
       isDisposed: () => self._isDisposed,
       isScheduleIdentityReady: () => self._isScheduleIdentityReady,
       initializationFailed: () => self._initializationFailed,
-      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
       scheduleUserCode: () => self._scheduleUser.code,
       currentDate: () => self._currentDate,
       desktopView: () => self._usesDesktopScheduleView,
       dateKeyOf: self._getDateKey,
-      hasScheduleSyncInFlight: () => self._hasScheduleSyncInFlight,
+      hasScheduleSyncInFlight: () => self.hasScheduleSyncInFlight,
       overwriteInProgress: () => self._scheduleOverwriteInProgress,
       overwriteCleanupInProgress: () => self._scheduleOverwriteCleanupInProgress,
       overwriteJournalCleanupPending: () =>
@@ -639,7 +636,7 @@ void _assembleTimeProvider(TimeProvider self) {
       addScheduleStatus: self._reporter.addScheduleStatus,
       notify: self.notifyListeners,
       markAllSlotsDirty: self._markAllSlotsDirty,
-      setAllSlotsDirty: (value) => self._allSlotsDirty = value,
+      setAllSlotsDirty: (value) => self._saveTracker.allSlotsDirty = value,
       invalidateStatisticsCache: self._invalidateStatisticsCache,
       saveForTransition: self._saveDataForRemoteViewTransition,
       bumpPullRevision: () => ++self._schedulePullRevision,
@@ -648,8 +645,7 @@ void _assembleTimeProvider(TimeProvider self) {
         self._scheduleGiteeTimer = null;
       },
       cancelGoogleDebounce: () {
-        self._debounceTimer?.cancel();
-        self._debounceTimer = null;
+        self._googleSync.cancelDebounce();
       },
       pullScheduleFromGitee: ({
         userCode,
@@ -680,7 +676,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewEnabled: () => self._remoteViewEnabled,
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
-      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
       currentUserCode: () => self._scheduleUser.code,
       overwriteInProgress: () => self._scheduleOverwriteInProgress,
       overwriteCleanupInProgress: () =>
@@ -724,7 +720,7 @@ void _assembleTimeProvider(TimeProvider self) {
         requestRevision: requestRevision,
         showProgress: showProgress,
       ),
-      setSyncDirty: () => self._syncDirty = true,
+      setSyncDirty: () => self._saveTracker.syncDirty = true,
       saveData: self._saveData,
       notify: self.notifyListeners,
       logInfo: (message, {source = 'App'}) =>
@@ -738,7 +734,7 @@ void _assembleTimeProvider(TimeProvider self) {
   );
   self._feishu = FeishuSyncCoordinator(
     effects: FeishuSyncEffects(
-      currentKind: () => self._hasSelectedScheduleUser ? self._scheduleUser : null,
+      currentKind: () => self.hasSelectedScheduleUser ? self._scheduleUser : null,
       currentDate: () => self._currentDate,
       dateKeyOf: self._getDateKey,
       generateInitialSlots: self._generateInitialSlots,
