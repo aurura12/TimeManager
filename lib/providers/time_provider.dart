@@ -27,7 +27,6 @@ import '../models/deleted_event_relation.dart';
 import '../services/home_widget_service.dart';
 import '../utils/platform_features.dart';
 import '../services/schedule_day_merge.dart';
-import '../services/schedule_gitee_service.dart';
 import '../services/schedule_overwrite.dart';
 import '../services/schedule_sync_dependencies.dart';
 import '../services/schedule_sync_manifest_store.dart';
@@ -38,14 +37,12 @@ import '../services/target_sync_dependencies.dart';
 import '../services/app_log_service.dart';
 import '../services/schedule_check_planner.dart';
 import '../services/schedule_day_pull.dart';
-import '../services/schedule_day_push.dart';
 import '../services/category_id_remap.dart';
 import '../services/category_reference_service.dart';
 import '../services/backup_parser.dart';
 import '../services/category_history_lookup.dart';
 import '../services/schedule_backup_service.dart';
 import '../services/schedule_read_view.dart';
-import '../services/schedule_diff_message.dart';
 import '../services/schedule_overwrite_transaction.dart';
 import '../services/local_store.dart';
 import '../services/schedule_save_writer.dart';
@@ -74,6 +71,7 @@ import 'controllers/schedule_edit_controller.dart';
 import 'identity_coordinator.dart';
 import 'sync_coordinator.dart';
 import 'google_calendar_sync_coordinator.dart';
+import 'gitee_schedule_push_coordinator.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -715,6 +713,44 @@ class TimeProvider
   Future<void> _dismissCalendarImportAt(int index, {DateTime? date}) =>
       _googleSync.dismissCalendarImportAt(index, date: date);
 
+  void _markScheduleGiteePending([String? dateKey]) =>
+      _giteePush.markPending(dateKey);
+
+  void _retainScheduleGiteePending(String dateKey) =>
+      _giteePush.retainPending(dateKey);
+
+  Future<bool> _flushPendingScheduleGiteeSync() => _giteePush.flushPending();
+
+  void _markScheduleGiteePendingWithoutScheduling(String dateKey) =>
+      _giteePush.markPendingWithoutScheduling(dateKey);
+
+  void _recordPendingGiteeOwner(String dateKey) =>
+      _giteePush.recordOwner(dateKey);
+
+  void _clearScheduleGiteePendingWithoutScheduling(
+    String dateKey, {
+    String? userCode,
+  }) =>
+      _giteePush.clearPendingWithoutScheduling(dateKey, userCode: userCode);
+
+  Future<void> syncScheduleToGitee({String? dateKey}) =>
+      _giteePush.syncScheduleToGitee(dateKey: dateKey);
+
+  Future<bool> _pushScheduleDay(
+    String dateKey,
+    List<TimeSlot> slots, {
+    String? userCode,
+    String? token,
+    int? expectedRevision,
+  }) =>
+      _giteePush.pushScheduleDay(
+        dateKey,
+        slots,
+        userCode: userCode,
+        token: token,
+        expectedRevision: expectedRevision,
+      );
+
   Future<bool> setGoogleCalendarSyncEnabled(bool enabled) =>
       _identity.setGoogleCalendarSyncEnabled(enabled);
 
@@ -1070,6 +1106,48 @@ class TimeProvider
     _reporter = ScheduleSyncReporter(
       isAlive: () => !_isDisposed,
       onChanged: notifyListeners,
+    );
+    _giteePush = GiteeSchedulePushCoordinator(
+      effects: GiteeSchedulePushEffects(
+        isScheduleReady: () => _isScheduleReady,
+        initialLoadFinished: () => _isInitialLoadFinished,
+        scheduleUserLoadFinished: () => _scheduleUserLoadFinished,
+        initializationFailed: () => _initializationFailed,
+        isDisposed: () => _isDisposed,
+        identityMutationInProgress: () => _scheduleIdentityMutationInProgress,
+        overwriteJournalCleanupPending: () =>
+            _scheduleOverwriteJournalCleanupPending,
+        overwriteInProgress: () => _scheduleOverwriteInProgress,
+        overwriteCleanupInProgress: () => _scheduleOverwriteCleanupInProgress,
+        remoteViewTransitionInProgress: () =>
+            _remoteViewTransitionInProgress,
+        remoteViewEnabled: () => _remoteViewEnabled,
+        hasSelectedScheduleUser: () => _hasSelectedScheduleUser,
+        isAppForeground: () => _isAppForeground,
+        syncBlocked: () => _isAnyScheduleSyncBlocked,
+        canContinue: _canContinueScheduleSync,
+        currentDateKey: () => _getDateKey(_currentDate),
+        scheduleUserCode: () => _scheduleUser.code,
+        pendingGiteeDates: () => pendingGiteeSyncDates,
+        markGiteePending: _pendingSyncState.markGitee,
+        clearGiteePending: _pendingSyncState.clearGitee,
+        setSyncDirty: () => _syncDirty = true,
+        setBackgroundFlushOwed: (value) => _backgroundFlushOwed = value,
+        reportPending: _reportSyncPending,
+        markSlotsDirty: _markSlotsDirty,
+        invalidateTargetDate: (dateKey) =>
+            _stats.invalidateTargetDate(dateKey),
+        saveData: _saveData,
+        notify: notifyListeners,
+        reportSyncBegin: _reportSyncBegin,
+        reportSyncResult: _reportSyncResult,
+        reportError: _recordAppError,
+        debounce: _scheduleGiteeDebounce,
+      ),
+      days: _days,
+      reporter: _reporter,
+      dependencies: _scheduleSyncDependencies,
+      log: _appLogService,
     );
     _googleSync = GoogleCalendarSyncCoordinator(
       effects: GoogleCalendarSyncEffects(
@@ -2074,9 +2152,12 @@ class TimeProvider
     _stats.invalidateTargetStats();
   }
 
-  Timer? _scheduleGiteeTimer;
+  /// Gitee 日程推送队列由协调器持有，门面保留同名桥接给检查/拉取侧与身份切换。
+  late final GiteeSchedulePushCoordinator _giteePush;
+  Timer? get _scheduleGiteeTimer => _giteePush.timer;
+  set _scheduleGiteeTimer(Timer? value) => _giteePush.timer = value;
+  bool get _scheduleGiteeSyncing => _giteePush.syncing;
   Timer? _scheduleAutoRefreshTimer;
-  bool _scheduleGiteeSyncing = false;
   bool _scheduleSyncChecking = false;
 
   /// App 是否处于前台。切后台后禁止再创建任何轮询/重试定时器——
@@ -2096,16 +2177,15 @@ class TimeProvider
   /// 先前的身份就再也补不上了。
   /// 没有记录的日期（旧版本数据、备份导入、迁移残留）视为"归属未知"，
   /// 一律不自动补推（fail-closed）。
-  final Map<String, Set<String>> _pendingGiteeOwnerByDate = {};
+  Map<String, Set<String>> get _pendingGiteeOwnerByDate => _giteePush.owners;
   Future<SyncOperationResult>? _scheduleCheckFuture;
   bool _scheduleOverwriteInProgress = false;
   int _scheduleMergePullsInProgress = 0;
   int get _googleCalendarPullsInProgress => _googleSync.pullsInProgress;
-  final Set<String> _pendingScheduleGiteeDateKeys = {};
-  final Map<String, int> _scheduleGiteeDateRevisions = {};
+  Set<String> get _pendingScheduleGiteeDateKeys => _giteePush.pendingDates;
+  Map<String, int> get _scheduleGiteeDateRevisions => _giteePush.revisions;
   ScheduleSyncProgress? get scheduleSyncProgress => _reporter.progress;
-  bool get hasPendingScheduleGiteeUpload =>
-      _pendingScheduleGiteeDateKeys.isNotEmpty;
+  bool get hasPendingScheduleGiteeUpload => _giteePush.hasPendingUpload;
 
   bool get hasPendingTargetsGiteeUpload {
     if (_targetsGiteePending || _targetsGiteeTimer != null) return true;
@@ -2143,67 +2223,6 @@ class TimeProvider
       _categoriesGiteeSyncing ||
       _targetsGiteeSyncing;
 
-  /// 标记当前日期需要同步到 Gitee（带 3 秒防抖）。
-  /// [dateKey] 捕获目标日期，避免防抖期间切换日期推错日期。
-  /// 多日期编辑时保留所有待同步日期，避免后一次编辑取消前一次编辑。
-  void _markScheduleGiteePending([String? dateKey]) {
-    if (!_isScheduleReady ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _scheduleOverwriteInProgress ||
-        _scheduleOverwriteCleanupInProgress ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled) {
-      return;
-    }
-    final target = dateKey ?? _getDateKey(_currentDate);
-    _pendingScheduleGiteeDateKeys.add(target);
-    _scheduleGiteeDateRevisions[target] =
-        (_scheduleGiteeDateRevisions[target] ?? 0) + 1;
-    _reportSyncPending(
-      SyncModule.schedule,
-      uploadCount: _pendingScheduleUploadCount,
-      message: '有日程修改待上传',
-      source: '日程页',
-    );
-    _scheduleGiteeTimer?.cancel();
-    _scheduleGiteeTimer = Timer(_scheduleGiteeDebounce, () {
-      _scheduleGiteeTimer = null;
-      unawaited(_flushPendingScheduleGiteeSync());
-    });
-  }
-
-  void _retainScheduleGiteePending(String dateKey) {
-    _pendingScheduleGiteeDateKeys.add(dateKey);
-    _recordPendingGiteeOwner(dateKey);
-    _pendingSyncState.markGitee(dateKey);
-    _syncDirty = true;
-  }
-
-  /// 返回是否真的处理了队列：
-  /// true = 已推送或本就无可推；false = 被同步锁/未就绪挡下，仍需重试。
-  Future<bool> _flushPendingScheduleGiteeSync() async {
-    if (!_isScheduleReady) return false;
-    if (_scheduleOverwriteJournalCleanupPending) return false;
-    if (_pendingScheduleGiteeDateKeys.isEmpty) return true;
-    if (_isAnyScheduleSyncBlocked) {
-      // 后台不重试：在后台反复排 100ms 定时器等于持续唤醒，
-      // 挂起的修改留给轮询收尾或回到前台后的第一轮刷新补推。
-      if (!_isAppForeground) return false;
-      _scheduleGiteeTimer = Timer(const Duration(milliseconds: 100), () {
-        _scheduleGiteeTimer = null;
-        unawaited(_flushPendingScheduleGiteeSync());
-      });
-      return false;
-    }
-
-    // 真的要推了：切后台那次"欠账"可以销掉。
-    _backgroundFlushOwed = false;
-    final targets = List<String>.from(_pendingScheduleGiteeDateKeys);
-    for (final target in targets) {
-      await syncScheduleToGitee(dateKey: target);
-    }
-    return true;
-  }
 
   /// 只读检查当前身份的日程是否与远端一致。
   ///
@@ -2456,400 +2475,8 @@ class TimeProvider
     }
   }
 
-  void _markScheduleGiteePendingWithoutScheduling(String dateKey) {
-    // 归属必须先记：这一天可能已经在共享队列里（属于别的身份），
-    // 但当前身份同样欠着它——比如远端文件被删时也要能自动重建。
-    _recordPendingGiteeOwner(dateKey);
-    // 注意：PendingSyncState.giteeDates 是不可变视图，必须走 markGitee；
-    // 直接 .add 会抛 UnsupportedError，让同步中心的状态检查整段失败。
-    if (_pendingSyncState.giteeDates.contains(dateKey)) return;
-    _pendingSyncState.markGitee(dateKey);
-    _syncDirty = true;
-  }
-
-  /// 记下这个待同步日期属于哪个身份。
-  ///
-  /// 桌面端待同步队列跨身份共享：没有归属就无法判断能不能自动补推，切到另一个
-  /// 身份后会把旧身份待推送的日期推进新身份的命名空间。
-  void _recordPendingGiteeOwner(String dateKey) {
-    if (!_hasSelectedScheduleUser) return;
-    final owners =
-        _pendingGiteeOwnerByDate.putIfAbsent(dateKey, () => <String>{});
-    if (!owners.add(_scheduleUser.code)) return;
-    _syncDirty = true;
-  }
-
-  /// 解除某个身份对某天的待推送归属。
-  ///
-  /// 返回 `removed`（是否真的解除过）与 `empty`（解除后是否已没有任何身份欠着
-  /// 这一天）。只有 `empty` 时才能把该天从共享待同步队列里摘掉。
-  ({bool removed, bool empty}) _releasePendingGiteeOwner(
-    String dateKey,
-    String userCode,
-  ) {
-    final owners = _pendingGiteeOwnerByDate[dateKey];
-    if (owners == null) return (removed: false, empty: true);
-    final removed = owners.remove(userCode);
-    if (owners.isEmpty) _pendingGiteeOwnerByDate.remove(dateKey);
-    return (removed: removed, empty: owners.isEmpty);
-  }
-
-  /// 清除某天在 [userCode] 身份下的待推送状态。
-  /// 只有这一天不再欠任何身份时，才把它从共享待同步队列里摘掉。
-  void _clearScheduleGiteePendingWithoutScheduling(
-    String dateKey, {
-    String? userCode,
-  }) {
-    final release = _releasePendingGiteeOwner(
-      dateKey,
-      userCode ?? _scheduleUser.code,
-    );
-    var changed =
-        _pendingScheduleGiteeDateKeys.remove(dateKey) || release.removed;
-    if (release.empty && _pendingSyncState.giteeDates.contains(dateKey)) {
-      _pendingSyncState.clearGitee(dateKey);
-      changed = true;
-    }
-    if (changed) _syncDirty = true;
-  }
 
   /// 推送指定日期日程到 Gitee（每人独立文件）
-  Future<void> syncScheduleToGitee({String? dateKey}) async {
-    if (!_isInitialLoadFinished ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed ||
-        _isDisposed ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _remoteViewTransitionInProgress) {
-      return;
-    }
-    if (_remoteViewEnabled) {
-      // 远程视图下本地是对方数据，禁止推送覆盖自己的文件
-      _reporter.addScheduleStatus('远程视图下不推送');
-      return;
-    }
-    if (!_hasSelectedScheduleUser) {
-      _reporter.addScheduleStatus('请先选择身份');
-      return;
-    }
-    if (_scheduleOverwriteInProgress || _remoteViewTransitionInProgress) return;
-    final effectiveDateKey = dateKey ?? _getDateKey(_currentDate);
-    final syncRevision = _scheduleGiteeDateRevisions[effectiveDateKey] ?? 0;
-    final selectedUserCode = _scheduleUser.code;
-    if (_isAnyScheduleSyncBlocked) {
-      return;
-    }
-    _scheduleGiteeSyncing = true;
-    _reportSyncBegin(
-      SyncModule.schedule,
-      message: '正在同步日程 $effectiveDateKey',
-      scope: selectedUserCode,
-      source: '日程页',
-    );
-    _reporter.startProgress('正在同步日程 $effectiveDateKey', total: 1);
-    try {
-      final token = await _scheduleSyncDependencies.loadToken();
-      if (!_canContinueScheduleSync(selectedUserCode) ||
-          token == null ||
-          token.isEmpty) {
-        _reporter.addScheduleStatus('未配置同步 Token');
-        _reporter.addStatus("未配置同步 Token");
-        _reporter.failProgress('同步失败：未配置同步 Token');
-        _reportSyncResult(
-          SyncModule.schedule,
-          const SyncOperationResult.offline(
-            '日程远端未连接，本地修改会保留',
-            pendingUploadCount: 1,
-          ),
-          scope: selectedUserCode,
-          source: '日程页',
-        );
-        return;
-      }
-
-      final slots = _days.ensure(effectiveDateKey);
-
-      _reporter.addScheduleStatus('同步中...');
-      _reporter.setProgress(
-        message: '正在同步日程 $effectiveDateKey',
-        completed: 0,
-        total: 1,
-      );
-      _reporter.addStatus("SYNCING");
-      final ok = await _pushScheduleDay(
-        effectiveDateKey,
-        slots,
-        userCode: selectedUserCode,
-        token: token,
-        expectedRevision: syncRevision,
-      );
-      if (!_canContinueScheduleSync(selectedUserCode)) return;
-      if (ok) {
-        _reporter.addScheduleStatus('已同步');
-        _reporter.finishProgress(
-          '日程同步完成：$effectiveDateKey',
-          completed: 1,
-          total: 1,
-        );
-        if ((_scheduleGiteeDateRevisions[effectiveDateKey] ?? 0) ==
-            syncRevision) {
-          _pendingScheduleGiteeDateKeys.remove(effectiveDateKey);
-          _clearPendingGiteeForDate(effectiveDateKey, selectedUserCode);
-        }
-        _reporter.addStatus("日程同步成功");
-        _reportSyncResult(
-          SyncModule.schedule,
-          SyncOperationResult.success(
-            message: '日程同步完成：$effectiveDateKey',
-            pendingUploadCount: _pendingScheduleUploadCount,
-          ),
-          scope: selectedUserCode,
-          source: '日程页',
-        );
-        Future.delayed(const Duration(seconds: 3), () {
-          _reporter.addScheduleStatus('');
-        });
-      } else {
-        _reporter.addScheduleStatus('同步失败');
-        _reporter.failProgress(
-          '日程同步失败：$effectiveDateKey',
-          completed: 0,
-          total: 1,
-        );
-        _reporter.addStatus("日程同步失败");
-        _reportSyncResult(
-          SyncModule.schedule,
-          SyncOperationResult.failed(
-            '日程同步失败：$effectiveDateKey',
-            pendingUploadCount: 1,
-          ),
-          scope: selectedUserCode,
-          source: '日程页',
-        );
-      }
-    } catch (e, stackTrace) {
-      _reporter.addScheduleStatus('同步失败: $e');
-      _reporter.failProgress('日程同步失败：$e', completed: 0, total: 1);
-      _recordAppError('日程同步失败', e, stackTrace);
-      _reporter.addStatus("日程同步失败: $e");
-      _reportSyncResult(
-        SyncModule.schedule,
-        SyncOperationResult.failed(
-          '日程同步失败：$e',
-          pendingUploadCount: 1,
-        ),
-        scope: selectedUserCode,
-        source: '日程页',
-      );
-    } finally {
-      if (_reporter.isProgressRunning) {
-        _reporter.failProgress('日程同步已取消', completed: 0, total: 1);
-      }
-      _scheduleGiteeSyncing = false;
-      _reporter.addStatus("IDLE");
-    }
-  }
-
-  /// 推送单个日期日程到 Gitee：先拉取远端 → 槽位级"后写覆盖"合并 → 推送。
-  /// 合并结果与远端槽位内容一致时不推送（避免只刷新同步就产生无意义的
-  /// `updated_at` 提交），但仍会把远端的新内容写回本地。
-  /// 推送成功后把合并结果写回本地，保证本地与远端一致。
-  Future<bool> _pushScheduleDay(
-    String dateKey,
-    List<TimeSlot> slots, {
-    String? userCode,
-    String? token,
-    int? expectedRevision,
-  }) async {
-    return _pushScheduleDayForUser(
-      dateKey,
-      slots,
-      userCode: userCode ?? _scheduleUser.code,
-      token: token,
-      expectedRevision: expectedRevision,
-    );
-  }
-
-  Future<bool> _pushScheduleDayForUser(
-    String dateKey,
-    List<TimeSlot> slots, {
-    required String userCode,
-    String? token,
-
-    /// 调用方在推送开始前记录的编辑版本号；用于判断推送期间用户是否又改了
-    /// 这一天（决定能不能把本地指纹写进同步基线）。
-    int? expectedRevision,
-  }) async {
-    if (!_canContinueScheduleSync(userCode)) return false;
-    final resolvedToken = token ?? await _scheduleSyncDependencies.loadToken();
-    if (!_canContinueScheduleSync(userCode) ||
-        resolvedToken == null ||
-        resolvedToken.isEmpty) {
-      return false;
-    }
-
-    final localEntries = ScheduleDayStore.encodeDay(slots);
-
-    final userLabel = userCode == DiaryKind.g.code ? '乖乖' : '晶晶';
-
-    // 1) 拉取远端
-    final pullDay = _scheduleSyncDependencies.pullDay;
-    final pullResult = await pullDay(
-      token: resolvedToken,
-      dateKey: dateKey,
-      userCode: userCode,
-    );
-    if (!_canContinueScheduleSync(userCode)) return false;
-    if (!pullResult.success && !pullResult.notFound) {
-      // 远端读不到（网络/限流/权限）时不能当成"远端为空"继续推送，
-      // 否则会用本地内容覆盖远端的更新。
-      _reporter.addScheduleStatus('远端日程读取失败（$dateKey），已中止同步');
-      _appLogService.warning(
-        '日程推送中止：$dateKey 远端读取失败：${pullResult.error ?? '未知错误'}',
-        source: 'schedule_sync',
-      );
-      return false;
-    }
-    final remoteContent = pullResult.success ? pullResult.content : null;
-    // 把这次读取到的版本交给写入端做乐观并发校验：从读到写之间若远端被
-    // 别的设备改过，服务端会拒绝写入，而不是静默覆盖掉对方的更新。
-    final expectedSha = pullResult.success ? pullResult.sha : null;
-    final remoteWasNotFound = pullResult.notFound;
-
-    // 2) 合并与内容判定都交给计划器：远端非法、合并结果非法、内容等价
-    //    都在那里分类，这里只执行副作用。
-    final plan = planScheduleDayPush(
-      localEntries: localEntries,
-      remoteContent: remoteContent,
-    );
-    switch (plan.failure) {
-      case SchedulePushFailure.invalidRemote:
-        // 远端含有非法记录（如 l:null 空标签）：拒绝本次推送，
-        // 不应用、不合并、不上传，保留待同步状态，避免把坏数据继续传播。
-        _reporter.addScheduleStatus(
-          '远端日程数据异常（$dateKey）：${plan.error}，已中止同步',
-        );
-        _appLogService.warning(
-          '日程推送中止：$dateKey 远端数据异常：${plan.error}',
-          source: 'schedule_sync',
-        );
-        return false;
-      case SchedulePushFailure.invalidMerged:
-        // 兜底：合并结果含非法记录则绝不上传。
-        _reporter.addScheduleStatus(
-          '合并结果数据异常（$dateKey）：${plan.error}，已中止同步',
-        );
-        _appLogService.warning(
-          '日程推送中止：$dateKey 合并结果异常：${plan.error}',
-          source: 'schedule_sync',
-        );
-        return false;
-      case SchedulePushFailure.none:
-        break;
-    }
-    final merged = plan.entries;
-
-    // 3) 内容判定：合并结果与远端槽位内容一致时，这次同步不会改变远端内容
-    //    （例如只重跑了一次同步或失败重试）。此时不上传、不产生新提交、保留
-    //    远端原有的 updated_at，只在本地缺少远端新内容时把内容写回本地。
-    if (plan.action == SchedulePushAction.writeBackOnly) {
-      final latestLocal = ScheduleDayStore.encodeDay(slots);
-      final finalEntries = mergeScheduleSlots(
-        localEntries: latestLocal,
-        remoteEntries: merged,
-      );
-      if (!scheduleSlotsEquivalent(finalEntries, latestLocal)) {
-        // 远端有本地缺失的新内容：仍同步回本地。
-        ScheduleDayStore.applyEntries(slots, finalEntries);
-        _markSlotsDirty(dateKey);
-        _stats.invalidateTargetDate(dateKey);
-        final saved = await _saveData();
-        if (!_canContinueScheduleSync(userCode) || !saved) return false;
-        notifyListeners();
-        _appLogService.info(
-          '日程已同步到本地（远端内容较新，无需上传）：$dateKey',
-          source: 'schedule_sync',
-        );
-      } else {
-        _appLogService.info(
-          '日程推送跳过：$dateKey 槽位内容与远端一致',
-          source: 'schedule_sync',
-        );
-      }
-      // 这次没有上传，但已经把远端版本读全了：记进基线，
-      // 免得下一次后台轮询又把它当成"远端变了"重新下载。
-      await recordScheduleBaselineForDate(
-        userCode: userCode,
-        dateKey: dateKey,
-        remoteSha: expectedSha,
-        revisionUnchanged: () =>
-            expectedRevision == null ||
-            (_scheduleGiteeDateRevisions[dateKey] ?? 0) == expectedRevision,
-        serializeLocal: () => ScheduleDayStore.encodeDay(slots),
-      );
-      return true;
-    }
-
-    // 4) 生成差异描述（对比远端原内容与合并结果）
-    final commitMessage = buildScheduleDiffMessage(
-      userLabel: userLabel,
-      dateKey: dateKey,
-      oldContent: remoteContent,
-      newEntries: merged,
-    );
-
-    // 5) 推送合并结果（正文已由计划器按新格式包装）
-    final content = plan.content!;
-
-    final pushDay =
-        _scheduleSyncDependencies.pushDay ?? ScheduleGiteeService.pushSchedule;
-    final result = await pushDay(
-      token: resolvedToken,
-      dateKey: dateKey,
-      userCode: userCode,
-      content: content,
-      commitMessage: commitMessage,
-      expectedSha: expectedSha,
-      expectNotFound: remoteWasNotFound,
-    );
-    if (!_canContinueScheduleSync(userCode)) return false;
-    if (!result.success) {
-      // 现在推送可能因为"读到写之间远端被改过"而被服务端拒绝。这类失败必须
-      // 留痕：待同步标记不会被清除，下一轮会重新拉取合并后再推。
-      _appLogService.warning(
-        '日程推送失败：$dateKey ${result.error ?? '未知错误'}',
-        source: 'schedule_sync',
-      );
-      return false;
-    }
-
-    // 6) 将合并结果写回本地（含远端更新的槽位），保证本地 == 远端。
-    //    注意：拉取远端期间用户可能已继续编辑本地，写回前用最新本地
-    //    状态再做一次"后写覆盖"合并，避免把同步期间的新修改覆盖回旧数据。
-    final latestLocal = ScheduleDayStore.encodeDay(slots);
-    final finalEntries = mergeScheduleSlots(
-      localEntries: latestLocal,
-      remoteEntries: merged,
-    );
-    ScheduleDayStore.applyEntries(slots, finalEntries);
-    _markSlotsDirty(dateKey);
-    _stats.invalidateTargetDate(dateKey);
-    final saved = await _saveData();
-    if (!_canContinueScheduleSync(userCode) || !saved) return false;
-    notifyListeners();
-    // 回写新 SHA：否则下一次后台轮询会因为"远端 SHA 变了"把刚推上去的这一天
-    // 重新下载一遍。
-    await recordScheduleBaselineForDate(
-      userCode: userCode,
-      dateKey: dateKey,
-      remoteSha: result.sha,
-      revisionUnchanged: () =>
-          expectedRevision == null ||
-          (_scheduleGiteeDateRevisions[dateKey] ?? 0) == expectedRevision,
-      serializeLocal: () => ScheduleDayStore.encodeDay(slots),
-    );
-    return true;
-  }
 
   bool _allScheduleSyncing = false;
   bool _allSchedulePulling = false;
@@ -5022,33 +4649,6 @@ class TimeProvider
     _syncDirty = true;
     _markScheduleGiteePending(key);
     _markFeishuCalendarPending(key);
-  }
-
-  /// 清除某天在 [userCode]（默认当前身份）下的待推送状态。
-  ///
-  /// 仍有其它身份欠着这一天时，它必须留在共享待同步队列里，否则那个身份的
-  /// 修改就再也补不上了。
-  void _clearPendingGiteeForDate([String? dateKey, String? userCode]) {
-    if (!_isScheduleReady ||
-        _scheduleOverwriteCleanupInProgress ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled) {
-      return;
-    }
-    final key = dateKey ?? _getDateKey(_currentDate);
-    final release = _releasePendingGiteeOwner(
-      key,
-      userCode ?? _scheduleUser.code,
-    );
-    var changed = release.removed;
-    if (release.empty && _pendingSyncState.giteeDates.contains(key)) {
-      _pendingSyncState.clearGitee(key);
-      changed = true;
-    }
-    if (!changed) return;
-    _syncDirty = true;
-    notifyListeners();
-    _saveData();
   }
 
 

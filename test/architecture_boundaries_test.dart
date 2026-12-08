@@ -344,6 +344,26 @@ void main() {
     );
   });
 
+  test('Gitee 日程推送队列由协调器持有，门面只转发', () {
+    final facade = File('lib/providers/time_provider.dart').readAsStringSync();
+    expect(
+      facade,
+      isNot(contains('Future<bool> _flushPendingScheduleGiteeSync() async {')),
+      reason: '待同步队列与推送流程应留在 GiteeSchedulePushCoordinator',
+    );
+    expect(facade, contains('GiteeSchedulePushCoordinator'));
+
+    final coordinator = File(
+      'lib/providers/gitee_schedule_push_coordinator.dart',
+    ).readAsStringSync();
+    expect(coordinator, contains('syncScheduleToGitee'));
+    expect(
+      coordinator,
+      isNot(contains('time_provider.dart')),
+      reason: '协调器不得反向依赖门面',
+    );
+  });
+
   test('日程编辑 controller 不自带通知通道', () {
     final controller = File(
       'lib/providers/controllers/schedule_edit_controller.dart',
