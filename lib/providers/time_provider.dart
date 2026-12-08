@@ -61,8 +61,6 @@ import '../services/schedule_sync_reporter.dart';
 import '../services/schedule_sync_baseline.dart';
 import '../services/calendar_block_merge.dart';
 import '../models/diary_kind.dart';
-import '../models/google_calendar_user.dart';
-import '../services/app_user_identity_store.dart';
 import '../services/app_identity_service.dart';
 import '../services/sync_status_coordinator.dart';
 import '../utils/schedule_view_dates.dart';
@@ -76,6 +74,7 @@ import 'controllers/target_controller.dart';
 import 'controllers/statistics_controller.dart';
 import 'controllers/schedule_edit_effects.dart';
 import 'controllers/schedule_edit_controller.dart';
+import 'identity_coordinator.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -155,7 +154,8 @@ class _BackupImportSnapshot {
 
   static Future<_BackupImportSnapshot> capture(TimeProvider provider) async {
     final prefs = await provider._store();
-    final preferenceKeys = TimeProvider._identityScopedPreferenceBases
+    final preferenceKeys = ScheduleIdentityCoordinator
+        .identityScopedPreferenceBases
         .map(provider._identityDataKey)
         .toSet();
     final persistedPreferences = <String, Object?>{
@@ -429,8 +429,14 @@ class TimeProvider
   // followed by an identity or revision change. Public mutations reject for
   // the whole overwrite transaction; journal removal remains cleanup-only.
   bool _scheduleOverwriteCleanupInProgress = false;
-  bool _scheduleIdentityMutationInProgress = false;
-  int _googleSyncGeneration = 0;
+
+  /// 身份数据与切换时序由协调器持有，下面保留同名桥接，门面其它逻辑不必改写。
+  late final ScheduleIdentityCoordinator _identity;
+  bool get _scheduleIdentityMutationInProgress =>
+      _identity.mutationInProgress;
+  int get _googleSyncGeneration => _identity.googleSyncGeneration;
+  set _googleSyncGeneration(int value) => _identity.googleSyncGeneration = value;
+  String get _scheduleUserKey => ScheduleIdentityCoordinator.scheduleUserKey;
 
   /// 由同步中心发起的模块同步由控制器统一上报结果；用集合记录具体模块，
   /// 避免一个模块的中心同步屏蔽另一个模块的页面/后台上报。
@@ -642,328 +648,39 @@ class TimeProvider
   }
 
   /// 本地已改、尚未成功同步到日历的日期（dateKey 列表）
-  bool _googleCalendarSyncEnabled = false;
-  bool get _supportsGoogleCalendarSync =>
-      _googleCalendarSyncPlatformOverride ?? !isDesktopPlatform;
-  bool get _isGoogleCalendarSignedIn =>
-      _googleCalendarSignedInOverride ?? GoogleCalendarService.isSignedIn;
-  bool get googleCalendarSyncEnabled =>
-      _supportsGoogleCalendarSync &&
-      (!_usesMobileIdentityFlow ||
-          (_identityMode == AppIdentityMode.google &&
-              _hasSelectedScheduleUser &&
-              _localIdentityCode != null)) &&
-      _googleCalendarSyncEnabled;
+  set _googleCalendarSyncEnabled(bool value) =>
+      _identity.googleSyncEnabled = value;
+  bool get _supportsGoogleCalendarSync => _identity.supportsGoogleSync;
+  bool get _isGoogleCalendarSignedIn => _identity.isGoogleSignedIn;
+  bool get googleCalendarSyncEnabled => _identity.canSyncToGoogle;
   bool get isWindows => isDesktopPlatform;
-  bool _hasSelectedScheduleUser = false;
+  bool get _hasSelectedScheduleUser => _identity.hasSelectedUser;
   bool get hasSelectedScheduleUser => _hasSelectedScheduleUser;
-  AppIdentityMode _identityMode = AppIdentityMode.manual;
-  String? _localIdentityCode;
-  String? _googleIdentityId;
+  AppIdentityMode get _identityMode => _identity.mode;
+  String? get _localIdentityCode => _identity.localCode;
 
-  AppIdentityMode get identityMode => _identityMode;
-  bool get isManualIdentityMode => _identityMode == AppIdentityMode.manual;
-  bool get isGoogleIdentityMode => _identityMode == AppIdentityMode.google;
+  AppIdentityMode get identityMode => _identity.mode;
+  bool get isManualIdentityMode => _identity.isManualMode;
+  bool get isGoogleIdentityMode => _identity.isGoogleMode;
   bool get hasAppIdentity => AppIdentityService.hasIdentity;
-  bool get _usesMobileIdentityFlow =>
-      _identityModePlatformOverride ?? !isDesktopPlatform;
+  bool get _usesMobileIdentityFlow => _identity.usesMobileFlow;
 
   /// 日程自动拉取使用的平台日期范围。
   ///
   /// 生产环境中与 Android / Windows 平台一一对应；复用身份流程开关还
   /// 允许测试在桌面宿主上模拟 Android 的单日拉取行为。
-  bool get _usesDesktopScheduleView => !_usesMobileIdentityFlow;
+  bool get _usesDesktopScheduleView => _identity.usesDesktopScheduleView;
 
   /// Android app-owned preferences are partitioned by logical person. Desktop
   /// keeps its established global preference names for backwards compatibility.
-  String _identityDataKey(String baseKey) {
-    if (!_usesMobileIdentityFlow) return baseKey;
-    final code = _localIdentityCode;
-    return code == null
-        ? 'identity_unbound_$baseKey'
-        : AppIdentityResolver.dataKey(
-            DiaryKindX.fromCode(code),
-            baseKey,
-          );
-  }
+  String _identityDataKey(String baseKey) => _identity.identityDataKey(baseKey);
 
-  /// 是否正在查看对方日程（合并了远端数据）
-  bool _remoteViewEnabled = false;
-  bool get isRemoteViewEnabled => _remoteViewEnabled;
+  Future<void> setScheduleUser(DiaryKind kind) => _identity.setScheduleUser(kind);
 
-  /// 时间块提醒的数据源是否可用：身份数据已加载，且没有处在「查看对方日程」。
-  bool get isTimeBlockReminderSourceReady =>
-      _isScheduleIdentityReady && !_remoteViewEnabled;
-  final Map<String, String> _remoteViewBackup = {}; // dateKey → 本地 JSON 快照
-  int _schedulePullRevision = 0;
-  // Remote view has asynchronous save/pull phases. Claim this lock before
-  // the first await so overwrite cannot pass its entry check while a toggle
-  // is paused and later clear/restore the schedule behind the overwrite.
-  bool _remoteViewTransitionInProgress = false;
-  int _remoteViewTransitionEpoch = 0;
-  // 远程视图内存缓存：viewedCode（'g'/'j'，即「对方」）→ dateKey → 远端条目。
-  // 只存在内存，不落盘、不进同步与备份。缓存只用于「先秒显」——每次进入/切日
-  // 都会对所有可见日期后台刷新一次最新，因此不做过期判定。
-  final Map<String, Map<String, _RemoteViewCacheEntry>> _remoteViewCache = {};
-  // 缓存最多保留的日期数，超出按 fetchedAt 淘汰最旧。
-  final int _remoteViewCacheMaxDays;
+  Future<bool> setGoogleCalendarSyncEnabled(bool enabled) =>
+      _identity.setGoogleCalendarSyncEnabled(enabled);
 
-  /// 当前日程用户身份，从本地持久化存储加载（与打卡一致）
-  DiaryKind get scheduleUser => _scheduleUser;
-
-  String get scheduleUserCode => scheduleUser.code;
-
-  DiaryKind _scheduleUser = DiaryKind.g;
-  static const String _scheduleUserKey = 'schedule_user_kind';
-
-  Future<void> setScheduleUser(DiaryKind kind) async {
-    if (_usesMobileIdentityFlow) {
-      await _setMobileManualIdentity(kind);
-      return;
-    }
-    if (!_allowScheduleIdentityMutation()) return;
-    if (_scheduleUser == kind && _hasSelectedScheduleUser) return;
-    final previousKind = _scheduleUser;
-    final previousHasSelectedUser = _hasSelectedScheduleUser;
-    LocalStore? prefs;
-    String? previousStoredKind;
-    var persistenceNeedsRestore = false;
-    // 桌面版本地时间块与待同步队列不分身份：若切换前仍有本会话产生的
-    // 自动同步定时器/待同步日期（旧身份下的编辑），先用旧身份把它们推送
-    // 完，避免 3 秒后定时器在切换后把旧身份的修改写入新身份的文件。
-    // 注意只处理"本会话产生的"待同步状态；从偏好加载的持久化待同步日期
-    // 不在此处推送（避免身份切换窗口内出现意外网络 I/O），它们会留在共享
-    // 待同步队列中，待用户回到对应身份或手动全量同步时再上传。
-    if (isDesktopPlatform &&
-        !_initializationFailed &&
-        (_scheduleGiteeTimer != null ||
-            _pendingScheduleGiteeDateKeys.isNotEmpty)) {
-      try {
-        await syncAllSchedulesToGitee();
-      } catch (e, stackTrace) {
-        debugPrint('切换日程身份前同步旧身份日程失败: $e');
-        _recordAppError('切换日程身份前同步旧身份日程失败', e, stackTrace);
-      }
-    }
-    _scheduleIdentityMutationInProgress = true;
-    try {
-      if (_saveCoordinator.hasPendingWork && !await _saveData()) {
-        return;
-      }
-      prefs = await _store();
-      if (!_canContinueScheduleIdentityMutation()) return;
-      previousStoredKind = prefs.getString(_scheduleUserKey);
-
-      // Keep the in-memory identity and its SharedPreferences namespace
-      // unchanged until the identity store has accepted the new kind.
-      persistenceNeedsRestore = true;
-      await AppUserIdentityStore.saveManualKind(kind);
-      if (!_canContinueScheduleIdentityMutation()) return;
-      if (!await prefs.setString(_scheduleUserKey, kind.code) ||
-          !_canContinueScheduleIdentityMutation()) {
-        return;
-      }
-
-      _scheduleUser = kind;
-      _hasSelectedScheduleUser = true;
-      AppIdentityService.adoptManualKind(kind);
-      persistenceNeedsRestore = false;
-      // 取消旧身份仍挂起的自动同步定时器，并清空其待同步日期/修订缓存，
-      // 防止 3 秒后定时器或残留 pending 把旧身份的修改推送到新身份文件。
-      _scheduleGiteeTimer?.cancel();
-      _scheduleGiteeTimer = null;
-      _pendingScheduleGiteeDateKeys.clear();
-      _scheduleGiteeDateRevisions.clear();
-      _schedulePullRevision++;
-      // 桌面身份切换不走 _invalidateIdentityScopedOperations；必须清掉远程视图
-      // 缓存，否则切到对方身份改完再切回会命中过期条目。
-      _clearRemoteViewCache();
-      notifyListeners();
-      // 切换身份后拉取新身份当前日期的日程
-      _pullOwnScheduleOnDateChange();
-    } catch (e, stackTrace) {
-      debugPrint('切换日程身份失败: $e');
-      _recordAppError('切换日程身份失败', e, stackTrace);
-    } finally {
-      if (persistenceNeedsRestore) {
-        _scheduleUser = previousKind;
-        _hasSelectedScheduleUser = previousHasSelectedUser;
-        if (prefs != null) {
-          try {
-            if (previousStoredKind == null) {
-              await prefs.remove(_scheduleUserKey);
-            } else {
-              await prefs.setString(_scheduleUserKey, previousStoredKind);
-            }
-          } catch (e, stackTrace) {
-            debugPrint('恢复日程身份偏好失败: $e');
-            _recordAppError('恢复日程身份偏好失败', e, stackTrace);
-          }
-        }
-        if (previousHasSelectedUser) {
-          try {
-            await AppUserIdentityStore.saveManualKind(previousKind);
-          } catch (e, stackTrace) {
-            debugPrint('恢复本地持久化的日程身份失败: $e');
-            _recordAppError('恢复本地持久化的日程身份失败', e, stackTrace);
-          }
-        } else {
-          try {
-            await AppUserIdentityStore.clearManualKind();
-          } catch (e, stackTrace) {
-            debugPrint('清除未提交的日程身份失败: $e');
-            _recordAppError('清除未提交的日程身份失败', e, stackTrace);
-          }
-        }
-      }
-      _scheduleIdentityMutationInProgress = false;
-      if (!persistenceNeedsRestore && !_isDisposed) {
-        _pullIdentityScopedRemoteData();
-      }
-    }
-  }
-
-  static const String _legacyIdentityDataMigratedKey =
-      'identity_legacy_data_migrated_v1';
-  static const List<String> _identityScopedPreferenceBases = [
-    'categories',
-    'deleted_categories',
-    'deleted_relations',
-    'categories_doc_updated_at',
-    'targets',
-    'deleted_targets',
-    'targets_doc_updated_at',
-    'daily_slots',
-    'schedule_templates',
-    'ignored_calendar_imports',
-    'pending_gitee_sync_dates',
-    'pending_gitee_sync_owners',
-    'pending_google_sync_dates',
-    'pending_sync_dates',
-    'category_expand_states',
-  ];
-
-  Future<void> _setMobileManualIdentity(DiaryKind kind) async {
-    if (!_allowScheduleIdentityMutation()) return;
-    if (_identityMode == AppIdentityMode.manual &&
-        _localIdentityCode == kind.code &&
-        _hasSelectedScheduleUser) {
-      return;
-    }
-
-    _scheduleIdentityMutationInProgress = true;
-    final prefs = await _store();
-    final previousModeCode = prefs.getString(AppIdentityService.modeKey);
-    final previousSyncEnabled = prefs.getBool(AppIdentityService.legacySyncKey);
-    final previousScheduleUserCode = prefs.getString(_scheduleUserKey);
-    final previousManualKind = AppIdentityService.manualKind;
-    final previousMode = _identityMode;
-    final previousIdentityCode = _localIdentityCode;
-    final previousGoogleIdentityId = _googleIdentityId;
-    final previousScheduleUser = _scheduleUser;
-    final previousHasSelected = _hasSelectedScheduleUser;
-    final previousGoogleSyncEnabled = _googleCalendarSyncEnabled;
-    var persistenceChanged = false;
-    var committed = false;
-    try {
-      if (_localIdentityCode != null && !await _saveData()) return;
-
-      if (!await AppIdentityService.setManualKind(kind) ||
-          !await AppIdentityService.setMode(AppIdentityMode.manual) ||
-          !await prefs.setBool(AppIdentityService.legacySyncKey, false)) {
-        persistenceChanged = true;
-        throw StateError('无法保存手动身份设置');
-      }
-      persistenceChanged = true;
-
-      _invalidateIdentityScopedOperations();
-      _clearLoadedIdentityData();
-      _identityMode = AppIdentityMode.manual;
-      _localIdentityCode = kind.code;
-      _googleIdentityId = null;
-      _scheduleUser = kind;
-      _hasSelectedScheduleUser = true;
-      await _migrateLegacyDataToNamespace(prefs);
-      await _loadData();
-      committed = true;
-      AppIdentityService.notifyChanged();
-      if (!_isDisposed) notifyListeners();
-    } catch (e, stackTrace) {
-      debugPrint('切换 Android 手动身份失败: $e');
-      _recordAppError('切换 Android 手动身份失败', e, stackTrace);
-    } finally {
-      if (!committed && persistenceChanged && !_isDisposed) {
-        await _restoreIdentityPersistence(
-          prefs,
-          previousModeCode: previousModeCode,
-          previousSyncEnabled: previousSyncEnabled,
-          previousManualKind: previousManualKind,
-          previousScheduleUserCode: previousScheduleUserCode,
-        );
-        _identityMode = previousMode;
-        _localIdentityCode = previousIdentityCode;
-        _googleIdentityId = previousGoogleIdentityId;
-        _scheduleUser = previousScheduleUser;
-        _hasSelectedScheduleUser = previousHasSelected;
-        _googleCalendarSyncEnabled = previousGoogleSyncEnabled;
-        _invalidateIdentityScopedOperations();
-        _clearLoadedIdentityData();
-        await _loadData();
-        AppIdentityService.notifyChanged();
-        if (!_isDisposed) notifyListeners();
-      }
-      _scheduleIdentityMutationInProgress = false;
-      if (committed && !_isDisposed) {
-        _pullIdentityScopedRemoteData();
-      }
-    }
-  }
-
-  Future<void> _restoreIdentityPersistence(
-    LocalStore prefs, {
-    required String? previousModeCode,
-    required bool? previousSyncEnabled,
-    required DiaryKind? previousManualKind,
-    required String? previousScheduleUserCode,
-  }) async {
-    try {
-      if (previousModeCode == null) {
-        await prefs.remove(AppIdentityService.modeKey);
-      } else {
-        await prefs.setString(AppIdentityService.modeKey, previousModeCode);
-      }
-      if (previousSyncEnabled == null) {
-        await prefs.remove(AppIdentityService.legacySyncKey);
-      } else {
-        await prefs.setBool(
-          AppIdentityService.legacySyncKey,
-          previousSyncEnabled,
-        );
-      }
-      if (previousScheduleUserCode == null) {
-        await prefs.remove(AppIdentityService.legacyScheduleUserKey);
-      } else {
-        await prefs.setString(
-          AppIdentityService.legacyScheduleUserKey,
-          previousScheduleUserCode,
-        );
-      }
-      if (previousManualKind == null) {
-        await AppUserIdentityStore.clearManualKind();
-      } else {
-        await AppUserIdentityStore.saveManualKind(previousManualKind);
-        await prefs.setString(
-          _scheduleUserKey,
-          previousManualKind.code,
-        );
-      }
-      await AppIdentityService.load();
-    } catch (e, stackTrace) {
-      debugPrint('恢复身份设置失败: $e');
-      _recordAppError('恢复身份设置失败', e, stackTrace);
-    }
-  }
-
+  /// 身份切换时停掉所有旧身份的定时任务与待同步欠账。
   void _invalidateIdentityScopedOperations() {
     _googleSyncGeneration++;
     _feishuQueue.resetForIdentityChange();
@@ -982,8 +699,7 @@ class TimeProvider
     _targetsUserCode = '';
     _targetsGiteePending = false;
     _schedulePullRevision++;
-    // 身份切换期间不能让轮询继续跑：它可能在 _clearLoadedIdentityData() 之后
-    // 把旧身份的数据重新合并回来。切换成功后由 _pullIdentityScopedRemoteData 重启。
+    // 身份切换期间不能让轮询继续跑：它可能在清空数据后把旧身份的数据合并回来。
     _stopScheduleAutoRefreshTimer();
     _pendingScheduleGiteeDateKeys.clear();
     _scheduleGiteeDateRevisions.clear();
@@ -1023,50 +739,6 @@ class TimeProvider
     _category.invalidateCaches();
   }
 
-  Future<void> _migrateLegacyDataToNamespace(LocalStore prefs) async {
-    if (!_usesMobileIdentityFlow || _localIdentityCode == null) return;
-    if (prefs.getBool(_legacyIdentityDataMigratedKey) == true) return;
-
-    var hasLegacyData = false;
-    for (final baseKey in _identityScopedPreferenceBases) {
-      if (prefs.containsKey(baseKey)) {
-        hasLegacyData = true;
-        break;
-      }
-    }
-    if (!hasLegacyData) return;
-
-    var copiedAll = true;
-    final kind = DiaryKindX.fromCode(_localIdentityCode);
-    for (final baseKey in _identityScopedPreferenceBases) {
-      final sourceKey = baseKey;
-      final targetKey = AppIdentityResolver.dataKey(kind, baseKey);
-      if (!prefs.containsKey(sourceKey) || prefs.containsKey(targetKey)) {
-        continue;
-      }
-      final value = prefs.get(sourceKey);
-      final copied = switch (value) {
-        String value => await prefs.setString(targetKey, value),
-        List<String> value => await prefs.setStringList(targetKey, value),
-        int value => await prefs.setInt(targetKey, value),
-        bool value => await prefs.setBool(targetKey, value),
-        _ => false,
-      };
-      if (!copied) copiedAll = false;
-    }
-    if (copiedAll) {
-      await prefs.setBool(_legacyIdentityDataMigratedKey, true);
-    }
-  }
-
-  bool _canContinueScheduleIdentityMutation() {
-    return _isScheduleIdentityReady &&
-        _scheduleIdentityMutationInProgress &&
-        !_scheduleOverwriteInProgress &&
-        !_scheduleOverwriteCleanupInProgress &&
-        !_scheduleOverwriteJournalCleanupPending;
-  }
-
   void _pullIdentityScopedRemoteData() {
     if (_isDisposed || !_hasSelectedScheduleUser) return;
     unawaited(pullCategoriesFromGitee(force: true));
@@ -1075,208 +747,34 @@ class TimeProvider
     _ensureScheduleAutoRefreshTimer();
   }
 
-  Future<bool> setGoogleCalendarSyncEnabled(bool enabled) async {
-    if (_usesMobileIdentityFlow) {
-      return enabled
-          ? _enableMobileGoogleIdentity()
-          : _disableMobileGoogleIdentity();
-    }
-    if (!_allowScheduleMutation() || !_supportsGoogleCalendarSync) return false;
-    if (_googleCalendarSyncEnabled == enabled) return true;
-    _googleCalendarSyncEnabled = enabled;
-    if (!enabled) {
-      _googleSyncGeneration++;
-      _debounceTimer?.cancel();
-      _debounceTimer = null;
-      _reporter.addStatus('Google 日历同步已关闭');
-    }
-    final prefs = await _store();
-    if (!_isScheduleReady || _scheduleOverwriteCleanupInProgress) return false;
-    if (!await prefs.setBool(AppIdentityService.legacySyncKey, enabled) ||
-        !_isScheduleReady ||
-        _scheduleOverwriteCleanupInProgress) {
-      _googleCalendarSyncEnabled = !enabled;
-      return false;
-    }
-    notifyListeners();
-    if (enabled && !_initializationFailed) {
-      unawaited(_restoreGoogleInBackground());
-    }
-    return true;
-  }
+  /// 是否正在查看对方日程（合并了远端数据）
+  bool _remoteViewEnabled = false;
+  bool get isRemoteViewEnabled => _remoteViewEnabled;
 
-  Future<bool> _enableMobileGoogleIdentity() async {
-    if (!_allowScheduleIdentityMutation() || !_supportsGoogleCalendarSync) {
-      return false;
-    }
-    if (_identityMode == AppIdentityMode.google &&
-        googleCalendarSyncEnabled &&
-        _hasSelectedScheduleUser &&
-        GoogleCalendarService.isSignedIn) {
-      return true;
-    }
+  /// 时间块提醒的数据源是否可用：身份数据已加载，且没有处在「查看对方日程」。
+  bool get isTimeBlockReminderSourceReady =>
+      _isScheduleIdentityReady && !_remoteViewEnabled;
+  final Map<String, String> _remoteViewBackup = {}; // dateKey → 本地 JSON 快照
+  int _schedulePullRevision = 0;
+  // Remote view has asynchronous save/pull phases. Claim this lock before
+  // the first await so overwrite cannot pass its entry check while a toggle
+  // is paused and later clear/restore the schedule behind the overwrite.
+  bool _remoteViewTransitionInProgress = false;
+  int _remoteViewTransitionEpoch = 0;
+  // 远程视图内存缓存：viewedCode（'g'/'j'，即「对方」）→ dateKey → 远端条目。
+  // 只存在内存，不落盘、不进同步与备份。缓存只用于「先秒显」——每次进入/切日
+  // 都会对所有可见日期后台刷新一次最新，因此不做过期判定。
+  final Map<String, Map<String, _RemoteViewCacheEntry>> _remoteViewCache = {};
+  // 缓存最多保留的日期数，超出按 fetchedAt 淘汰最旧。
+  final int _remoteViewCacheMaxDays;
 
-    _scheduleIdentityMutationInProgress = true;
-    final prefs = await _store();
-    final previousModeCode = prefs.getString(AppIdentityService.modeKey);
-    final previousSyncEnabled = prefs.getBool(AppIdentityService.legacySyncKey);
-    final previousScheduleUserCode = prefs.getString(_scheduleUserKey);
-    final previousManualKind = AppIdentityService.manualKind;
-    final previousMode = _identityMode;
-    final previousIdentityCode = _localIdentityCode;
-    final previousGoogleIdentityId = _googleIdentityId;
-    final previousScheduleUser = _scheduleUser;
-    final previousHasSelected = _hasSelectedScheduleUser;
-    final previousGoogleSyncEnabled = _googleCalendarSyncEnabled;
-    var persistenceChanged = false;
-    var acceptedGoogleLogin = false;
-    var committed = false;
-    try {
-      if (_localIdentityCode != null && !await _saveData()) return false;
+  /// 当前日程用户身份，从本地持久化存储加载（与打卡一致）
+  DiaryKind get scheduleUser => _identity.user;
+  set _scheduleUser(DiaryKind value) => _identity.user = value;
+  DiaryKind get _scheduleUser => _identity.user;
 
-      final account = await GoogleCalendarService.login(requireKnownUser: true);
-      if (account == null) return false;
-      final googleUser = GoogleCalendarUser.fromAccount(account);
-      final resolved = AppIdentityResolver.google(googleUser);
-      if (resolved == null) {
-        await GoogleCalendarService.logout(clearManualIdentity: false);
-        _reporter.addScheduleStatus('该 Google 账号未绑定到乖乖或晶晶');
-        return false;
-      }
-      acceptedGoogleLogin = true;
+  String get scheduleUserCode => scheduleUser.code;
 
-      if (!await AppIdentityService.setMode(AppIdentityMode.google) ||
-          !await prefs.setBool(AppIdentityService.legacySyncKey, true)) {
-        persistenceChanged = true;
-        throw StateError('无法保存 Google 身份设置');
-      }
-      persistenceChanged = true;
-
-      _invalidateIdentityScopedOperations();
-      _clearLoadedIdentityData();
-      _identityMode = AppIdentityMode.google;
-      _localIdentityCode = resolved.person.code;
-      _googleIdentityId = googleUser.id;
-      _scheduleUser = resolved.person;
-      _hasSelectedScheduleUser = true;
-      await _migrateLegacyDataToNamespace(prefs);
-      await _loadData();
-      committed = true;
-      AppIdentityService.notifyChanged();
-      if (!_isDisposed) notifyListeners();
-      return true;
-    } catch (e, stackTrace) {
-      debugPrint('开启 Google 身份失败: $e');
-      _recordAppError('开启 Google 身份失败', e, stackTrace);
-      return false;
-    } finally {
-      if (!committed && acceptedGoogleLogin && !_isDisposed) {
-        await GoogleCalendarService.logout(clearManualIdentity: false);
-      }
-      if (!committed && persistenceChanged && !_isDisposed) {
-        await _restoreIdentityPersistence(
-          prefs,
-          previousModeCode: previousModeCode,
-          previousSyncEnabled: previousSyncEnabled,
-          previousManualKind: previousManualKind,
-          previousScheduleUserCode: previousScheduleUserCode,
-        );
-        _identityMode = previousMode;
-        _localIdentityCode = previousIdentityCode;
-        _googleIdentityId = previousGoogleIdentityId;
-        _scheduleUser = previousScheduleUser;
-        _hasSelectedScheduleUser = previousHasSelected;
-        _googleCalendarSyncEnabled = previousGoogleSyncEnabled;
-        _invalidateIdentityScopedOperations();
-        _clearLoadedIdentityData();
-        await _loadData();
-        AppIdentityService.notifyChanged();
-        if (!_isDisposed) notifyListeners();
-      }
-      _scheduleIdentityMutationInProgress = false;
-      if (committed && !_isDisposed) {
-        _pullIdentityScopedRemoteData();
-      }
-    }
-  }
-
-  Future<bool> _disableMobileGoogleIdentity() async {
-    if (!_allowScheduleIdentityMutation() || !_supportsGoogleCalendarSync) {
-      return false;
-    }
-    if (_identityMode == AppIdentityMode.manual && !googleCalendarSyncEnabled) {
-      return true;
-    }
-
-    _scheduleIdentityMutationInProgress = true;
-    final prefs = await _store();
-    final previousModeCode = prefs.getString(AppIdentityService.modeKey);
-    final previousSyncEnabled = prefs.getBool(AppIdentityService.legacySyncKey);
-    final previousScheduleUserCode = prefs.getString(_scheduleUserKey);
-    final previousManualKind = AppIdentityService.manualKind;
-    final previousMode = _identityMode;
-    final previousIdentityCode = _localIdentityCode;
-    final previousGoogleIdentityId = _googleIdentityId;
-    final previousScheduleUser = _scheduleUser;
-    final previousHasSelected = _hasSelectedScheduleUser;
-    final previousGoogleSyncEnabled = _googleCalendarSyncEnabled;
-    var persistenceChanged = false;
-    var committed = false;
-    try {
-      if (_localIdentityCode != null && !await _saveData()) return false;
-
-      if (!await AppIdentityService.setMode(AppIdentityMode.manual) ||
-          !await prefs.setBool(AppIdentityService.legacySyncKey, false)) {
-        persistenceChanged = true;
-        throw StateError('无法保存手动身份设置');
-      }
-      persistenceChanged = true;
-
-      final manualKind = AppIdentityService.manualKind;
-      _invalidateIdentityScopedOperations();
-      _clearLoadedIdentityData();
-      _identityMode = AppIdentityMode.manual;
-      _localIdentityCode = manualKind?.code;
-      _googleIdentityId = null;
-      _scheduleUser = manualKind ?? DiaryKind.g;
-      _hasSelectedScheduleUser = manualKind != null;
-      await _migrateLegacyDataToNamespace(prefs);
-      await _loadData();
-      committed = true;
-      AppIdentityService.notifyChanged();
-      if (!_isDisposed) notifyListeners();
-      return true;
-    } catch (e, stackTrace) {
-      debugPrint('关闭 Google 身份失败: $e');
-      _recordAppError('关闭 Google 身份失败', e, stackTrace);
-      return false;
-    } finally {
-      if (!committed && persistenceChanged && !_isDisposed) {
-        await _restoreIdentityPersistence(
-          prefs,
-          previousModeCode: previousModeCode,
-          previousSyncEnabled: previousSyncEnabled,
-          previousManualKind: previousManualKind,
-          previousScheduleUserCode: previousScheduleUserCode,
-        );
-        _identityMode = previousMode;
-        _localIdentityCode = previousIdentityCode;
-        _googleIdentityId = previousGoogleIdentityId;
-        _scheduleUser = previousScheduleUser;
-        _hasSelectedScheduleUser = previousHasSelected;
-        _googleCalendarSyncEnabled = previousGoogleSyncEnabled;
-        _invalidateIdentityScopedOperations();
-        _clearLoadedIdentityData();
-        await _loadData();
-        AppIdentityService.notifyChanged();
-        if (!_isDisposed) notifyListeners();
-      }
-      _scheduleIdentityMutationInProgress = false;
-      if (committed && !_isDisposed) {
-        _pullIdentityScopedRemoteData();
-      }
-    }
-  }
 
   /// 各域共享的唯一状态容器；本类只保留同名桥接，避免一次性改掉全部引用。
   final ScheduleDomainState _domain = ScheduleDomainState();
@@ -1337,7 +835,7 @@ class TimeProvider
   bool _isInitialLoadFinished = false;
   // 日程身份的持久化加载晚于本地槽位加载；在此完成前禁止任何依赖
   // 当前身份的同步或切换，但保留 UI 的临时槽位展示。
-  bool _scheduleUserLoadFinished = false;
+  bool get _scheduleUserLoadFinished => _identity.scheduleUserLoadFinished;
   final Completer<void> _initialLoadCompleter = Completer<void>();
   final Completer<void> _syncReadyCompleter = Completer<void>();
   bool get isInitialLoadFinished => _isInitialLoadFinished;
@@ -1535,6 +1033,64 @@ class TimeProvider
       isAlive: () => !_isDisposed,
       onChanged: notifyListeners,
     );
+    _identity = ScheduleIdentityCoordinator(
+      effects: ScheduleIdentityEffects(
+        isDisposed: () => _isDisposed,
+        isInitialLoadFinished: () => _isInitialLoadFinished,
+        isScheduleReady: () => _isScheduleReady,
+        isScheduleIdentityReady: () => _isScheduleIdentityReady,
+        initializationFailed: () => _initializationFailed,
+        markInitializationFailed: _markInitializationFailed,
+        allowScheduleMutation: _allowScheduleMutation,
+        allowScheduleIdentityMutation: _allowScheduleIdentityMutation,
+        isDesktopPlatform: () => isDesktopPlatform,
+        hasPendingDesktopScheduleSync: () =>
+            _scheduleGiteeTimer != null ||
+            _pendingScheduleGiteeDateKeys.isNotEmpty,
+        clearPendingDesktopScheduleSync: () {
+          _scheduleGiteeTimer?.cancel();
+          _scheduleGiteeTimer = null;
+          _pendingScheduleGiteeDateKeys.clear();
+          _scheduleGiteeDateRevisions.clear();
+          _schedulePullRevision++;
+        },
+        hasPendingSaveWork: () => _saveCoordinator.hasPendingWork,
+        overwriteInProgress: () => _scheduleOverwriteInProgress,
+        overwriteCleanupInProgress: () => _scheduleOverwriteCleanupInProgress,
+        overwriteJournalCleanupPending: () =>
+            _scheduleOverwriteJournalCleanupPending,
+        currentDate: () => _currentDate,
+        store: _store,
+        saveData: _saveData,
+        loadData: _loadData,
+        syncAllSchedulesBeforeSwitch: () async {
+          await syncAllSchedulesToGitee();
+        },
+        invalidateIdentityScopedOperations:
+            _invalidateIdentityScopedOperations,
+        clearLoadedIdentityData: _clearLoadedIdentityData,
+        pullIdentityScopedRemoteData: _pullIdentityScopedRemoteData,
+        clearRemoteViewCache: _clearRemoteViewCache,
+        pullOwnScheduleOnDateChange: _pullOwnScheduleOnDateChange,
+        ensureAutoRefreshTimer: _ensureScheduleAutoRefreshTimer,
+        stopAutoRefreshTimer: _stopScheduleAutoRefreshTimer,
+        refreshHomeWidget: _refreshHomeWidget,
+        cancelGoogleDebounce: () {
+          _debounceTimer?.cancel();
+          _debounceTimer = null;
+        },
+        notify: notifyListeners,
+        reportError: _recordAppError,
+        addStatus: _reporter.addStatus,
+        addScheduleStatus: _reporter.addScheduleStatus,
+        pullGoogleCalendarForDate: (date, {syncGeneration}) =>
+            pullGoogleCalendarForDate(date, syncGeneration: syncGeneration),
+        pullGoogleCalendarForCurrentDate: pullGoogleCalendarForCurrentDate,
+      ),
+      identityModePlatformOverride: _identityModePlatformOverride,
+      googleCalendarSyncPlatformOverride: _googleCalendarSyncPlatformOverride,
+      googleCalendarSignedInOverride: _googleCalendarSignedInOverride,
+    );
     _categoryHistoryLookup = ScheduleCategoryHistoryLookup(
       days: _days,
       targets: _targetState,
@@ -1711,92 +1267,11 @@ class TimeProvider
     }
     _googleAuthSubscription =
         GoogleCalendarService.authStateChanges.listen((_) {
-      unawaited(_handleGoogleAuthStateChanged());
+      unawaited(_identity.handleGoogleAuthStateChanged());
     });
     _init();
   }
 
-  Future<void> _handleGoogleAuthStateChanged() async {
-    if (_isDisposed) return;
-    await AppIdentityService.load();
-    if (_isDisposed) return;
-    AppIdentityService.notifyChanged();
-    if (!_isInitialLoadFinished || _initializationFailed) return;
-
-    if (_usesMobileIdentityFlow && _identityMode == AppIdentityMode.google) {
-      await _syncMobileGoogleIdentityFromService();
-      return;
-    }
-
-    final syncGeneration = _googleSyncGeneration;
-    notifyListeners();
-    unawaited(pullGoogleCalendarForDate(
-      _currentDate,
-      syncGeneration: syncGeneration,
-    ));
-  }
-
-  Future<void> _syncMobileGoogleIdentityFromService() async {
-    if (_isDisposed || _scheduleIdentityMutationInProgress) return;
-    final user = AppIdentityService.googleUser;
-    final kind = AppIdentityService.personKind;
-    final previousIdentityCode = _localIdentityCode;
-    _scheduleIdentityMutationInProgress = true;
-    try {
-      if (user == null || kind == null) {
-        if (!_hasSelectedScheduleUser && previousIdentityCode == null) {
-          notifyListeners();
-          return;
-        }
-        if (previousIdentityCode != null && !await _saveData()) return;
-        _invalidateIdentityScopedOperations();
-        _clearLoadedIdentityData();
-        _localIdentityCode = null;
-        _googleIdentityId = null;
-        _scheduleUser = DiaryKind.g;
-        _hasSelectedScheduleUser = false;
-        // 退出登录只清空内存数据、不走 _loadData，这里补一次刷新让小组件
-        // 立刻回到空态，而不是留着上一个人的一天。
-        await _refreshHomeWidget();
-        notifyListeners();
-        return;
-      }
-
-      if (_localIdentityCode == kind.code && _hasSelectedScheduleUser) {
-        _googleIdentityId = user.id;
-        notifyListeners();
-        if (googleCalendarSyncEnabled) {
-          final syncGeneration = _googleSyncGeneration;
-          unawaited(pullGoogleCalendarForDate(
-            _currentDate,
-            syncGeneration: syncGeneration,
-          ));
-        }
-        return;
-      }
-
-      if (previousIdentityCode != null && !await _saveData()) return;
-      _invalidateIdentityScopedOperations();
-      _clearLoadedIdentityData();
-      _localIdentityCode = kind.code;
-      _googleIdentityId = user.id;
-      _scheduleUser = kind;
-      _hasSelectedScheduleUser = true;
-      final prefs = await _store();
-      await _migrateLegacyDataToNamespace(prefs);
-      await _loadData();
-      AppIdentityService.notifyChanged();
-      if (!_isDisposed) notifyListeners();
-    } catch (e, stackTrace) {
-      debugPrint('切换 Google 账号身份失败: $e');
-      _recordAppError('切换 Google 账号身份失败', e, stackTrace);
-    } finally {
-      _scheduleIdentityMutationInProgress = false;
-      if (_hasSelectedScheduleUser && !_isDisposed) {
-        _pullIdentityScopedRemoteData();
-      }
-    }
-  }
 
   void _markInitializationFailed(String message) {
     if (_isDisposed) return;
@@ -1824,9 +1299,9 @@ class TimeProvider
       // Desktop keeps its established load order because its data is global.
       if (_usesMobileIdentityFlow) {
         try {
-          await _loadScheduleUserFromStore();
+          await _identity.loadScheduleUserFromStore();
           final prefs = await _store();
-          await _migrateLegacyDataToNamespace(prefs);
+          await _identity.migrateLegacyDataToNamespace(prefs);
         } catch (e, stackTrace) {
           debugPrint('初始身份加载失败: $e');
           _recordAppError('初始身份加载失败', e, stackTrace);
@@ -1854,7 +1329,9 @@ class TimeProvider
       await _refreshHomeWidget();
       if (_isDisposed || _initializationFailed) return;
       // 从本地持久化存储直接加载用户身份（不联网，瞬间完成）
-      if (!_usesMobileIdentityFlow) await _loadScheduleUserFromStore();
+      if (!_usesMobileIdentityFlow) {
+        await _identity.loadScheduleUserFromStore();
+      }
       if (_isDisposed || _initializationFailed) return;
       // 同步中心状态和本地 pending 队列必须先完成恢复，再启动后台拉取。
       // 否则拉取结果可能先写成“成功”，随后旧状态快照才加载出来，造成
@@ -1884,83 +1361,6 @@ class TimeProvider
     }
   }
 
-  Future<void> _loadScheduleUserFromStore() async {
-    if (!_usesMobileIdentityFlow) {
-      // Windows 的日程身份历史上由 TimeProvider 单独读取。先加载共享身份
-      // 服务，再把同一份手动身份注入进程内，保证同步中心使用相同 scope。
-      await AppIdentityService.load();
-      var manualKind = await AppUserIdentityStore.loadManualKind();
-      if (manualKind == null) {
-        // 旧版本的桌面端只把身份存在 SharedPreferences（schedule_user_kind）。
-        // 升级后安全存储里还没有记录时回退读取，避免用户丢失已选身份。
-        final prefs = await _store();
-        final legacy = prefs.getString(_scheduleUserKey);
-        if (legacy != null && legacy.isNotEmpty) {
-          manualKind = DiaryKindX.fromCode(legacy);
-          unawaited(AppUserIdentityStore.saveManualKind(manualKind));
-        }
-      }
-      if (_initializationFailed || _isDisposed) return;
-      if (manualKind != null) {
-        _scheduleUser = manualKind;
-        _hasSelectedScheduleUser = true;
-      }
-      AppIdentityService.adoptManualKind(manualKind);
-      _identityMode = AppIdentityMode.manual;
-      _scheduleUserLoadFinished = true;
-      notifyListeners();
-      return;
-    }
-    await AppIdentityService.load();
-    _identityMode = AppIdentityService.mode;
-    if (_initializationFailed || _isDisposed) return;
-    final kind = AppIdentityService.personKind;
-    final googleUser = AppIdentityService.googleUser;
-    _googleIdentityId = googleUser?.id;
-    if (kind != null) {
-      _scheduleUser = kind;
-      _localIdentityCode = kind.code;
-      _hasSelectedScheduleUser = true;
-    } else {
-      // 未选手动身份或 Google 账号无法映射时，保持未绑定，不能落到默认 g。
-      _scheduleUser = DiaryKind.g;
-      _localIdentityCode = null;
-      _hasSelectedScheduleUser = false;
-    }
-    _scheduleUserLoadFinished = true;
-    AppIdentityService.notifyChanged();
-  }
-
-  Future<void> _restoreGoogleInBackground() async {
-    if (_isDisposed ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed ||
-        (_usesMobileIdentityFlow && _identityMode != AppIdentityMode.google) ||
-        _scheduleOverwriteJournalCleanupPending ||
-        !googleCalendarSyncEnabled) {
-      return;
-    }
-    final syncGeneration = _googleSyncGeneration;
-    await GoogleCalendarService.restoreSignIn(background: true);
-    if (_isDisposed ||
-        _initializationFailed ||
-        _scheduleOverwriteJournalCleanupPending ||
-        syncGeneration != _googleSyncGeneration ||
-        !googleCalendarSyncEnabled) {
-      return;
-    }
-    if (_isGoogleCalendarSignedIn) {
-      notifyListeners();
-      if (_isDisposed ||
-          _initializationFailed ||
-          syncGeneration != _googleSyncGeneration) {
-        return;
-      }
-      await pullGoogleCalendarForCurrentDate();
-    } else if (GoogleCalendarService.needsCalendarReconnect) {
-      notifyListeners();
-    }
-  }
 
   @override
   DateTime get currentDate => _currentDate;
