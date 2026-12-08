@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/diary_conflict.dart';
 import '../../models/diary_kind.dart';
 import '../../models/sync_center_state.dart';
-import '../../services/diary_gitee_service.dart';
 import '../../services/diary_local_store.dart';
 import '../../services/diary_search_service.dart';
 import '../../utils/diary_markdown.dart';
@@ -123,7 +122,7 @@ class DiaryRemoteContextController {
 
     // 直接从远端拉取，避免陈旧搜索缓存覆盖新内容
     final result =
-        await DiaryGiteeService.pullDiary(token: token, path: remotePath);
+        await index.source.pull(token: token, path: remotePath);
     if (!result.success) return;
     if (!isCurrent(requestId)) return;
 

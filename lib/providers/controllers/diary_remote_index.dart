@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:intl/intl.dart';
 
+import '../../contracts/diary_remote_source.dart';
 import '../../models/diary_kind.dart';
-import '../../services/diary_gitee_service.dart';
+import '../../services/gitee_diary_remote_source.dart';
 import '../../services/diary_local_store.dart';
 import '../../services/diary_search_service.dart';
 import '../../utils/diary_markdown.dart';
@@ -16,6 +17,11 @@ import '../../utils/diary_remote_path_utils.dart';
 /// G/J 日期键集合。页面同时还要管草稿、冲突和文件树，看不出哪些是
 /// 远端状态、哪些是编辑状态。集中到这里之后，远端索引只有一个写入点。
 class DiaryRemoteIndex {
+  DiaryRemoteIndex({this.source = const GiteeDiaryRemoteSource()});
+
+  /// 远端仓库的只读入口（列清单 / 拉单篇），生产走 Gitee，测试可替换。
+  final DiaryRemoteSource source;
+
   /// 远端清单缓存有效期。
   static const Duration ttl = Duration(minutes: 3);
 
@@ -128,8 +134,7 @@ class DiaryRemoteIndex {
     if (!forceRefresh && isCacheFresh()) {
       return paths;
     }
-    final listResult =
-        await DiaryGiteeService.listDiaryPathsWithSha(token: trimmed);
+    final listResult = await source.listPaths(token: trimmed);
     if (!listResult.success) {
       listingAvailable = false;
       return null;
