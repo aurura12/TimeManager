@@ -72,6 +72,8 @@ import 'controllers/category_controller.dart';
 import 'controllers/template_controller.dart';
 import 'controllers/target_controller.dart';
 import 'controllers/statistics_controller.dart';
+import 'controllers/schedule_edit_effects.dart';
+import 'controllers/schedule_edit_controller.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -1284,6 +1286,8 @@ class TimeProvider
   late final CategoryController _category;
   late final TemplateController _template;
   late final TargetController _target;
+  late final ScheduleEditEffects _editEffects;
+  late final ScheduleEditController _edit;
 
 
   PendingSyncState get _pendingSyncState => _domain.pending;
@@ -1564,6 +1568,12 @@ class TimeProvider
     _target = TargetController(state: _domain, effects: _effects);
     _stats = StatisticsController(state: _domain, effects: _effects);
     // 过渡期：任何域变化仍要让旧的 TimeProvider 监听者重建。
+    _editEffects = ScheduleEditEffects(
+      isInitialLoadFinished: () => _isInitialLoadFinished,
+      isScheduleReady: () => _isScheduleReady,
+      currentDate: () => _currentDate,
+    );
+    _edit = ScheduleEditController(state: _domain, effects: _editEffects);
     _category.addListener(notifyListeners);
     _template.addListener(notifyListeners);
     _target.addListener(notifyListeners);
@@ -1854,27 +1864,16 @@ class TimeProvider
   ScheduleEditor get _editor => _domain.editor;
 
   @override
-  List<TimeSlot> get slots {
-    if (!_isInitialLoadFinished) return _generateInitialSlots();
-    if (!_isScheduleReady) return const <TimeSlot>[];
-    String dateKey = _getDateKey(_currentDate);
-    return _days.ensure(dateKey);
-  }
+  List<TimeSlot> get slots => _edit.slots;
 
   /// 获取指定日期的时间块列表
-  List<TimeSlot>? getSlotsForDate(String dateKey) {
-    if (!_isScheduleReady) return null;
-    return _days[dateKey];
-  }
+  List<TimeSlot>? getSlotsForDate(String dateKey) =>
+      _edit.getSlotsForDate(dateKey);
 
   /// 获取（必要时生成）指定日期的 144 槽位，供双列视图等按日期渲染使用。
   /// 空槽不会被标记为 dirty，不会触发落盘。
   @override
-  List<TimeSlot> slotsForDate(DateTime date) {
-    if (!_isInitialLoadFinished) return _generateInitialSlots();
-    if (!_isScheduleReady) return const <TimeSlot>[];
-    return _days.ensure(_getDateKey(date));
-  }
+  List<TimeSlot> slotsForDate(DateTime date) => _edit.slotsForDate(date);
 
   // 生成一天 144 个初始槽位对象
   List<TimeSlot> _generateInitialSlots() => ScheduleDayStore.emptyDay();
@@ -1883,7 +1882,7 @@ class TimeProvider
 
   /// 对外暴露的日期 key（与内部撤销栈 / 同步分片使用同一格式），
   /// 供 UI 在删除后构造按日期撤销的闭包。
-  String dateKeyFor(DateTime date) => _getDateKey(date);
+  String dateKeyFor(DateTime date) => _edit.dateKeyFor(date);
 
   /// 将日期 key 规范化为 yyyy-MM-dd 格式。
   /// 兼容旧版本不补零的存储格式（如 "2024-7-24" → "2024-07-24"），
