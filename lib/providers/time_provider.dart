@@ -63,7 +63,8 @@ import 'google_calendar_sync_coordinator.dart';
 import 'gitee_schedule_push_coordinator.dart';
 import 'gitee_schedule_batch_coordinator.dart';
 import 'gitee_schedule_overwrite_coordinator.dart';
-import 'remote_view_coordinator.dart';
+import 'remote_view_cache.dart';
+import 'remote_view_toggle_coordinator.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -689,27 +690,27 @@ class TimeProvider
 
   @override
   Future<void> toggleRemoteScheduleView() =>
-      _remoteView.toggleRemoteScheduleView();
+      _remoteViewToggle.toggleRemoteScheduleView();
 
   void _storeRemoteViewCacheEntry(
     String code,
     String dateKey,
     List<Map<String, dynamic>> entries,
   ) =>
-      _remoteView.storeCacheEntry(code, dateKey, entries);
+      _remoteViewCache.store(code, dateKey, entries);
 
-  void _clearRemoteViewCache() => _remoteView.clearCache();
+  void _clearRemoteViewCache() => _remoteViewCache.clear();
 
   void _pullRemoteViewSchedules({
     int? requestRevision,
     bool showProgress = true,
   }) =>
-      _remoteView.pullRemoteViewSchedules(
+      _remoteViewToggle.pullRemoteViewSchedules(
     requestRevision: requestRevision,
     showProgress: showProgress,
   );
 
-  int get remoteViewCacheEntryCount => _remoteView.cacheEntryCount;
+  int get remoteViewCacheEntryCount => _remoteViewCache.cacheEntryCount;
 
   Future<bool> overwriteAllSchedulesFromGitee() =>
       _giteeOverwrite.overwriteAllSchedulesFromGitee();
@@ -849,8 +850,8 @@ class TimeProvider
   }
 
   /// 是否正在查看对方日程（合并了远端数据）
-  bool get _remoteViewEnabled => _remoteView.enabled;
-  set _remoteViewEnabled(bool value) => _remoteView.enabled = value;
+  bool get _remoteViewEnabled => _remoteViewToggle.enabled;
+  set _remoteViewEnabled(bool value) => _remoteViewToggle.enabled = value;
   @override
   bool get isRemoteViewEnabled => _remoteViewEnabled;
 
@@ -858,19 +859,19 @@ class TimeProvider
   @override
   bool get isTimeBlockReminderSourceReady =>
       _isScheduleIdentityReady && !_remoteViewEnabled;
-  Map<String, String> get _remoteViewBackup => _remoteView.backup;
+  Map<String, String> get _remoteViewBackup => _remoteViewToggle.backup;
   int get _schedulePullRevision => _giteeOverwrite.pullRevision;
   set _schedulePullRevision(int value) =>
       _giteeOverwrite.pullRevision = value;
   // Remote view has asynchronous save/pull phases. Claim this lock before
   // the first await so overwrite cannot pass its entry check while a toggle
   // is paused and later clear/restore the schedule behind the overwrite.
-  bool get _remoteViewTransitionInProgress => _remoteView.transitionInProgress;
+  bool get _remoteViewTransitionInProgress => _remoteViewToggle.transitionInProgress;
   set _remoteViewTransitionInProgress(bool value) =>
-      _remoteView.transitionInProgress = value;
-  int get _remoteViewTransitionEpoch => _remoteView.transitionEpoch;
+      _remoteViewToggle.transitionInProgress = value;
+  int get _remoteViewTransitionEpoch => _remoteViewToggle.transitionEpoch;
   set _remoteViewTransitionEpoch(int value) =>
-      _remoteView.transitionEpoch = value;
+      _remoteViewToggle.transitionEpoch = value;
   // 远程视图内存缓存：viewedCode（'g'/'j'，即「对方」）→ dateKey → 远端条目。
   // 只存在内存，不落盘、不进同步与备份。缓存只用于「先秒显」——每次进入/切日
   // 都会对所有可见日期后台刷新一次最新，因此不做过期判定。
@@ -1409,7 +1410,8 @@ class TimeProvider
   late final GiteeSchedulePushCoordinator _giteePush;
   late final GiteeScheduleBatchCoordinator _giteeBatch;
   late final GiteeScheduleOverwriteCoordinator _giteeOverwrite;
-  late final RemoteViewCoordinator _remoteView;
+  late final RemoteViewToggleCoordinator _remoteViewToggle;
+  late final RemoteViewCache _remoteViewCache;
   late final TargetSyncCoordinator _targetSync;
   late final CategorySyncCoordinator _categorySync;
   late final SchedulePersistenceService _persistence;

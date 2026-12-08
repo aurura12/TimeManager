@@ -407,24 +407,54 @@ void main() {
     );
   });
 
-  test('远程视图由协调器持有，门面只转发', () {
+  test('远程视图拆成缓存与切换协调器，门面只转发', () {
     final facade = File('lib/providers/time_provider.dart').readAsStringSync();
     expect(
       facade,
       isNot(contains('Future<void> toggleRemoteScheduleView() async {')),
-      reason: '远程视图切换流程应留在 RemoteViewCoordinator',
+      reason: '远程视图切换流程应留在 RemoteViewToggleCoordinator',
     );
-    expect(facade, contains('RemoteViewCoordinator'));
+    expect(facade, contains('RemoteViewToggleCoordinator'));
+    expect(facade, contains('RemoteViewCache'));
 
-    final coordinator = File(
-      'lib/providers/remote_view_coordinator.dart',
-    ).readAsStringSync();
-    expect(coordinator, contains('toggleRemoteScheduleView'));
+    final toggle =
+        File('lib/providers/remote_view_toggle_coordinator.dart').readAsStringSync();
+    final cache = File('lib/providers/remote_view_cache.dart').readAsStringSync();
+    expect(toggle, contains('toggleRemoteScheduleView'));
+    expect(toggle, contains('pullRemoteViewSchedules'));
+    expect(cache, contains('applyCacheEntryIfPresent'));
+    expect(cache, isNot(contains('toggleRemoteScheduleView')));
+    for (final source in [toggle, cache]) {
+      expect(
+        source,
+        isNot(contains('time_provider.dart')),
+        reason: '协调器不得反向依赖门面',
+      );
+    }
     expect(
-      coordinator,
-      isNot(contains('time_provider.dart')),
-      reason: '协调器不得反向依赖门面',
+      File('lib/providers/remote_view_coordinator.dart').existsSync(),
+      isFalse,
+      reason: '旧的远程视图合并文件已被缓存与切换两个实现取代',
     );
+  });
+
+  test('远程视图的端口不超过 25 个', () {
+    for (final entry in {
+      'lib/providers/remote_view_toggle_coordinator.dart':
+          'RemoteViewToggleEffects',
+      'lib/providers/remote_view_cache.dart': 'RemoteViewCacheEffects',
+    }.entries) {
+      final source = File(entry.key).readAsStringSync();
+      final start = source.indexOf('class ${entry.value}');
+      final end = source.indexOf('\n}', start);
+      final body = source.substring(start, end);
+      final ports = RegExp(r'\bthis\.(\w+)').allMatches(body).length;
+      expect(
+        ports,
+        lessThanOrEqualTo(25),
+        reason: '${entry.value} 有 $ports 个端口，超过 25 个应再按职责拆',
+      );
+    }
   });
 
   test('目标与分类同步各自独立成协调器，门面只转发', () {

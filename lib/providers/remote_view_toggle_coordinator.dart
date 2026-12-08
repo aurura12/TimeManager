@@ -10,21 +10,13 @@ import '../services/schedule_editor.dart';
 import '../theme/app_semantic_colors.dart';
 import '../utils/schedule_view_dates.dart';
 import '../utils/schedule_date_key.dart';
+import 'remote_view_cache.dart';
 
-/// 远程视图缓存条目：只存校验过的远端原始 entries，不做过期判定。
-class RemoteViewCacheEntry {
-  const RemoteViewCacheEntry({
-    required this.entries,
-    required this.fetchedAt,
-  });
-
-  final List<Map<String, dynamic>> entries;
-  final DateTime fetchedAt;
-}
-
-/// 查看对方日程需要的宿主门禁与动作。
-class RemoteViewEffects {
-  const RemoteViewEffects({
+/// 远程视图切换需要的宿主门禁与动作。
+///
+/// 缓存读写不在这里——那是 [RemoteViewCache] 自己的两个身份判定。
+class RemoteViewToggleEffects {
+  const RemoteViewToggleEffects({
     required this.isDisposed,
     required this.isScheduleIdentityReady,
     required this.initializationFailed,
@@ -81,31 +73,27 @@ class RemoteViewEffects {
   }) pullScheduleFromGitee;
 }
 
-/// 查看对方日程的切换流程、本地备份恢复与远端缓存。
+/// 查看对方日程的切换流程与本地备份恢复。
 ///
 /// 视图状态由本类持有，门面用同名桥接给同步门禁与身份切换复用；
-/// 跨关注点动作经 [RemoteViewEffects] 注入，协调器不认识 TimeProvider。
-class RemoteViewCoordinator {
-  RemoteViewCoordinator({
+/// 跨关注点动作经 [RemoteViewToggleEffects] 注入，缓存交给 [RemoteViewCache]。
+class RemoteViewToggleCoordinator {
+  RemoteViewToggleCoordinator({
     required this.effects,
     required this.days,
     required this.editor,
-    required this.cacheMaxDays,
+    required this.cache,
   });
 
-  final RemoteViewEffects effects;
+  final RemoteViewToggleEffects effects;
   final ScheduleDayStore days;
   final ScheduleEditor editor;
-  final int cacheMaxDays;
+  final RemoteViewCache cache;
 
   bool enabled = false;
   final Map<String, String> backup = {};
   bool transitionInProgress = false;
   int transitionEpoch = 0;
-  final Map<String, Map<String, RemoteViewCacheEntry>> cache = {};
-
-  int get cacheEntryCount =>
-      cache.values.fold(0, (sum, byDate) => sum + byDate.length);
 
   String get _otherCode => effects.scheduleUserCode() == 'g' ? 'j' : 'g';
 
@@ -115,8 +103,6 @@ class RemoteViewCoordinator {
         desktop: effects.desktopView(),
       );
 
-  void clearCache() => cache.clear();
-
   /// 备份一天的本地数据（仅首次，避免覆盖已备份的本地快照）并清空当天槽位。
   void backupAndClearDay(String dateKey) {
     if (!backup.containsKey(dateKey)) {
@@ -124,47 +110,6 @@ class RemoteViewCoordinator {
       backup[dateKey] = json.encode(ScheduleDayStore.encodeDay(localSlots));
     }
     ScheduleDayStore.clearDay(days.ensure(dateKey));
-  }
-
-  /// 命中缓存则套用并返回 true；无缓存返回 false。
-  bool applyCacheEntryIfPresent(String code, String dateKey) {
-    final entry = cache[code]?[dateKey];
-    if (entry == null) return false;
-    final daySlots = days.ensure(dateKey);
-    final merged = mergeScheduleSlots(
-      localEntries: ScheduleDayStore.encodeDay(daySlots),
-      remoteEntries: entry.entries,
-    );
-    ScheduleDayStore.applyEntries(daySlots, merged);
-    return true;
-  }
-
-  /// 写入缓存。只缓存「对方」（code 不等于当前身份）；深拷贝条目；超上限淘汰最旧。
-  void storeCacheEntry(
-    String code,
-    String dateKey,
-    List<Map<String, dynamic>> entries,
-  ) {
-    if (effects.hasSelectedScheduleUser() &&
-        code == effects.scheduleUserCode()) {
-      return;
-    }
-    final byDate = cache.putIfAbsent(code, () => {});
-    byDate[dateKey] = RemoteViewCacheEntry(
-      entries: entries.map((e) => Map<String, dynamic>.from(e)).toList(),
-      fetchedAt: DateTime.now(),
-    );
-    if (cacheMaxDays > 0 && byDate.length > cacheMaxDays) {
-      String? oldestKey;
-      DateTime? oldestAt;
-      byDate.forEach((key, value) {
-        if (oldestAt == null || value.fetchedAt.isBefore(oldestAt!)) {
-          oldestAt = value.fetchedAt;
-          oldestKey = key;
-        }
-      });
-      if (oldestKey != null) byDate.remove(oldestKey);
-    }
   }
 
   void restoreRemoteViewSlots(
@@ -306,7 +251,7 @@ class RemoteViewCoordinator {
         // 先在同步段内套用缓存（若有）并立刻通知，使网格秒显。
         var appliedFromCache = false;
         for (final d in visibleDates) {
-          if (applyCacheEntryIfPresent(_otherCode, effects.dateKeyOf(d))) {
+          if (cache.applyCacheEntryIfPresent(_otherCode, effects.dateKeyOf(d))) {
             appliedFromCache = true;
           }
         }
@@ -368,7 +313,7 @@ class RemoteViewCoordinator {
       final dateKey = effects.dateKeyOf(d);
       // 备份必须对所有可见日期无条件执行，否则关闭时无法还原本地数据。
       backupAndClearDay(dateKey);
-      applyCacheEntryIfPresent(_otherCode, dateKey);
+      cache.applyCacheEntryIfPresent(_otherCode, dateKey);
     }
     effects.markAllSlotsDirty();
     effects.notify();

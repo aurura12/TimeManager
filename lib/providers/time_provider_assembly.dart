@@ -643,8 +643,17 @@ void _assembleTimeProvider(TimeProvider self) {
     dependencies: self._scheduleSyncDependencies,
     journal: self._overwriteJournal,
   );
-  self._remoteView = RemoteViewCoordinator(
-    effects: RemoteViewEffects(
+  self._remoteViewCache = RemoteViewCache(
+    effects: RemoteViewCacheEffects(
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      scheduleUserCode: () => self._scheduleUser.code,
+    ),
+    days: self._days,
+    editor: self._editor,
+    cacheMaxDays: self._remoteViewCacheMaxDays,
+  );
+  self._remoteViewToggle = RemoteViewToggleCoordinator(
+    effects: RemoteViewToggleEffects(
       isDisposed: () => self._isDisposed,
       isScheduleIdentityReady: () => self._isScheduleIdentityReady,
       initializationFailed: () => self._initializationFailed,
@@ -690,7 +699,7 @@ void _assembleTimeProvider(TimeProvider self) {
     ),
     days: self._days,
     editor: self._editor,
-    cacheMaxDays: self._remoteViewCacheMaxDays,
+    cache: self._remoteViewCache,
   );
   self._foreground = ForegroundRefreshCoordinator(
     effects: ForegroundRefreshEffects(
