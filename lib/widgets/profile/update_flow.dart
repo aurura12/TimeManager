@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/update_service.dart';
+
+import 'update_dialogs.dart';
 import '../../utils/app_snack_bar.dart';
 
 /// 「检查更新」的完整流程：查版本、确认、下载安装或打开发布页。
@@ -78,11 +80,39 @@ Future<void> checkForAppUpdate(BuildContext context) async {
 
   if (confirmed == true && context.mounted) {
     if (updateInfo.canAutoInstall) {
+      final progress = ValueNotifier<double>(0);
+      final status = ValueNotifier<String>('准备下载...');
+      var dialogOpen = false;
+      void closeDialog() {
+        if (!dialogOpen) return;
+        dialogOpen = false;
+        if (context.mounted) {
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+      }
+
       await UpdateService.downloadAndInstall(
         updateInfo.downloadUrl,
         updateInfo.version,
-        context,
         expectedSizeBytes: updateInfo.sizeBytes,
+        onDownloadStarted: () {
+          if (!context.mounted) return;
+          dialogOpen = true;
+          showUpdateDownloadingDialog(context, progress, status);
+        },
+        onDownloadEnded: closeDialog,
+        onDownloadFailed: (message, statusCode) {
+          closeDialog();
+          if (!context.mounted) return;
+          showUpdateDownloadFailedDialog(
+            context,
+            version: updateInfo.version,
+            statusCode: statusCode,
+            message: message,
+            openReleasePage: () =>
+                UpdateService.openReleasePage(updateInfo.version),
+          );
+        },
       );
     } else if (!await UpdateService.openReleasePage(updateInfo.version) &&
         context.mounted) {

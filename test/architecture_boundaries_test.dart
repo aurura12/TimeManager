@@ -753,4 +753,13 @@ void main() {
     );
   });
 
+  test('更新服务不再自己弹窗', () {
+    final source = File('lib/services/update_service.dart').readAsStringSync();
+    expect(source, isNot(contains('showDialog(')));
+    expect(source, isNot(contains('BuildContext')));
+    final dialogs = File('lib/widgets/profile/update_dialogs.dart');
+    expect(dialogs.existsSync(), isTrue);
+    expect(dialogs.readAsStringSync(), contains('UpdateDownloadingDialog'));
+  });
+
 }

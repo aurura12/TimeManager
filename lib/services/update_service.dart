@@ -12,7 +12,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/diary_gitee_config.dart';
-import '../theme/app_tokens.dart';
 import '../config/remote_repo_config.dart';
 import 'app_log_service.dart';
 import '../utils/platform_features.dart';
@@ -851,10 +850,12 @@ class UpdateService {
   /// Download the installer and start the platform-specific installer.
   static Future<void> downloadAndInstall(
     String downloadUrl,
-    String version,
-    BuildContext context, {
+    String version, {
     String? expectedSha256,
     int? expectedSizeBytes,
+    void Function()? onDownloadStarted,
+    void Function()? onDownloadEnded,
+    void Function(String? message, int? statusCode)? onDownloadFailed,
   }) async {
     final progressNotifier = ValueNotifier<double>(0);
     final totalSizeBytes =
@@ -882,17 +883,8 @@ class UpdateService {
         throw const _UpdateFailure(_missingChecksumMessage);
       }
 
-      if (context.mounted) {
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => _DownloadingDialog(
-            progressNotifier: progressNotifier,
-            statusNotifier: statusNotifier,
-          ),
-        );
-        downloadingDialogShown = true;
-      }
+      onDownloadStarted?.call();
+      downloadingDialogShown = true;
 
       final tempDir = await getTemporaryDirectory();
       installerFile = _buildInstallerFile(tempDir, version);
@@ -934,8 +926,8 @@ class UpdateService {
 
         await Future.delayed(const Duration(milliseconds: 500));
 
-        if (downloadingDialogShown && context.mounted) {
-          Navigator.pop(context);
+        if (downloadingDialogShown) {
+          onDownloadEnded?.call();
           downloadingDialogShown = false;
         }
 
@@ -990,10 +982,11 @@ class UpdateService {
         source: 'update',
         error: e,
       );
-      if (context.mounted) {
-        if (downloadingDialogShown) Navigator.pop(context);
-        _showDownloadFailedDialog(context, version, null);
+      if (downloadingDialogShown) {
+        onDownloadEnded?.call();
+        downloadingDialogShown = false;
       }
+      onDownloadFailed?.call(null, null);
     } catch (e, stackTrace) {
       debugPrint('下载安装失败: $e');
       AppLogService.instance.error(
@@ -1002,16 +995,12 @@ class UpdateService {
         error: e,
         stackTrace: stackTrace,
       );
-      if (context.mounted) {
-        if (downloadingDialogShown) Navigator.pop(context);
-        final failure = e is _UpdateFailure ? e : null;
-        _showDownloadFailedDialog(
-          context,
-          version,
-          failure?.statusCode,
-          message: failure?.message,
-        );
+      if (downloadingDialogShown) {
+        onDownloadEnded?.call();
+        downloadingDialogShown = false;
       }
+      final failure = e is _UpdateFailure ? e : null;
+      onDownloadFailed?.call(failure?.message, failure?.statusCode);
     } finally {
       if (!keepInstallerFile && installerFile != null) {
         await _deleteFileIfExists(installerFile);
@@ -1058,91 +1047,6 @@ class UpdateService {
     );
   }
 
-  static void _showDownloadFailedDialog(
-    BuildContext context,
-    String version,
-    int? statusCode, {
-    String? message,
-  }) {
-    final displayMessage = message ??
-        (statusCode == 401 || statusCode == 403
-            ? '下载被拒绝，通常是私有仓库权限不足，或者 release 资产需要登录后访问。'
-            : '下载失败，你可以先打开发布页手动下载，或稍后重试。');
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('下载失败'),
-        content: Text(displayMessage),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              await openReleasePage(version);
-            },
-            child: const Text('打开发布页'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DownloadingDialog extends StatelessWidget {
-  final ValueNotifier<double> progressNotifier;
-  final ValueNotifier<String> statusNotifier;
-
-  const _DownloadingDialog({
-    required this.progressNotifier,
-    required this.statusNotifier,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ValueListenableBuilder<double>(
-            valueListenable: progressNotifier,
-            builder: (context, progress, child) {
-              return CircularProgressIndicator(
-                value: progress > 0 ? progress : null,
-                strokeWidth: 3,
-              );
-            },
-          ),
-          const SizedBox(height: 16),
-          ValueListenableBuilder<String>(
-            valueListenable: statusNotifier,
-            builder: (context, status, child) {
-              return Text(
-                status,
-                style: AppText.body,
-              );
-            },
-          ),
-          const SizedBox(height: 8),
-          ValueListenableBuilder<double>(
-            valueListenable: progressNotifier,
-            builder: (context, progress, child) {
-              if (progress <= 0) return const SizedBox.shrink();
-              return Text(
-                '${(progress * 100).toStringAsFixed(1)}%',
-                style: AppText.caption.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _ParsedVersion {
