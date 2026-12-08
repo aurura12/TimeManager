@@ -324,16 +324,16 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       _selectedDate,
     );
     final pending = await _draft.loadDraft(kind: _kind, date: _selectedDate);
-    final baselineKey = _contextKey(_kind, _selectedDate);
-    if (baseline == null) {
-      _remote.baselines.remove(baselineKey);
-    } else {
-      _remote.baselines[baselineKey] = (
-        path: baseline.notFound ? null : baseline.path,
-        sha: baseline.notFound ? null : baseline.sha,
-        notFound: baseline.notFound,
-      );
-    }
+    _remote.restoreBaseline(
+      key: _contextKey(_kind, _selectedDate),
+      baseline: baseline == null
+          ? null
+          : (
+              path: baseline.notFound ? null : baseline.path,
+              sha: baseline.notFound ? null : baseline.sha,
+              notFound: baseline.notFound,
+            ),
+    );
     return pending;
   }
 

@@ -81,6 +81,21 @@ class DiaryRemoteIndex {
   }
 
   /// 记录某一天在远端的状态，并落盘供下次启动比对。
+  /// 用磁盘上读到的基线覆盖内存（null 表示本地没有记录，需要清掉）。
+  ///
+  /// 页面不再直接改 [baselines]：基线的内存态与落盘态只允许从这里进出，
+  /// 冲突判定读到的因此总是同一份。
+  void restoreBaseline({
+    required String key,
+    required ({String? path, String? sha, bool notFound})? baseline,
+  }) {
+    if (baseline == null) {
+      baselines.remove(key);
+    } else {
+      baselines[key] = baseline;
+    }
+  }
+
   Future<void> saveBaseline({
     required String key,
     required DiaryKind kind,
