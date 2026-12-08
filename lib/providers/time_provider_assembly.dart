@@ -338,8 +338,8 @@ void _assembleTimeProvider(TimeProvider self) {
     scheduleSave: () => self._saveData(),
   );
   self._category = CategoryController(state: self._domain, effects: self._effects);
-  self._catalogSync = ScheduleCatalogSyncCoordinator(
-    effects: ScheduleCatalogSyncEffects(
+  self._targetSync = TargetSyncCoordinator(
+    effects: TargetSyncEffects(
       isScheduleReady: () => self._isScheduleReady,
       isScheduleIdentityReady: () => self._isScheduleIdentityReady,
       isDisposed: () => self._isDisposed,
@@ -362,27 +362,53 @@ void _assembleTimeProvider(TimeProvider self) {
       reportSyncPending: self._reportSyncPending,
       reportSyncBegin: self._reportSyncBegin,
       reportSyncResult: self._reportSyncResult,
-      addScheduleStatus: self._reporter.addScheduleStatus,
       reportError: self._recordAppError,
       saveData: () => unawaited(self._saveData()),
       notify: self.notifyListeners,
       invalidateTargetStats: self._invalidateTargetStats,
+      markTargetsDirty: () => self._targetState.dirty = true,
+    ),
+    targets: self._targetState,
+    targetDependencies: self._targetSyncDependencies,
+    debounce: self._scheduleGiteeDebounce,
+    log: self._appLogService,
+  );
+  self._categorySync = CategorySyncCoordinator(
+    effects: CategorySyncEffects(
+      isScheduleReady: () => self._isScheduleReady,
+      isScheduleIdentityReady: () => self._isScheduleIdentityReady,
+      identityMutationInProgress: () =>
+          self._scheduleIdentityMutationInProgress,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      overwriteCleanupInProgress: () =>
+          self._scheduleOverwriteCleanupInProgress,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      remoteViewTransitionInProgress: () =>
+          self._remoteViewTransitionInProgress,
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      currentUserCode: () => self._scheduleUser.code,
+      scheduleSyncScope: () => self._scheduleSyncScope,
+      statusPendingCount: (module) =>
+          self._statusCoordinator?.stateFor(module).pendingUploadCount ?? 0,
+      reportSyncPending: self._reportSyncPending,
+      reportSyncBegin: self._reportSyncBegin,
+      reportSyncResult: self._reportSyncResult,
+      addScheduleStatus: self._reporter.addScheduleStatus,
+      reportError: self._recordAppError,
+      saveData: () => unawaited(self._saveData()),
+      notify: self.notifyListeners,
       invalidateCategoryCaches: self._invalidateLabelCategoryIdCache,
       ensureTempCategory: ({required nowMs}) =>
           self._categoryState.ensureTempCategory(nowMs: nowMs),
       partitionArchivedLast: self._partitionArchivedLast,
       markCategoriesChanged: self._markCategoriesChanged,
-      markTargetsDirty: () => self._targetState.dirty = true,
     ),
     categories: self._categoryState,
-    targets: self._targetState,
     categoryController: self._category,
     categoryReferences: self._categoryReferences,
     categoryDependencies: self._categorySyncDependencies,
-    targetDependencies: self._targetSyncDependencies,
     categoryPullCooldown: self._categoryPullCooldown,
-    debounce: self._scheduleGiteeDebounce,
-    reporter: self._reporter,
     log: self._appLogService,
   );
   self._template = TemplateController(state: self._domain, effects: self._effects);

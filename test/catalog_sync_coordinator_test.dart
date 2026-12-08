@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:time_manager/models/category_state.dart';
 import 'package:time_manager/models/target.dart';
 import 'package:time_manager/models/target_state.dart';
-import 'package:time_manager/providers/catalog_sync_coordinator.dart';
+import 'package:time_manager/providers/category_sync_coordinator.dart';
+import 'package:time_manager/providers/target_sync_coordinator.dart';
 import 'package:time_manager/providers/controllers/category_controller.dart';
 import 'package:time_manager/providers/controllers/domain_effects.dart';
 import 'package:time_manager/providers/controllers/domain_state.dart';
@@ -14,7 +15,6 @@ import 'package:time_manager/services/category_reference_service.dart';
 import 'package:time_manager/services/category_sync_dependencies.dart';
 import 'package:time_manager/services/schedule_day_store.dart';
 import 'package:time_manager/services/schedule_editor.dart';
-import 'package:time_manager/services/schedule_sync_reporter.dart';
 import 'package:time_manager/services/target_document_merge.dart';
 import 'package:time_manager/services/target_gitee_service.dart';
 import 'package:time_manager/services/target_sync_dependencies.dart';
@@ -96,7 +96,7 @@ TargetSyncDependencies _targetDeps({
       },
     );
 
-({ScheduleCatalogSyncCoordinator coordinator, CategoryState categories, TargetState targets}) _fixture({
+({TargetSyncCoordinator targetSync, CategorySyncCoordinator categorySync, CategoryState categories, TargetState targets}) _fixture({
   CategorySyncDependencies? categoryDeps,
   TargetSyncDependencies? targetDeps,
 }) {
@@ -124,8 +124,8 @@ TargetSyncDependencies _targetDeps({
       save: () {},
     ),
   );
-  final coordinator = ScheduleCatalogSyncCoordinator(
-    effects: ScheduleCatalogSyncEffects(
+  final targetSync = TargetSyncCoordinator(
+    effects: TargetSyncEffects(
       isScheduleReady: () => true,
       isScheduleIdentityReady: () => true,
       isDisposed: () => false,
@@ -143,19 +143,44 @@ TargetSyncDependencies _targetDeps({
       reportSyncPending: (_, {required uploadCount, message, source = 'test'}) {},
       reportSyncBegin: (_, {message, scope, source = 'test'}) {},
       reportSyncResult: (_, __, {scope, source = 'test'}) {},
-      addScheduleStatus: (_) {},
       reportError: (_, __, [___]) {},
       saveData: () {},
       notify: () {},
       invalidateTargetStats: () {},
+      markTargetsDirty: () {},
+    ),
+    targets: targets,
+    targetDependencies:
+        targetDeps ?? _targetDeps(pull: () async => TargetGiteePullResult.notFound()),
+    debounce: const Duration(milliseconds: 10),
+    log: AppLogService(),
+  );
+  final categorySync = CategorySyncCoordinator(
+    effects: CategorySyncEffects(
+      isScheduleReady: () => true,
+      isScheduleIdentityReady: () => true,
+      identityMutationInProgress: () => false,
+      overwriteJournalCleanupPending: () => false,
+      overwriteCleanupInProgress: () => false,
+      remoteViewEnabled: () => false,
+      remoteViewTransitionInProgress: () => false,
+      hasSelectedScheduleUser: () => true,
+      currentUserCode: () => 'j',
+      scheduleSyncScope: () => 'j',
+      statusPendingCount: (_) => 0,
+      reportSyncPending: (_, {required uploadCount, message, source = 'test'}) {},
+      reportSyncBegin: (_, {message, scope, source = 'test'}) {},
+      reportSyncResult: (_, __, {scope, source = 'test'}) {},
+      addScheduleStatus: (_) {},
+      reportError: (_, __, [___]) {},
+      saveData: () {},
+      notify: () {},
       invalidateCategoryCaches: () {},
       ensureTempCategory: ({required nowMs}) => true,
       partitionArchivedLast: () => false,
       markCategoriesChanged: () {},
-      markTargetsDirty: () {},
     ),
     categories: categories,
-    targets: targets,
     categoryController: CategoryController(
       state: domain,
       effects: _domainEffects(),
@@ -163,14 +188,15 @@ TargetSyncDependencies _targetDeps({
     categoryReferences: references,
     categoryDependencies:
         categoryDeps ?? _categoryDeps(pull: () async => CategoryGiteePullResult.notFound()),
-    targetDependencies:
-        targetDeps ?? _targetDeps(pull: () async => TargetGiteePullResult.notFound()),
     categoryPullCooldown: const Duration(seconds: 30),
-    debounce: const Duration(milliseconds: 10),
-    reporter: ScheduleSyncReporter(isAlive: () => true, onChanged: () {}),
     log: AppLogService(),
   );
-  return (coordinator: coordinator, categories: categories, targets: targets);
+  return (
+    targetSync: targetSync,
+    categorySync: categorySync,
+    categories: categories,
+    targets: targets,
+  );
 }
 
 void main() {
@@ -182,13 +208,13 @@ void main() {
         push: pushed.add,
       ),
     );
-    f.coordinator.categoriesPending = true;
+    f.categorySync.categoriesPending = true;
 
-    final result = await f.coordinator.syncCategories();
+    final result = await f.categorySync.syncCategories();
 
     expect(result?.succeeded, isTrue);
     expect(pushed, isEmpty);
-    expect(f.coordinator.categoriesPending, isFalse);
+    expect(f.categorySync.categoriesPending, isFalse);
   });
 
   test('目标与远端业务内容一致时不重复推送', () async {
@@ -211,13 +237,13 @@ void main() {
         push: pushed.add,
       ),
     );
-    f.coordinator.targetsPending = true;
+    f.targetSync.targetsPending = true;
 
-    final result = await f.coordinator.syncTargets();
+    final result = await f.targetSync.syncTargets();
 
     expect(result.succeeded, isTrue);
     expect(pushed, isEmpty);
-    expect(f.coordinator.targetsPending, isFalse);
+    expect(f.targetSync.targetsPending, isFalse);
   });
 
   test('分类拉取遵守冷却，force 可强制刷新', () async {
@@ -235,9 +261,9 @@ void main() {
       ),
     );
 
-    expect(await f.coordinator.pullCategoriesResult(), isNotNull);
-    expect(await f.coordinator.pullCategoriesResult(), isNull);
-    expect(await f.coordinator.pullCategoriesResult(force: true), isNotNull);
+    expect(await f.categorySync.pullCategoriesResult(), isNotNull);
+    expect(await f.categorySync.pullCategoriesResult(), isNull);
+    expect(await f.categorySync.pullCategoriesResult(force: true), isNotNull);
     expect(pulls, 2);
   });
 }

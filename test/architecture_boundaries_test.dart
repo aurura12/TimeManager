@@ -427,30 +427,54 @@ void main() {
     );
   });
 
-  test('分类与目标同步由协调器持有，门面只转发', () {
+  test('目标与分类同步各自独立成协调器，门面只转发', () {
     final facade = File('lib/providers/time_provider.dart').readAsStringSync();
     expect(
       facade,
-      isNot(contains('Future<SyncOperationResult> _syncTargetsToGiteeInternal() async {')),
-      reason: '目标同步流程应留在 ScheduleCatalogSyncCoordinator',
-    );
-    expect(
-      facade,
       isNot(contains('bool _applyMergedCategories(')),
-      reason: '分类合并写回应留在协调器',
+      reason: '分类合并写回应留在 CategorySyncCoordinator',
     );
-    expect(facade, contains('ScheduleCatalogSyncCoordinator'));
+    expect(facade, isNot(contains('_applyMergedTargets(')));
+    expect(facade, contains('TargetSyncCoordinator'));
+    expect(facade, contains('CategorySyncCoordinator'));
 
-    final coordinator = File(
-      'lib/providers/catalog_sync_coordinator.dart',
-    ).readAsStringSync();
-    expect(coordinator, contains('syncCategories'));
-    expect(coordinator, contains('pullTargets'));
+    final target = File('lib/providers/target_sync_coordinator.dart').readAsStringSync();
+    final category =
+        File('lib/providers/category_sync_coordinator.dart').readAsStringSync();
+    expect(target, contains('syncTargets'));
+    expect(target, contains('pullTargets'));
+    expect(category, contains('syncCategories'));
+    expect(category, contains('pullCategoriesResult'));
+    for (final source in [target, category]) {
+      expect(
+        source,
+        isNot(contains('time_provider.dart')),
+        reason: '协调器不得反向依赖门面',
+      );
+    }
     expect(
-      coordinator,
-      isNot(contains('time_provider.dart')),
-      reason: '协调器不得反向依赖门面',
+      File('lib/providers/catalog_sync_coordinator.dart').existsSync(),
+      isFalse,
+      reason: '旧的 38 端口合并协调器已被两个职责单一的实现取代',
     );
+  });
+
+  test('目标 / 分类同步的端口不超过 25 个', () {
+    for (final entry in {
+      'lib/providers/target_sync_coordinator.dart': 'TargetSyncEffects',
+      'lib/providers/category_sync_coordinator.dart': 'CategorySyncEffects',
+    }.entries) {
+      final source = File(entry.key).readAsStringSync();
+      final start = source.indexOf('class ${entry.value}');
+      final end = source.indexOf('\n}', start);
+      final body = source.substring(start, end);
+      final ports = RegExp(r'\bthis\.(\w+)').allMatches(body).length;
+      expect(
+        ports,
+        lessThanOrEqualTo(25),
+        reason: '${entry.value} 有 $ports 个端口，超过 25 个应再按职责拆',
+      );
+    }
   });
 
   test('本地加载保存由服务持有，门面只转发', () {

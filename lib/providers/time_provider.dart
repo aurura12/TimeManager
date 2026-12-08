@@ -52,7 +52,8 @@ import 'controllers/template_controller.dart';
 import 'controllers/target_controller.dart';
 import 'controllers/statistics_controller.dart';
 import 'controllers/schedule_edit_effects.dart';
-import 'catalog_sync_coordinator.dart';
+import 'category_sync_coordinator.dart';
+import 'target_sync_coordinator.dart';
 import 'feishu_sync_coordinator.dart';
 import 'foreground_refresh_coordinator.dart';
 import 'controllers/schedule_edit_controller.dart';
@@ -1409,7 +1410,8 @@ class TimeProvider
   late final GiteeScheduleBatchCoordinator _giteeBatch;
   late final GiteeScheduleOverwriteCoordinator _giteeOverwrite;
   late final RemoteViewCoordinator _remoteView;
-  late final ScheduleCatalogSyncCoordinator _catalogSync;
+  late final TargetSyncCoordinator _targetSync;
+  late final CategorySyncCoordinator _categorySync;
   late final SchedulePersistenceService _persistence;
   late final ForegroundRefreshCoordinator _foreground;
   Timer? get _scheduleGiteeTimer => _giteePush.timer;
@@ -1449,10 +1451,10 @@ class TimeProvider
   bool get hasPendingScheduleGiteeUpload => _giteePush.hasPendingUpload;
 
   bool get hasPendingTargetsGiteeUpload =>
-      _catalogSync.hasPendingTargetsUpload;
+      _targetSync.hasPendingTargetsUpload;
 
   bool get hasPendingCategoriesGiteeUpload =>
-      _catalogSync.hasPendingCategoriesUpload;
+      _categorySync.hasPendingCategoriesUpload;
 
   bool get _isAnyScheduleSyncBlocked =>
       _initializationFailed ||
@@ -1483,45 +1485,45 @@ class TimeProvider
   bool get _allSchedulePulling => _giteeBatch.allPulling;
 
   // --- 目标 / 分类同步：门面只保留委托，实现在 ScheduleCatalogSyncCoordinator ---
-  void _markTargetsGiteePending() => _catalogSync.markTargetsPending();
+  void _markTargetsGiteePending() => _targetSync.markTargetsPending();
   Future<SyncOperationResult> _syncTargetsToGitee() =>
-      _catalogSync.syncTargets();
+      _targetSync.syncTargets();
   Future<SyncOperationResult> _pullTargetsFromGitee() =>
-      _catalogSync.pullTargets();
+      _targetSync.pullTargets();
 
-  void _markCategoriesGiteePending() => _catalogSync.markCategoriesPending();
+  void _markCategoriesGiteePending() => _categorySync.markCategoriesPending();
   Future<SyncOperationResult?> _syncCategoriesToGitee() =>
-      _catalogSync.syncCategories();
+      _categorySync.syncCategories();
   Future<bool> pullCategoriesFromGitee({bool force = false}) =>
-      _catalogSync.pullCategories(force: force);
+      _categorySync.pullCategories(force: force);
   Future<SyncOperationResult?> _pullCategoriesFromGiteeResult({
     bool force = false,
   }) =>
-      _catalogSync.pullCategoriesResult(force: force);
+      _categorySync.pullCategoriesResult(force: force);
 
   // --- 分类（事件/子事件）跨端同步 ---
   // 待同步标记、请求锁与防抖定时器由协调器持有，门面保留同名桥接，
   // 快照恢复与其它协调器的状态查询不必改写。
-  Timer? get _categoriesGiteeTimer => _catalogSync.categoriesTimer;
+  Timer? get _categoriesGiteeTimer => _categorySync.categoriesTimer;
   set _categoriesGiteeTimer(Timer? value) =>
-      _catalogSync.categoriesTimer = value;
-  bool get _categoriesGiteeSyncing => _catalogSync.categoriesSyncing;
+      _categorySync.categoriesTimer = value;
+  bool get _categoriesGiteeSyncing => _categorySync.categoriesSyncing;
   set _categoriesGiteePending(bool value) =>
-      _catalogSync.categoriesPending = value;
+      _categorySync.categoriesPending = value;
   set _lastCategoryPullAt(DateTime? value) =>
-      _catalogSync.lastCategoryPullAt = value;
+      _categorySync.lastCategoryPullAt = value;
   set _lastCategoryPullUserCode(String? value) =>
-      _catalogSync.lastCategoryPullUserCode = value;
+      _categorySync.lastCategoryPullUserCode = value;
   static const Duration _defaultCategoryPullCooldown = Duration(seconds: 30);
   final Duration _categoryPullCooldown;
   final CategorySyncDependencies _categorySyncDependencies;
 
   // --- 目标跨端同步 ---
-  Timer? get _targetsGiteeTimer => _catalogSync.targetsTimer;
-  set _targetsGiteeTimer(Timer? value) => _catalogSync.targetsTimer = value;
-  bool get _targetsGiteeSyncing => _catalogSync.targetsSyncing;
-  bool get _targetsGiteePending => _catalogSync.targetsPending;
-  set _targetsGiteePending(bool value) => _catalogSync.targetsPending = value;
+  Timer? get _targetsGiteeTimer => _targetSync.targetsTimer;
+  set _targetsGiteeTimer(Timer? value) => _targetSync.targetsTimer = value;
+  bool get _targetsGiteeSyncing => _targetSync.targetsSyncing;
+  bool get _targetsGiteePending => _targetSync.targetsPending;
+  set _targetsGiteePending(bool value) => _targetSync.targetsPending = value;
 
   /// 已删除事件的本地父子关系快照；不参与远端分类文档同步。
   List<DeletedEventRelation> get _deletedRelations =>
