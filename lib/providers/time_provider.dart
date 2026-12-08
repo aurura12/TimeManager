@@ -36,7 +36,6 @@ import '../services/category_document_merge.dart';
 import '../services/category_sync_dependencies.dart';
 import '../services/target_document_merge.dart';
 import '../services/target_sync_dependencies.dart';
-import '../services/voice_schedule_slot_planner.dart';
 import '../services/pending_google_day_sync.dart';
 import '../models/parsed_backup.dart';
 import '../services/app_log_service.dart';
@@ -1572,6 +1571,17 @@ class TimeProvider
       isInitialLoadFinished: () => _isInitialLoadFinished,
       isScheduleReady: () => _isScheduleReady,
       currentDate: () => _currentDate,
+      allowMutation: _allowScheduleMutation,
+      isRemoteViewEnabled: () => _remoteViewEnabled,
+      reportScheduleStatus: _reporter.addScheduleStatus,
+      notify: notifyListeners,
+      markSlotsDirty: _markSlotsDirty,
+      invalidateTargetDate: (dateKey) => _stats.invalidateTargetDate(dateKey),
+      markPendingSync: _markPendingSync,
+      scheduleDataSave: _scheduleDataSave,
+      scheduleCalendarSync: _scheduleCalendarSync,
+      categories: () => _categories,
+      voiceFallbackColor: () => AppSemanticColors.neutral,
     );
     _edit = ScheduleEditController(state: _domain, effects: _editEffects);
     _category.addListener(notifyListeners);
@@ -2283,45 +2293,9 @@ class TimeProvider
     ScheduleDayStore.clearDay(_days.ensure(dateKey));
   }
 
-  void toggleSlot(int index) {
-    if (!_allowScheduleMutation() || _remoteViewEnabled) {
-      return; // 恢复失败或远程视图只读，禁止编辑本地数据
-    }
-    final dateKey = _getDateKey(_currentDate);
-    final daySlots = slots;
-    if (!_editor.isToggleable(daySlots, index)) {
-      _reporter.addScheduleStatus('空时段不能直接记录，请先选择分类');
-      return;
-    }
-    _saveSnapshot(dateKey);
-    final outcome = _editor.toggle(
-      daySlots,
-      index,
-      now: DateTime.now(),
-    );
-    if (outcome != ScheduleToggleOutcome.changed) return;
-    _markSlotsDirty(dateKey);
-    _stats.invalidateTargetDate(dateKey);
-    _markPendingSync(dateKey);
-    _scheduleDataSave();
-    notifyListeners();
-  }
+  void toggleSlot(int index) => _edit.toggleSlot(index);
 
-  void clearAll() {
-    if (!_allowScheduleMutation() || _remoteViewEnabled) return;
-    final dateKey = _getDateKey(_currentDate);
-    final daySlots = _days.ensure(dateKey);
-    _saveSnapshot(dateKey);
-    // 自记录槽写墓碑，保证整日清空跨设备可传播；
-    // 日历块不写墓碑（其显示由 Google pull + 忽略列表管理）
-    _editor.clearRecorded(daySlots, now: DateTime.now());
-    _markSlotsDirty(dateKey);
-    _stats.invalidateTargetDate(dateKey);
-    _markPendingSync();
-    _scheduleDataSave();
-    notifyListeners();
-    _scheduleCalendarSync();
-  }
+  void clearAll() => _edit.clearAll();
 
   String get _historyDateKey =>
       _editor.lastEditedDateKey ?? _getDateKey(_currentDate);
@@ -2338,13 +2312,7 @@ class TimeProvider
   /// 又刷了一格或拖了边界，版本就会变，撤销应该拒绝而不是撤掉新编辑。
   int editVersionOn(String dateKey) => _editor.editVersionOn(dateKey);
 
-  void _saveSnapshot([String? dateKey]) {
-    final key = dateKey ?? _getDateKey(_currentDate);
-    _editor.pushSnapshot(
-      key,
-      _days.ensure(key),
-    );
-  }
+  void _saveSnapshot([String? dateKey]) => _edit.saveSnapshotFor(dateKey);
 
   /// 撤销指定日期的最近一次编辑（SnackBar 撤销按钮专用）。
   ///
@@ -2393,132 +2361,20 @@ class TimeProvider
   }
 
   void assignCategoryToSlots(Set<int> indices, Category category,
-      {String? subLabel, DateTime? date}) {
-    if (!_allowScheduleMutation() || _remoteViewEnabled) return;
-    if (indices.isEmpty) return;
-
-    // 未指定日期时维持原有行为（操作当前日期，走完整同步链路）
-    final targetDate = date ?? _currentDate;
-    final dateKey = _getDateKey(targetDate);
-    final label = subLabel ?? category.name;
-    if (label.trim() == deletedCategoryName) return;
-    final daySlots = slotsForDate(targetDate);
-
-    _saveSnapshot(dateKey);
-
-    _editor.assign(
-      daySlots,
-      indices,
-      label: label,
-      categoryId: category.id,
-      color: category.color,
-      now: DateTime.now(),
-    );
-    _markSlotsDirty(dateKey);
-    _stats.invalidateTargetDate(dateKey);
-    // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
-    if (date == null || dateKey == _getDateKey(_currentDate)) {
-      _markPendingSync();
-      _scheduleCalendarSync();
-    } else {
-      _markPendingSync(dateKey);
-    }
-    _scheduleDataSave();
-    notifyListeners();
-  }
+          {String? subLabel, DateTime? date}) =>
+      _edit.assignCategoryToSlots(indices, category,
+          subLabel: subLabel, date: date);
 
   /// 把已记录时间块的起点或终点拖到新的槽位，从而拉长 / 缩短这个块。
-  ///
-  /// 与涂色一致，目标范围内已有的相邻记录会被直接覆盖；被裁掉的一端写
-  /// 删除墓碑，避免远端旧条目按 `ts` 合并复活。一次调用只产生一条撤销快照。
-  ///
-  /// 提交前会重新定位块并核对事件身份：拖拽期间若被后台同步 / 撤销改写，
-  /// 直接放弃写入而不是把别的块拉长。
-  bool resizeTimeBlock(TimeSlotResizeRequest request) {
-    if (!_allowScheduleMutation() || _remoteViewEnabled) return false;
-    final dateKey = _getDateKey(request.date);
-    final daySlots = slotsForDate(request.date);
-    // 先校验再存快照：无效拖拽不该产生历史记录。
-    final plan = _editor.planResize(daySlots, request);
-    if (plan == null) return false;
-
-    _saveSnapshot(dateKey);
-    _editor.applyResize(daySlots, request, plan, now: DateTime.now());
-
-    _markSlotsDirty(dateKey);
-    _stats.invalidateTargetDate(dateKey);
-    if (dateKey == _getDateKey(_currentDate)) {
-      _markPendingSync();
-      _scheduleCalendarSync();
-    } else {
-      _markPendingSync(dateKey);
-    }
-    _scheduleDataSave();
-    notifyListeners();
-    return true;
-  }
+  bool resizeTimeBlock(TimeSlotResizeRequest request) =>
+      _edit.resizeTimeBlock(request);
 
   /// 应用语音解析出的日程草稿。
-  ///
-  /// 已匹配事件时沿用已有分类 ID；未匹配时只写入一次性标签，不把临时事件
-  /// 添加到分类列表。真正的槽位写入仍复用 [assignCategoryToSlots]，因此会
-  /// 进入同一套撤销、持久化和同步流程。
   VoiceScheduleApplyResult applyVoiceSchedule(
     VoiceScheduleDraft draft, {
     VoiceScheduleConflictMode mode = VoiceScheduleConflictMode.fillEmptyOnly,
-  }) {
-    if (!_allowScheduleMutation() || _remoteViewEnabled) {
-      return const VoiceScheduleApplyResult(
-        appliedSlotCount: 0,
-        conflictCount: 0,
-      );
-    }
-
-    final targetDate = DateTime(
-      draft.date.year,
-      draft.date.month,
-      draft.date.day,
-    );
-    final daySlots = slotsForDate(targetDate);
-    final plan = VoiceScheduleSlotPlanner.plan(
-      slots: daySlots,
-      draft: draft,
-      mode: mode,
-    );
-    if (plan.indicesToApply.isEmpty) {
-      return VoiceScheduleApplyResult(
-        appliedSlotCount: 0,
-        conflictCount: plan.conflictCount,
-      );
-    }
-
-    final matchedCategory = draft.categoryId == null
-        ? null
-        : _categories.cast<Category?>().firstWhere(
-              (category) => category?.id == draft.categoryId,
-              orElse: () => null,
-            );
-    final category = matchedCategory == null
-        ? Category(
-            name: draft.label,
-            color: AppSemanticColors.neutral,
-          )
-        : Category(
-            id: matchedCategory.id,
-            name: draft.label,
-            color: matchedCategory.color,
-          );
-
-    assignCategoryToSlots(
-      plan.indicesToApply,
-      category,
-      date: targetDate,
-    );
-    return VoiceScheduleApplyResult(
-      appliedSlotCount: plan.indicesToApply.length,
-      conflictCount: plan.conflictCount,
-    );
-  }
+  }) =>
+      _edit.applyVoiceSchedule(draft, mode: mode);
 
   /// 是否已登录可同步的 Google 日历账号
   bool get canSyncToCalendar =>

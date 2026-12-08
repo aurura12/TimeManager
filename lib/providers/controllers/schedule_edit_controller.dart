@@ -1,5 +1,11 @@
+import '../../models/category.dart';
+import '../../models/category_labels.dart';
 import '../../models/time_slot.dart';
+import '../../models/time_slot_resize.dart';
+import '../../models/voice_schedule_draft.dart';
+import '../../services/voice_schedule_slot_planner.dart';
 import '../../services/schedule_day_store.dart';
+import '../../services/schedule_editor.dart';
 import '../../utils/schedule_date_key.dart';
 import 'domain_state.dart';
 import 'schedule_edit_effects.dart';
@@ -40,6 +46,184 @@ class ScheduleEditController {
 
   /// 对外暴露的日期 key（与撤销栈 / 同步分片同一格式）。
   String dateKeyFor(DateTime date) => scheduleDateKeyOf(date);
+
+
+  /// 切换一格记录状态。
+  void toggleSlot(int index) {
+    if (!effects.allowMutation() || effects.isRemoteViewEnabled()) {
+      return; // 恢复失败或远程视图只读，禁止编辑本地数据
+    }
+    final dateKey = dateKeyFor(effects.currentDate());
+    final daySlots = slots;
+    if (!state.editor.isToggleable(daySlots, index)) {
+      effects.reportScheduleStatus('空时段不能直接记录，请先选择分类');
+      return;
+    }
+    saveSnapshotFor(dateKey);
+    final outcome = state.editor.toggle(
+      daySlots,
+      index,
+      now: DateTime.now(),
+    );
+    if (outcome != ScheduleToggleOutcome.changed) return;
+    effects.markSlotsDirty(dateKey);
+    effects.invalidateTargetDate(dateKey);
+    effects.markPendingSync(dateKey);
+    effects.scheduleDataSave();
+    effects.notify();
+  }
+
+  void clearAll() {
+    if (!effects.allowMutation() || effects.isRemoteViewEnabled()) return;
+    final dateKey = dateKeyFor(effects.currentDate());
+    final daySlots = state.days.ensure(dateKey);
+    saveSnapshotFor(dateKey);
+    // 自记录槽写墓碑，保证整日清空跨设备可传播；
+    // 日历块不写墓碑（其显示由 Google pull + 忽略列表管理）
+    state.editor.clearRecorded(daySlots, now: DateTime.now());
+    effects.markSlotsDirty(dateKey);
+    effects.invalidateTargetDate(dateKey);
+    effects.markPendingSync();
+    effects.scheduleDataSave();
+    effects.notify();
+    effects.scheduleCalendarSync();
+  }
+
+  void saveSnapshotFor([String? dateKey]) {
+    final key = dateKey ?? dateKeyFor(effects.currentDate());
+    state.editor.pushSnapshot(
+      key,
+      state.days.ensure(key),
+    );
+  }
+
+  void assignCategoryToSlots(Set<int> indices, Category category,
+      {String? subLabel, DateTime? date}) {
+    if (!effects.allowMutation() || effects.isRemoteViewEnabled()) return;
+    if (indices.isEmpty) return;
+
+    // 未指定日期时维持原有行为（操作当前日期，走完整同步链路）
+    final targetDate = date ?? effects.currentDate();
+    final dateKey = dateKeyFor(targetDate);
+    final label = subLabel ?? category.name;
+    if (label.trim() == deletedCategoryName) return;
+    final daySlots = slotsForDate(targetDate);
+
+    saveSnapshotFor(dateKey);
+
+    state.editor.assign(
+      daySlots,
+      indices,
+      label: label,
+      categoryId: category.id,
+      color: category.color,
+      now: DateTime.now(),
+    );
+    effects.markSlotsDirty(dateKey);
+    effects.invalidateTargetDate(dateKey);
+    // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
+    if (date == null || dateKey == dateKeyFor(effects.currentDate())) {
+      effects.markPendingSync();
+      effects.scheduleCalendarSync();
+    } else {
+      effects.markPendingSync(dateKey);
+    }
+    effects.scheduleDataSave();
+    effects.notify();
+  }
+
+  /// 把已记录时间块的起点或终点拖到新的槽位，从而拉长 / 缩短这个块。
+  ///
+  /// 与涂色一致，目标范围内已有的相邻记录会被直接覆盖；被裁掉的一端写
+  /// 删除墓碑，避免远端旧条目按 `ts` 合并复活。一次调用只产生一条撤销快照。
+  ///
+  /// 提交前会重新定位块并核对事件身份：拖拽期间若被后台同步 / 撤销改写，
+  /// 直接放弃写入而不是把别的块拉长。
+  bool resizeTimeBlock(TimeSlotResizeRequest request) {
+    if (!effects.allowMutation() || effects.isRemoteViewEnabled()) return false;
+    final dateKey = dateKeyFor(request.date);
+    final daySlots = slotsForDate(request.date);
+    // 先校验再存快照：无效拖拽不该产生历史记录。
+    final plan = state.editor.planResize(daySlots, request);
+    if (plan == null) return false;
+
+    saveSnapshotFor(dateKey);
+    state.editor.applyResize(daySlots, request, plan, now: DateTime.now());
+
+    effects.markSlotsDirty(dateKey);
+    effects.invalidateTargetDate(dateKey);
+    if (dateKey == dateKeyFor(effects.currentDate())) {
+      effects.markPendingSync();
+      effects.scheduleCalendarSync();
+    } else {
+      effects.markPendingSync(dateKey);
+    }
+    effects.scheduleDataSave();
+    effects.notify();
+    return true;
+  }
+
+  /// 应用语音解析出的日程草稿。
+  ///
+  /// 已匹配事件时沿用已有分类 ID；未匹配时只写入一次性标签，不把临时事件
+  /// 添加到分类列表。真正的槽位写入仍复用 [assignCategoryToSlots]，因此会
+  /// 进入同一套撤销、持久化和同步流程。
+  VoiceScheduleApplyResult applyVoiceSchedule(
+    VoiceScheduleDraft draft, {
+    VoiceScheduleConflictMode mode = VoiceScheduleConflictMode.fillEmptyOnly,
+  }) {
+    if (!effects.allowMutation() || effects.isRemoteViewEnabled()) {
+      return const VoiceScheduleApplyResult(
+        appliedSlotCount: 0,
+        conflictCount: 0,
+      );
+    }
+
+    final targetDate = DateTime(
+      draft.date.year,
+      draft.date.month,
+      draft.date.day,
+    );
+    final daySlots = slotsForDate(targetDate);
+    final plan = VoiceScheduleSlotPlanner.plan(
+      slots: daySlots,
+      draft: draft,
+      mode: mode,
+    );
+    if (plan.indicesToApply.isEmpty) {
+      return VoiceScheduleApplyResult(
+        appliedSlotCount: 0,
+        conflictCount: plan.conflictCount,
+      );
+    }
+
+    final matchedCategory = draft.categoryId == null
+        ? null
+        : effects.categories().cast<Category?>().firstWhere(
+              (category) => category?.id == draft.categoryId,
+              orElse: () => null,
+            );
+    final category = matchedCategory == null
+        ? Category(
+            name: draft.label,
+            color: effects.voiceFallbackColor(),
+          )
+        : Category(
+            id: matchedCategory.id,
+            name: draft.label,
+            color: matchedCategory.color,
+          );
+
+    assignCategoryToSlots(
+      plan.indicesToApply,
+      category,
+      date: targetDate,
+    );
+    return VoiceScheduleApplyResult(
+      appliedSlotCount: plan.indicesToApply.length,
+      conflictCount: plan.conflictCount,
+    );
+  }
 
   List<TimeSlot> _generateInitialSlots() => ScheduleDayStore.emptyDay();
 }
