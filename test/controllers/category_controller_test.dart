@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:time_manager/models/category.dart';
 import 'package:time_manager/models/category_mutation_result.dart';
+import 'package:time_manager/models/deleted_snapshots.dart';
+import 'package:time_manager/models/target.dart';
 import 'package:time_manager/providers/controllers/category_controller.dart';
 import 'package:time_manager/providers/controllers/domain_effects.dart';
 import 'package:time_manager/providers/controllers/domain_state.dart';
@@ -11,6 +13,8 @@ ScheduleDomainEffects _effects(
   bool allow = true,
   bool loaded = true,
   void Function(String categoryId, Map<String, String> renames)? propagate,
+  List<DeletedTargetSnapshot> Function(String categoryId, int nowMs)? removeTargets,
+  void Function(String fromId, String toId, String subName, int nowMs)? moveReferences,
 }) =>
     ScheduleDomainEffects(
       isAlive: () => true,
@@ -23,6 +27,21 @@ ScheduleDomainEffects _effects(
         log.add('propagate');
         propagate?.call(categoryId, renames);
       },
+      removeTargetsForCategory: (categoryId, nowMs) {
+        log.add('removeTargets');
+        return removeTargets?.call(categoryId, nowMs) ??
+            const <DeletedTargetSnapshot>[];
+      },
+      restoreTargetsForCategory: (removed, nowMs) {
+        log.add('restoreTargets');
+        return removed.isNotEmpty;
+      },
+      applySubCategoryMoveReferences: (fromId, toId, subName, nowMs) {
+        log.add('moveReferences');
+        moveReferences?.call(fromId, toId, subName, nowMs);
+      },
+      markAllSlotsDirty: () => log.add('markAllSlotsDirty'),
+      invalidateTargetStats: () => log.add('invalidateTargetStats'),
       scheduleSave: () => log.add('save'),
     );
 
@@ -239,6 +258,121 @@ void main() {
 
     expect(result.status, CategoryMutationStatus.blocked);
     expect(controller.categories.single.name, '专注A');
+  });
+  test('删除分类写墓碑、级联目标交给跨域钩子', () {
+    final state = ScheduleDomainState();
+    final log = <String>[];
+    final removed = DeletedTargetSnapshot(
+      target: Target(
+        id: 't1',
+        name: '阅读',
+        categoryId: 'id-专注',
+        type: TargetType.duration,
+        color: const Color(0xFF112233),
+        period: '每天',
+      ),
+      previousIndex: 0,
+    );
+    final controller = CategoryController(
+      state: state,
+      effects: _effects(
+        log,
+        removeTargets: (categoryId, nowMs) => [removed],
+      ),
+    );
+    controller.addCategoryWithResult(_category('专注', subs: ['阅读']));
+    log.clear();
+
+    final snapshot = controller.deleteCategory(0);
+
+    expect(snapshot, isNotNull);
+    expect(snapshot!.category.name, '专注');
+    expect(snapshot.cascadeDeletedTargets.single.target.id, 't1');
+    expect(controller.categories, isEmpty);
+    expect(state.category.deletedCategories.containsKey('id-专注'), isTrue);
+    expect(
+      state.deletedRelations.map((r) => r.eventName),
+      containsAll(['专注', '阅读']),
+    );
+    expect(log, contains('removeTargets'));
+    expect(log.last, 'invalidateTargetStats');
+  });
+
+  test('撤销删除恢复分类、目标与删除关系', () {
+    final state = ScheduleDomainState();
+    final log = <String>[];
+    final target = Target(
+      id: 't1',
+      name: '阅读',
+      categoryId: 'id-专注',
+      type: TargetType.duration,
+      color: const Color(0xFF112233),
+      period: '每天',
+    );
+    final controller = CategoryController(
+      state: state,
+      effects: _effects(
+        log,
+        removeTargets: (_, __) => [
+          DeletedTargetSnapshot(target: target, previousIndex: 0),
+        ],
+      ),
+    );
+    controller.addCategoryWithResult(_category('专注'));
+    final snapshot = controller.deleteCategory(0)!;
+
+    expect(controller.undoDeleteCategory(snapshot), isTrue);
+
+    expect(controller.categories.single.name, '专注');
+    expect(state.category.deletedCategories, isEmpty);
+    expect(log, contains('restoreTargets'));
+  });
+
+  test('同一分类已被重建时撤销失效', () {
+    final state = ScheduleDomainState();
+    final log = <String>[];
+    final controller =
+        CategoryController(state: state, effects: _effects(log));
+    controller.addCategoryWithResult(_category('专注'));
+    final snapshot = controller.deleteCategory(0)!;
+    controller.addCategoryWithResult(_category('专注'));
+
+    expect(controller.undoDeleteCategory(snapshot), isFalse);
+  });
+
+  test('移动子事件只改分类结构，槽位与目标改写交给钩子', () {
+    final state = ScheduleDomainState();
+    final log = <String>[];
+    (String, String, String)? moved;
+    final controller = CategoryController(
+      state: state,
+      effects: _effects(
+        log,
+        moveReferences: (fromId, toId, subName, nowMs) =>
+            moved = (fromId, toId, subName),
+      ),
+    );
+    controller.addCategoryWithResult(_category('甲', subs: ['阅读']));
+    controller.addCategoryWithResult(_category('乙'));
+
+    controller.moveSubCategory('id-甲', 'id-乙', '阅读');
+
+    expect(controller.findCategoryById('id-甲')!.subCategories, isEmpty);
+    expect(controller.findCategoryById('id-乙')!.subCategories, ['阅读']);
+    expect(moved, ('id-甲', 'id-乙', '阅读'));
+    expect(log, contains('moveReferences'));
+    expect(log, contains('markAllSlotsDirty'));
+  });
+
+  test('保留分类不允许删除', () {
+    final state = ScheduleDomainState();
+    final controller = CategoryController(
+      state: state,
+      effects: _effects(<String>[]),
+    );
+    state.category.categories.add(_category('临时'));
+
+    expect(controller.deleteCategory(0), isNull);
   });
   test('未加载完成时不广播，但状态照常写入', () {
     final state = ScheduleDomainState();

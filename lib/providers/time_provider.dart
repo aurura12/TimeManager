@@ -73,8 +73,10 @@ import 'controllers/domain_state.dart';
 import 'controllers/domain_effects.dart';
 import 'controllers/category_controller.dart';
 import '../models/category_mutation_result.dart';
+import '../models/deleted_snapshots.dart';
 
 export '../models/category_mutation_result.dart';
+export '../models/deleted_snapshots.dart';
 
 import '../contracts/schedule_query.dart';
 import '../contracts/category_sidebar_view.dart';
@@ -321,40 +323,6 @@ class _BackupImportSnapshot {
       }
     }
   }
-}
-
-/// 目标删除的撤销快照：目标本体 + 删除前在列表中的位置。
-///
-/// 目标顺序由用户手工拖动决定，撤销必须原位放回，不能追到末尾。
-class DeletedTargetSnapshot {
-  final Target target;
-  final int previousIndex;
-
-  const DeletedTargetSnapshot({
-    required this.target,
-    required this.previousIndex,
-  });
-}
-
-/// 分类删除的撤销快照：保留分类本体、原位置、被级联删除的目标，以及
-/// 删除前该分类已有的「已删除事件关系」，供提示条撤销时恢复
-/// （见 [TimeProvider.undoDeleteCategory]）。
-class DeletedCategorySnapshot {
-  final Category category;
-  final int previousIndex;
-  final List<DeletedTargetSnapshot> cascadeDeletedTargets;
-
-  /// 删除前就存在的删除关系（例如之前单独删过某个子事件）。删除分类时
-  /// 会把这些关系覆盖成新的 deletedAt，撤销要把它们原样放回去，否则
-  /// 统计口径会把那些早就删掉的子事件重新算成存活。
-  final List<DeletedEventRelation> previousDeletedRelations;
-
-  const DeletedCategorySnapshot({
-    required this.category,
-    required this.previousIndex,
-    required this.cascadeDeletedTargets,
-    required this.previousDeletedRelations,
-  });
 }
 
 /// An immutable full replacement used by the serialized save queue.
@@ -1601,6 +1569,11 @@ class TimeProvider
       markCategoriesChanged: _markCategoriesChanged,
       markCategoriesPending: _markCategoriesGiteePending,
       propagateCategoryRename: _propagateLabelRenames,
+      removeTargetsForCategory: _removeTargetsForCategory,
+      restoreTargetsForCategory: _restoreTargetsForCategory,
+      applySubCategoryMoveReferences: _applySubCategoryMoveReferences,
+      markAllSlotsDirty: _markAllSlotsDirty,
+      invalidateTargetStats: _invalidateTargetStats,
       scheduleSave: () => _saveData(),
     );
     _category = CategoryController(state: _domain, effects: _effects);
@@ -6869,6 +6842,80 @@ class TimeProvider
     _invalidateLabelCategoryIdCache();
   }
 
+  List<DeletedTargetSnapshot> _removeTargetsForCategory(
+    String categoryId,
+    int nowMs,
+  ) {
+    final removedTargets = <DeletedTargetSnapshot>[];
+    for (var i = 0; i < _targets.length; i++) {
+      final target = _targets[i];
+      if (target.categoryId != categoryId) continue;
+      removedTargets
+          .add(DeletedTargetSnapshot(target: target, previousIndex: i));
+      _deletedTargets[target.id] = nowMs;
+    }
+    _targets.removeWhere((target) => target.categoryId == categoryId);
+    if (removedTargets.isNotEmpty) {
+      _targetsDocUpdatedAt = nowMs;
+      _targetsDirty = true;
+      _markTargetsGiteePending();
+    }
+    return removedTargets;
+  }
+
+  bool _restoreTargetsForCategory(
+    List<DeletedTargetSnapshot> removedTargets,
+    int nowMs,
+  ) {
+    for (final deleted in removedTargets) {
+      final target = deleted.target;
+      // 用户可能已经重建了同 id 目标，跳过即可，不覆盖新数据。
+      if (_targets.any((t) => t.id == target.id)) continue;
+      _deletedTargets.remove(target.id);
+      // 按删除前的位置放回；快照按原顺序遍历，逐个插入即可还原相对顺序。
+      final index = deleted.previousIndex.clamp(0, _targets.length);
+      _targets.insert(index, target.copyWith(updatedAt: nowMs));
+    }
+    if (removedTargets.isNotEmpty) {
+      _targetsDocUpdatedAt = nowMs;
+      _targetsDirty = true;
+      _markTargetsGiteePending();
+    }
+    return removedTargets.isNotEmpty;
+  }
+
+  void _applySubCategoryMoveReferences(
+    String fromCategoryId,
+    String toCategoryId,
+    String subName,
+    int nowMs,
+  ) {
+    _days.forEach((_, daySlots) {
+      for (final slot in daySlots) {
+        if (slot.categoryId == fromCategoryId && slot.label == subName) {
+          slot.categoryId = toCategoryId;
+        }
+      }
+    });
+
+    var targetsChanged = false;
+    for (int i = 0; i < _targets.length; i++) {
+      final target = _targets[i];
+      if (target.categoryId == fromCategoryId && target.name == subName) {
+        _targets[i] = target.copyWith(
+          categoryId: toCategoryId,
+          updatedAt: nowMs,
+        );
+        targetsChanged = true;
+      }
+    }
+    if (targetsChanged) {
+      _targetsDocUpdatedAt = nowMs;
+      _targetsDirty = true;
+      _markTargetsGiteePending();
+    }
+  }
+
   void _migrateToCategoryIds({bool persist = true}) {
     var categoriesChanged = false;
     _categories = _categories.map((cat) {
@@ -7808,64 +7855,11 @@ class TimeProvider
 
   /// 移动子分类到另一个分类
   void moveSubCategory(
-      String fromCategoryId, String toCategoryId, String subName) {
-    if (!_allowScheduleMutation()) return;
-    // 1. 更新分类结构
-    final fromIndex = _categories.indexWhere((c) => c.id == fromCategoryId);
-    final toIndex = _categories.indexWhere((c) => c.id == toCategoryId);
-    if (fromIndex == -1 || toIndex == -1) return;
-
-    final fromCat = _categories[fromIndex];
-    final toCat = _categories[toIndex];
-
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    _categories[fromIndex] = fromCat.copyWith(
-      subCategories: fromCat.subCategories.where((s) => s != subName).toList(),
-      updatedAt: nowMs,
-    );
-    _categories[toIndex] = toCat.copyWith(
-      subCategories: [...toCat.subCategories, subName],
-      updatedAt: nowMs,
-    );
-    _category.removeDeletedRelationsForEvent(subName,
-        categoryId: toCategoryId, isParentEvent: false);
-
-    // 2. 更新所有相关时间块的 categoryId
-    _days.forEach((_, daySlots) {
-      for (final slot in daySlots) {
-        if (slot.categoryId == fromCategoryId && slot.label == subName) {
-          slot.categoryId = toCategoryId;
-        }
-      }
-    });
-
-    // 3. 更新目标的 categoryId（如果关联了这个子分类）
-    var targetsChanged = false;
-    for (int i = 0; i < _targets.length; i++) {
-      final target = _targets[i];
-      if (target.categoryId == fromCategoryId && target.name == subName) {
-        _targets[i] = target.copyWith(
-          categoryId: toCategoryId,
-          updatedAt: nowMs,
-        );
-        targetsChanged = true;
-      }
-    }
-
-    // 4. 通知 UI 刷新
-    _markCategoriesChanged();
-    _markCategoriesGiteePending();
-    if (targetsChanged) {
-      _targetsDocUpdatedAt = nowMs;
-      _targetsDirty = true;
-      _markTargetsGiteePending();
-    }
-    _markAllSlotsDirty();
-    _invalidateLabelCategoryIdCache();
-    _targetStats.invalidate();
-    _saveData();
-    notifyListeners();
-  }
+    String fromCategoryId,
+    String toCategoryId,
+    String subName,
+  ) =>
+      _category.moveSubCategory(fromCategoryId, toCategoryId, subName);
 
   @override
   void reorderCategories(int oldIndex, int newIndex) =>
@@ -7879,124 +7873,13 @@ class TimeProvider
   bool setCategoryArchived(String categoryId, bool archived) =>
       _category.setCategoryArchived(categoryId, archived);
 
-  /// 删除分类并返回撤销快照：被阻塞、索引无效或保留分类时返回 null，
-  /// 供 UI 判断要不要给删除反馈，并在提示条撤销时恢复。
-  DeletedCategorySnapshot? deleteCategory(int index) {
-    if (!_allowScheduleMutation()) return null;
-    if (index < 0 || index >= _categories.length) return null;
-    final category = _categories[index];
-    if (isReservedCategoryLabel(category.name)) {
-      return null;
-    }
-    final categoryId = category.id;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-
-    // 删除分类会把这些关系覆盖成新的 deletedAt，先记下原样，撤销时放回。
-    final previousDeletedRelations = _deletedRelations
-        .where((relation) => relation.categoryId == categoryId)
-        .toList();
-
-    _category.upsertDeletedRelation(
-      categoryId: categoryId,
-      parentName: category.name,
-      eventName: category.name,
-      isParentEvent: true,
-      deletedAt: nowMs,
-    );
-    for (final sub in {
-      ...category.subCategories,
-      ...category.hiddenSubCategories,
-    }) {
-      _category.upsertDeletedRelation(
-        categoryId: categoryId,
-        parentName: category.name,
-        eventName: sub,
-        isParentEvent: false,
-        deletedAt: nowMs,
-      );
-    }
-
-    // 写入带时间戳的删除墓碑，防止另一端已同步的分支复活
-    _deletedCategories[categoryId] = nowMs;
-    _categories.removeAt(index);
-    _markCategoriesChanged();
-    _markCategoriesGiteePending();
-    _invalidateLabelCategoryIdCache();
-
-    // 保留历史槽位的 categoryId 作为删除关系匹配依据；分类本身已从
-    // _categories 移除，findCategoryById 仍会返回 null，不影响现有显示。
-
-    // Remove targets referencing this category and keep tombstones so another
-    // device cannot resurrect the cascade-deleted targets.
-    final removedTargets = <DeletedTargetSnapshot>[];
-    for (var i = 0; i < _targets.length; i++) {
-      final target = _targets[i];
-      if (target.categoryId != categoryId) continue;
-      removedTargets
-          .add(DeletedTargetSnapshot(target: target, previousIndex: i));
-      _deletedTargets[target.id] = nowMs;
-    }
-    _targets.removeWhere((target) => target.categoryId == categoryId);
-    if (removedTargets.isNotEmpty) {
-      _targetsDocUpdatedAt = nowMs;
-      _targetsDirty = true;
-      _markTargetsGiteePending();
-    }
-
-    notifyListeners();
-    _saveData();
-    _invalidateTargetStats();
-    return DeletedCategorySnapshot(
-      category: category,
-      previousIndex: index,
-      cascadeDeletedTargets: removedTargets,
-      previousDeletedRelations: previousDeletedRelations,
-    );
-  }
+  /// 删除分类并返回撤销快照：被阻塞、索引无效或保留分类时返回 null。
+  DeletedCategorySnapshot? deleteCategory(int index) =>
+      _category.deleteCategory(index);
 
   /// 恢复刚删除的分类及其级联删除的目标（提示条撤销专用）。
-  ///
-  /// 恢复思路与目标撤销一致：分类与目标以「updatedAt 提到当前时间」放回，
-  /// 与远端文档合并时胜过旧墓碑（墓碑时间戳严格大于 updatedAt 才判删除）。
-  /// 同 id 分类已被重建时拒绝，返回 false 表示撤销已失效。
-  bool undoDeleteCategory(DeletedCategorySnapshot snapshot) {
-    if (!_allowScheduleMutation()) return false;
-    final category = snapshot.category;
-    if (_categories.any((c) => c.id == category.id)) return false;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-
-    _deletedCategories.remove(category.id);
-    for (final deleted in snapshot.cascadeDeletedTargets) {
-      final target = deleted.target;
-      // 用户可能已经重建了同 id 目标，跳过即可，不覆盖新数据。
-      if (_targets.any((t) => t.id == target.id)) continue;
-      _deletedTargets.remove(target.id);
-      // 按删除前的位置放回；快照按原顺序遍历，逐个插入即可还原相对顺序。
-      final index = deleted.previousIndex.clamp(0, _targets.length);
-      _targets.insert(index, target.copyWith(updatedAt: nowMs));
-    }
-    if (snapshot.cascadeDeletedTargets.isNotEmpty) {
-      _targetsDocUpdatedAt = nowMs;
-      _targetsDirty = true;
-      _markTargetsGiteePending();
-    }
-
-    // 清掉删除时写入的 DeletedEventRelation，再把删除前就存在的关系放回：
-    // 统计口径回到「存活分类」，而之前单独删过的子事件仍然是删除状态。
-    _deletedRelations
-        .removeWhere((relation) => relation.categoryId == category.id);
-    _deletedRelations.addAll(snapshot.previousDeletedRelations);
-
-    final index = snapshot.previousIndex.clamp(0, _categories.length);
-    _categories.insert(index, category.copyWith(updatedAt: nowMs));
-    _markCategoriesChanged();
-    _markCategoriesGiteePending();
-    _invalidateLabelCategoryIdCache();
-    _saveData();
-    notifyListeners();
-    _invalidateTargetStats();
-    return true;
-  }
+  bool undoDeleteCategory(DeletedCategorySnapshot snapshot) =>
+      _category.undoDeleteCategory(snapshot);
 
   void addTarget(Target target, {int? index}) {
     if (!_allowScheduleMutation()) return;

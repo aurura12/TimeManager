@@ -164,4 +164,25 @@ void main() {
     final source = File('lib/providers/time_provider.dart').readAsStringSync();
     expect(source.contains('implements ScheduleQuery'), isTrue);
   });
+
+  test('域 controller 不得依赖门面、页面或组件', () {
+    final controllerDir = Directory('lib/providers/controllers');
+    expect(controllerDir.existsSync(), isTrue);
+    final violations = <String>[];
+    for (final file in dartFilesIn(controllerDir)) {
+      for (final line in dependencyTargets(file)) {
+        if (line.contains('providers/time_provider.dart') ||
+            line.contains('screens/') ||
+            line.contains('widgets/')) {
+          violations.add('${file.path}: $line');
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: 'controller 只能依赖 models/services/contracts，'
+          '跨域能力请通过 domain_effects 注入：\n${violations.join('\n')}',
+    );
+  });
 }

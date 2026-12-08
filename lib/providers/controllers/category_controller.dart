@@ -5,6 +5,7 @@ import '../../models/category_state.dart';
 import '../../models/category_labels.dart';
 import '../../models/category_mutation_result.dart';
 import '../../models/deleted_event_relation.dart';
+import '../../models/deleted_snapshots.dart';
 import '../../services/event_attribution_index.dart';
 import 'domain_effects.dart';
 import 'domain_state.dart';
@@ -459,6 +460,138 @@ class CategoryController extends ChangeNotifier {
   /// 兼容旧调用方；新代码请使用 [updateCategoryWithResult]。
   bool updateCategory(int index, Category newCategory) =>
       updateCategoryWithResult(index, newCategory).isSuccess;
+
+  /// 删除分类并返回撤销快照：被阻塞、索引无效或保留分类时返回 null。
+  DeletedCategorySnapshot? deleteCategory(int index) {
+    if (!effects.allowMutation()) return null;
+    if (index < 0 || index >= state.category.categories.length) return null;
+    final category = state.category.categories[index];
+    if (isReservedCategoryLabel(category.name)) return null;
+    final categoryId = category.id;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    // 删除分类会把这些关系覆盖成新的 deletedAt，先记下原样，撤销时放回。
+    final previousDeletedRelations = state.deletedRelations
+        .where((relation) => relation.categoryId == categoryId)
+        .toList();
+
+    upsertDeletedRelation(
+      categoryId: categoryId,
+      parentName: category.name,
+      eventName: category.name,
+      isParentEvent: true,
+      deletedAt: nowMs,
+    );
+    for (final sub in {
+      ...category.subCategories,
+      ...category.hiddenSubCategories,
+    }) {
+      upsertDeletedRelation(
+        categoryId: categoryId,
+        parentName: category.name,
+        eventName: sub,
+        isParentEvent: false,
+        deletedAt: nowMs,
+      );
+    }
+
+    // 写入带时间戳的删除墓碑，防止另一端已同步的分支复活。
+    state.category.deletedCategories[categoryId] = nowMs;
+    state.category.categories.removeAt(index);
+    effects.markCategoriesChanged();
+    effects.markCategoriesPending();
+    invalidateCaches();
+
+    // 保留历史槽位的 categoryId 作为删除关系匹配依据；分类本体已移除。
+    final removedTargets =
+        effects.removeTargetsForCategory(categoryId, nowMs);
+
+    _notify();
+    effects.scheduleSave();
+    effects.invalidateTargetStats();
+    return DeletedCategorySnapshot(
+      category: category,
+      previousIndex: index,
+      cascadeDeletedTargets: removedTargets,
+      previousDeletedRelations: previousDeletedRelations,
+    );
+  }
+
+  /// 恢复刚删除的分类及其级联删除的目标（提示条撤销专用）。
+  ///
+  /// 同 id 分类已被重建时拒绝，返回 false 表示撤销已失效。
+  bool undoDeleteCategory(DeletedCategorySnapshot snapshot) {
+    if (!effects.allowMutation()) return false;
+    final category = snapshot.category;
+    if (state.category.categories.any((c) => c.id == category.id)) {
+      return false;
+    }
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    state.category.deletedCategories.remove(category.id);
+    effects.restoreTargetsForCategory(snapshot.cascadeDeletedTargets, nowMs);
+
+    // 清掉删除时写入的 DeletedEventRelation，再把删除前就存在的关系放回：
+    // 统计口径回到「存活分类」，而之前单独删过的子事件仍然是删除状态。
+    state.deletedRelations
+        .removeWhere((relation) => relation.categoryId == category.id);
+    state.deletedRelations.addAll(snapshot.previousDeletedRelations);
+
+    final index =
+        snapshot.previousIndex.clamp(0, state.category.categories.length);
+    state.category.categories
+        .insert(index, category.copyWith(updatedAt: nowMs));
+    effects.markCategoriesChanged();
+    effects.markCategoriesPending();
+    invalidateCaches();
+    effects.scheduleSave();
+    _notify();
+    effects.invalidateTargetStats();
+    return true;
+  }
+
+  /// 把子事件从一个父事件移到另一个父事件。
+  void moveSubCategory(
+    String fromCategoryId,
+    String toCategoryId,
+    String subName,
+  ) {
+    if (!effects.allowMutation()) return;
+    final categories = state.category.categories;
+    final fromIndex = categories.indexWhere((c) => c.id == fromCategoryId);
+    final toIndex = categories.indexWhere((c) => c.id == toCategoryId);
+    if (fromIndex == -1 || toIndex == -1) return;
+
+    final fromCat = categories[fromIndex];
+    final toCat = categories[toIndex];
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    categories[fromIndex] = fromCat.copyWith(
+      subCategories: fromCat.subCategories.where((s) => s != subName).toList(),
+      updatedAt: nowMs,
+    );
+    categories[toIndex] = toCat.copyWith(
+      subCategories: [...toCat.subCategories, subName],
+      updatedAt: nowMs,
+    );
+    removeDeletedRelationsForEvent(subName,
+        categoryId: toCategoryId, isParentEvent: false);
+
+    effects.applySubCategoryMoveReferences(
+      fromCategoryId,
+      toCategoryId,
+      subName,
+      nowMs,
+    );
+
+    effects.markCategoriesChanged();
+    effects.markCategoriesPending();
+    effects.markAllSlotsDirty();
+    invalidateCaches();
+    effects.invalidateTargetStats();
+    effects.scheduleSave();
+    _notify();
+  }
 
   static bool _stringListEquals(List<String> left, List<String> right) {
     if (left.length != right.length) return false;

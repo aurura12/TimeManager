@@ -1,3 +1,5 @@
+import '../../models/deleted_snapshots.dart';
+
 /// 域 controller 需要的跨域副作用与门禁。
 ///
 /// 全部是闭包：controller 因此不认识 Provider，也没法顺手读到别的域状态。
@@ -10,6 +12,11 @@ class ScheduleDomainEffects {
     required this.markCategoriesChanged,
     required this.markCategoriesPending,
     required this.propagateCategoryRename,
+    required this.removeTargetsForCategory,
+    required this.restoreTargetsForCategory,
+    required this.applySubCategoryMoveReferences,
+    required this.markAllSlotsDirty,
+    required this.invalidateTargetStats,
     required this.scheduleSave,
   });
 
@@ -34,6 +41,28 @@ class ScheduleDomainEffects {
   /// 改名向槽位/目标/模板/撤销快照传播（跨域写，必须在状态层完成）。
   final void Function(String categoryId, Map<String, String> renames)
       propagateCategoryRename;
+
+  /// 删除分类时级联删目标，返回撤销快照。
+  final List<DeletedTargetSnapshot> Function(String categoryId, int nowMs)
+      removeTargetsForCategory;
+
+  /// 撤销删除分类时把级联删掉的目标原位放回。
+  final bool Function(List<DeletedTargetSnapshot> removed, int nowMs)
+      restoreTargetsForCategory;
+
+  /// 子事件换父事件：改槽位与目标上的 categoryId，并标脏。
+  final void Function(
+    String fromCategoryId,
+    String toCategoryId,
+    String subName,
+    int nowMs,
+  ) applySubCategoryMoveReferences;
+
+  /// 时间块全量标脏（分类结构变化后需要整份重写）。
+  final void Function() markAllSlotsDirty;
+
+  /// 目标统计缓存整体失效。
+  final void Function() invalidateTargetStats;
 
   /// 立即落盘（内部会串行化并合并等待中的编辑）。
   final void Function() scheduleSave;
