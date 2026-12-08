@@ -70,13 +70,17 @@ import '../utils/schedule_view_dates.dart';
 import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
 import 'controllers/domain_state.dart';
+import 'controllers/domain_effects.dart';
+import 'controllers/category_controller.dart';
+import '../models/category_mutation_result.dart';
+
+export '../models/category_mutation_result.dart';
 
 import '../contracts/schedule_query.dart';
 import '../contracts/category_sidebar_view.dart';
 import '../contracts/target_stats_query.dart';
 import '../models/daily_statistics.dart';
 import '../models/event_history_item.dart';
-import '../services/event_attribution_index.dart';
 import '../services/event_history_service.dart';
 import '../services/schedule_statistics_service.dart';
 import '../theme/app_semantic_colors.dart';
@@ -351,33 +355,6 @@ class DeletedCategorySnapshot {
     required this.cascadeDeletedTargets,
     required this.previousDeletedRelations,
   });
-}
-
-enum CategoryMutationStatus { success, validationError, blocked, invalidIndex }
-
-/// 分类新增/编辑的明确结果。
-///
-/// `addCategory` / `updateCategory` 继续保留 bool 返回值供旧调用方使用；
-/// 新调用方应使用带 Result 后缀的方法，以区分输入错误、状态阻塞和非法索引。
-class CategoryMutationResult {
-  final CategoryMutationStatus status;
-  final String? error;
-
-  const CategoryMutationResult._(this.status, this.error);
-
-  const CategoryMutationResult.success()
-      : this._(CategoryMutationStatus.success, null);
-
-  const CategoryMutationResult.validationError(String message)
-      : this._(CategoryMutationStatus.validationError, message);
-
-  const CategoryMutationResult.blocked(String message)
-      : this._(CategoryMutationStatus.blocked, message);
-
-  const CategoryMutationResult.invalidIndex(String message)
-      : this._(CategoryMutationStatus.invalidIndex, message);
-
-  bool get isSuccess => status == CategoryMutationStatus.success;
 }
 
 /// An immutable full replacement used by the serialized save queue.
@@ -1075,8 +1052,7 @@ class TimeProvider
     _syncDirty = false;
     _categoryExpandDirty = false;
     _invalidateStatisticsCache();
-    _labelCategoryIdCache = null;
-    _categoryIdMapCache = null;
+    _category.invalidateCaches();
   }
 
   Future<void> _migrateLegacyDataToNamespace(LocalStore prefs) async {
@@ -1337,6 +1313,9 @@ class TimeProvider
   /// 各域共享的唯一状态容器；本类只保留同名桥接，避免一次性改掉全部引用。
   final ScheduleDomainState _domain = ScheduleDomainState();
 
+  late final ScheduleDomainEffects _effects;
+  late final CategoryController _category;
+
   PendingSyncState get _pendingSyncState => _domain.pending;
   Set<String> get pendingGiteeSyncDates => _pendingSyncState.giteeDates;
   Set<String> get pendingGoogleSyncDates => _pendingSyncState.googleDates;
@@ -1368,16 +1347,11 @@ class TimeProvider
 
   @override
   bool getCategoryExpandState(String categoryId) =>
-      _categoryState.expandState(categoryId);
+      _category.getCategoryExpandState(categoryId);
 
   @override
-  void setCategoryExpandState(String categoryId, bool isExpanded) {
-    if (!_allowScheduleMutation()) return;
-    _categoryState.setExpandState(categoryId, isExpanded);
-    _categoriesRevision++;
-    notifyListeners();
-    _saveData();
-  }
+  void setCategoryExpandState(String categoryId, bool isExpanded) =>
+      _category.setCategoryExpandState(categoryId, isExpanded);
 
   // 存储模型对象 Map
   /// 每日槽位存储；生成、编解码都在 store 里，本类只管何时读写它。
@@ -1439,18 +1413,16 @@ class TimeProvider
   Target? targetById(String id) => _targetState.byId(id);
 
   @override
-  List<Category> get categories => List.unmodifiable(_categories);
+  List<Category> get categories => _category.categories;
 
   /// 首页/选择器里可见的事件。归档项始终排在 [_categories] 末尾，
   /// 所以这里就是完整列表的前缀，拖拽下标可以直接复用。
   @override
-  List<Category> get activeCategories =>
-      List.unmodifiable(_categoryState.active);
+  List<Category> get activeCategories => _category.activeCategories;
 
   /// 「已归档」页展示的事件；归档只隐藏入口，分类本身仍参与归属与统计。
   @override
-  List<Category> get archivedCategories =>
-      List.unmodifiable(_categoryState.archived);
+  List<Category> get archivedCategories => _category.archivedCategories;
 
   /// 模板域的状态（列表 / 脏标记 / 版本号）由纯状态类持有。
   ///
@@ -1469,7 +1441,8 @@ class TimeProvider
   int get startHour => _startHour;
 
   // --- 增量保存脏标记 ---
-  int _categoriesRevision = 0;
+  int get _categoriesRevision => _domain.categoriesRevision;
+  set _categoriesRevision(int value) => _domain.categoriesRevision = value;
   int get categoriesRevision => _categoriesRevision;
   int get templatesRevision => _templatesRevision;
   /// 保存脏标记统一由记账对象持有，下面保留原字段名做桥接。
@@ -1525,15 +1498,6 @@ class TimeProvider
     isDeletedEventName: isDeletedEventName,
   );
 
-  // --- 标签到分类ID映射缓存 ---
-  Map<String, String>? get _labelCategoryIdCache =>
-      _domain.labelCategoryIdCache;
-  set _labelCategoryIdCache(Map<String, String>? value) =>
-      _domain.labelCategoryIdCache = value;
-  Map<String, Category>? get _categoryIdMapCache =>
-      _domain.categoryIdMapCache;
-  set _categoryIdMapCache(Map<String, Category>? value) =>
-      _domain.categoryIdMapCache = value;
 
   /// 同步过程对外的状态与进度播报。
   late final ScheduleSyncReporter _reporter;
@@ -1555,6 +1519,7 @@ class TimeProvider
     _feishuQueue.dispose();
     _googleAuthSubscription?.cancel();
     _reporter.dispose();
+    _category.dispose();
     _clearRemoteViewCache();
     super.dispose();
   }
@@ -1628,6 +1593,18 @@ class TimeProvider
       isAlive: () => !_isDisposed,
       onChanged: notifyListeners,
     );
+    _effects = ScheduleDomainEffects(
+      isAlive: () => !_isDisposed,
+      isInitialLoadFinished: () => _isInitialLoadFinished,
+      allowMutation: _allowScheduleMutation,
+      mutationBlockedMessage: _scheduleMutationBlockedMessage,
+      markCategoriesChanged: _markCategoriesChanged,
+      markCategoriesPending: _markCategoriesGiteePending,
+      scheduleSave: () => _saveData(),
+    );
+    _category = CategoryController(state: _domain, effects: _effects);
+    // 过渡期：任何域变化仍要让旧的 TimeProvider 监听者重建。
+    _category.addListener(notifyListeners);
     _overwriteJournal = ScheduleOverwriteTransaction(
       openStore: _store,
       journalKey: _scheduleOverwriteJournalKey,
@@ -5090,7 +5067,7 @@ class TimeProvider
           ? deletedAt
           : DateTime.now().millisecondsSinceEpoch;
       if (next == null) {
-        _upsertDeletedRelation(
+        _category.upsertDeletedRelation(
           categoryId: previous.id,
           parentName: previous.name,
           eventName: previous.name,
@@ -5106,7 +5083,7 @@ class TimeProvider
         ...previous.subCategories,
         ...previous.hiddenSubCategories,
       }.difference(survivingChildren)) {
-        _upsertDeletedRelation(
+        _category.upsertDeletedRelation(
           categoryId: previous.id,
           parentName: next?.name ?? previous.name,
           eventName: child,
@@ -5123,7 +5100,7 @@ class TimeProvider
       ..clear()
       ..addAll(merged.deletedCategories);
     _invalidateLabelCategoryIdCache();
-    _removeDeletedRelationsForLiveLabels();
+    _category.removeDeletedRelationsForLiveLabels();
     _categoriesDocUpdatedAt = merged.updatedAt;
     _markCategoriesChanged();
     if (scheduleRemoteRepair) _markCategoriesGiteePending();
@@ -6789,43 +6766,14 @@ class TimeProvider
     Category category, {
     int? editingIndex,
   }) =>
-      _categoryState.validate(category, editingIndex: editingIndex);
+      _category.categoryValidationError(category, editingIndex: editingIndex);
 
   /// 返回分类新增的明确结果。
-  CategoryMutationResult addCategoryWithResult(Category category) {
-    if (!_allowScheduleMutation()) {
-      return CategoryMutationResult.blocked(
-        _scheduleMutationBlockedMessage() ?? '事件暂时无法修改，请稍后重试',
-      );
-    }
-    final normalized = _normalizeCategoryForStorage(category);
-    final validationError = categoryValidationError(normalized);
-    if (validationError != null) {
-      return CategoryMutationResult.validationError(validationError);
-    }
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    // 归档项固定在列表末尾，新事件插到未归档区末尾，避免一创建就掉进归档区。
-    _categoryState.insert(normalized, nowMs: nowMs);
-    _removeDeletedRelationsForEvent(normalized.name,
-        categoryId: normalized.id, isParentEvent: true);
-    for (final sub in {
-      ...normalized.subCategories,
-      ...normalized.hiddenSubCategories,
-    }) {
-      _removeDeletedRelationsForEvent(sub,
-          categoryId: normalized.id, isParentEvent: false);
-    }
-    _markCategoriesChanged();
-    _markCategoriesGiteePending();
-    _invalidateLabelCategoryIdCache(); // 清除缓存
-    _saveData();
-    notifyListeners();
-    return const CategoryMutationResult.success();
-  }
+  CategoryMutationResult addCategoryWithResult(Category category) =>
+      _category.addCategoryWithResult(category);
 
   /// 兼容旧调用方；新代码请使用 [addCategoryWithResult]。
-  bool addCategory(Category category) =>
-      addCategoryWithResult(category).isSuccess;
+  bool addCategory(Category category) => _category.addCategory(category);
 
   /// 返回分类编辑的明确结果。
   CategoryMutationResult updateCategoryWithResult(
@@ -6944,18 +6892,18 @@ class TimeProvider
     final labelRenames = <String, String>{...explicitRenames};
     if (oldCategory.name != normalized.name) {
       labelRenames[oldCategory.name] = normalized.name;
-      _renameDeletedRelationsParent(
+      _category.renameDeletedRelationsParent(
         categoryId,
         oldCategory.name,
         normalized.name,
       );
-      _removeDeletedRelationsForEvent(normalized.name,
+      _category.removeDeletedRelationsForEvent(normalized.name,
           categoryId: categoryId, isParentEvent: true);
     }
     _propagateLabelRenames(categoryId, labelRenames);
     for (final sub in oldActiveSubs.difference(newActiveSubs)) {
       if (!explicitRenames.containsKey(sub)) {
-        _upsertDeletedRelation(
+        _category.upsertDeletedRelation(
           categoryId: categoryId,
           parentName: normalized.name,
           eventName: sub,
@@ -6964,7 +6912,7 @@ class TimeProvider
       }
     }
     for (final sub in newActiveSubs) {
-      _removeDeletedRelationsForEvent(sub,
+      _category.removeDeletedRelationsForEvent(sub,
           categoryId: categoryId, isParentEvent: false);
     }
 
@@ -6985,39 +6933,11 @@ class TimeProvider
   bool updateCategory(int index, Category newCategory) =>
       updateCategoryWithResult(index, newCategory).isSuccess;
 
-  void hideSubCategory(int catIndex, String subCategory) {
-    if (!_allowScheduleMutation()) return;
-    if (catIndex < 0 || catIndex >= _categories.length) return;
-    final cat = _categories[catIndex];
-    _categoryState.hideSub(
-      catIndex,
-      subCategory,
-      nowMs: DateTime.now().millisecondsSinceEpoch,
-    );
-    _removeDeletedRelationsForEvent(subCategory,
-        categoryId: cat.id, isParentEvent: false);
-    _markCategoriesChanged(); // 标记分类为脏
-    _markCategoriesGiteePending();
-    _saveData();
-    notifyListeners();
-  }
+  void hideSubCategory(int catIndex, String subCategory) =>
+      _category.hideSubCategory(catIndex, subCategory);
 
-  void restoreSubCategory(int catIndex, String subCategory) {
-    if (!_allowScheduleMutation()) return;
-    if (catIndex < 0 || catIndex >= _categories.length) return;
-    final cat = _categories[catIndex];
-    _categoryState.restoreSub(
-      catIndex,
-      subCategory,
-      nowMs: DateTime.now().millisecondsSinceEpoch,
-    );
-    _removeDeletedRelationsForEvent(subCategory,
-        categoryId: cat.id, isParentEvent: false);
-    _markCategoriesChanged(); // 标记分类为脏
-    _markCategoriesGiteePending();
-    _saveData();
-    notifyListeners();
-  }
+  void restoreSubCategory(int catIndex, String subCategory) =>
+      _category.restoreSubCategory(catIndex, subCategory);
 
   /// 时间块是否计入目标进度（categoryId + label 双重匹配，兼容旧数据）
   bool slotMatchesTarget(TimeSlot slot, Target target) {
@@ -7044,37 +6964,15 @@ class TimeProvider
   }
 
   /// 根据显示名称解析所属分类 ID（主分类名或子分类名）
-  String? resolveCategoryIdForLabel(String label) {
-    return _labelToCategoryIdMap()[label];
-  }
+  String? resolveCategoryIdForLabel(String label) =>
+      _category.resolveCategoryIdForLabel(label);
 
-  Map<String, String> _labelToCategoryIdMap() {
-    if (_labelCategoryIdCache != null) return _labelCategoryIdCache!;
+  Map<String, String> _labelToCategoryIdMap() =>
+      _category.labelToCategoryIdMap();
 
-    final map = _categoryState.labelIndex();
-    final ambiguous = <String>{};
-    // 缺少父 ID 的旧记录可能属于已删除的同名事件，不能擅自归给存活分类。
-    for (final relation in _effectiveDeletedRelations()) {
-      if (map.containsKey(relation.eventName)) {
-        map.remove(relation.eventName);
-        ambiguous.add(relation.eventName);
-      }
-    }
-    _labelCategoryIdCache = map;
-    return map;
-  }
+  void _invalidateLabelCategoryIdCache() => _category.invalidateCaches();
 
-  void _invalidateLabelCategoryIdCache() {
-    _labelCategoryIdCache = null;
-    _categoryIdMapCache = null;
-  }
-
-  Map<String, Category> _categoryIdMap() {
-    if (_categoryIdMapCache != null) return _categoryIdMapCache!;
-    final map = _categoryState.idIndex();
-    _categoryIdMapCache = map;
-    return map;
-  }
+  Map<String, Category> _categoryIdMap() => _category.categoryIdMap();
 
   void _propagateLabelRenames(String categoryId, Map<String, String> renames) {
     if (renames.isEmpty) return;
@@ -7174,112 +7072,16 @@ class TimeProvider
     _invalidateStatisticsCache();
   }
 
-  void _upsertDeletedRelation({
-    required String categoryId,
-    required String parentName,
-    required String eventName,
-    required bool isParentEvent,
-    int? deletedAt,
-  }) {
-    if (categoryId.isEmpty || parentName.isEmpty || eventName.isEmpty) {
-      return;
-    }
-    final relation = DeletedEventRelation(
-      categoryId: categoryId,
-      parentName: parentName,
-      eventName: eventName,
-      isParentEvent: isParentEvent,
-      deletedAt: deletedAt ?? DateTime.now().millisecondsSinceEpoch,
-    );
-    final index = _deletedRelations.indexWhere(
-      (existing) =>
-          existing.categoryId == categoryId &&
-          existing.eventName == eventName &&
-          existing.isParentEvent == isParentEvent,
-    );
-    if (index == -1) {
-      _deletedRelations.add(relation);
-    } else {
-      _deletedRelations[index] = relation;
-    }
-  }
-
-  bool _removeDeletedRelationsForEvent(String eventName,
-      {required String categoryId, required bool isParentEvent}) {
-    final before = _deletedRelations.length;
-    _deletedRelations.removeWhere((relation) =>
-        relation.categoryId == categoryId &&
-        relation.eventName == eventName &&
-        relation.isParentEvent == isParentEvent);
-    return before != _deletedRelations.length;
-  }
-
-  bool _relationIsLive(DeletedEventRelation relation) {
-    final category = _categoryIdMap()[relation.categoryId];
-    if (category == null) return false;
-    if (relation.isParentEvent) return category.name == relation.eventName;
-    return category.subCategories.contains(relation.eventName) ||
-        category.hiddenSubCategories.contains(relation.eventName);
-  }
-
-  bool _removeDeletedRelationsForLiveLabels() {
-    final before = _deletedRelations.length;
-    _deletedRelations.removeWhere(_relationIsLive);
-    return before != _deletedRelations.length;
-  }
-
-  void _renameDeletedRelationsParent(
-      String categoryId, String oldName, String newName) {
-    for (var i = 0; i < _deletedRelations.length; i++) {
-      final relation = _deletedRelations[i];
-      if (relation.categoryId != categoryId) continue;
-      _deletedRelations[i] = relation.copyWith(
-        parentName: newName,
-        eventName: relation.isParentEvent && relation.eventName == oldName
-            ? newName
-            : relation.eventName,
-      );
-    }
-  }
-
-  Set<String> _liveCategoryLabels() {
-    final labels = <String>{};
-    for (final category in _categories) {
-      labels.add(category.name);
-      labels.addAll(category.subCategories);
-      labels.addAll(category.hiddenSubCategories);
-    }
-    return labels;
-  }
-
   /// 已删除事件关系（只本地持久化 + 进备份，不写远端分类文档）。
   @visibleForTesting
   List<DeletedEventRelation> get deletedEventRelations =>
-      List.unmodifiable(_deletedRelations);
+      List.unmodifiable(_domain.deletedRelations);
 
-  List<DeletedEventRelation> _effectiveDeletedRelations() {
-    return _deletedRelations
-        .where((relation) => !_relationIsLive(relation))
-        .toList(growable: false);
-  }
+  List<DeletedEventRelation> _effectiveDeletedRelations() =>
+      _category.effectiveDeletedRelations();
 
-  Set<String> _effectiveDeletedLabels() {
-    return _effectiveDeletedRelations()
-        .map((relation) => relation.eventName)
-        .toSet();
-  }
-
-  bool isDeletedEventName(String eventName) {
-    if (eventName == deletedCategoryName) return true;
-    if (_liveCategoryLabels().contains(eventName)) return false;
-    if (_effectiveDeletedLabels().contains(eventName)) return true;
-    final index =
-        EventAttributionIndex(_categories, _effectiveDeletedRelations());
-    return _days.days.any((slots) => slots.any((slot) =>
-        slot.recorded &&
-        slot.label == eventName &&
-        index.resolve(eventName, slot.categoryId).deleted != null));
-  }
+  bool isDeletedEventName(String eventName) =>
+      _category.isDeletedEventName(eventName);
 
   static String _categoryLabelKey(String value) => categoryLabelKey(value);
 
@@ -8146,7 +7948,7 @@ class TimeProvider
     }
     _invalidateLabelCategoryIdCache();
     _migrateToCategoryIds();
-    if (_removeDeletedRelationsForLiveLabels()) {
+    if (_category.removeDeletedRelationsForLiveLabels()) {
       _categoriesDirty = true;
     }
     // 身份切换（含失败回滚）与备份恢复都会整体换掉 _days，而小组件的
@@ -8175,7 +7977,7 @@ class TimeProvider
       subCategories: [...toCat.subCategories, subName],
       updatedAt: nowMs,
     );
-    _removeDeletedRelationsForEvent(subName,
+    _category.removeDeletedRelationsForEvent(subName,
         categoryId: toCategoryId, isParentEvent: false);
 
     // 2. 更新所有相关时间块的 categoryId
@@ -8216,49 +8018,16 @@ class TimeProvider
   }
 
   @override
-  void reorderCategories(int oldIndex, int newIndex) {
-    if (!_allowScheduleMutation()) return;
-    // 只允许在未归档前缀内换位；归档区固定排在末尾，不参与排序。
-    // 排序不改变分类自身时间戳，但需更新文档时间戳以传播顺序。
-    final moved = _categoryState.reorder(
-      oldIndex,
-      newIndex,
-      nowMs: DateTime.now().millisecondsSinceEpoch,
-    );
-    if (!moved) return;
-    _markCategoriesChanged(); // 标记分类为脏
-    _markCategoriesGiteePending();
-    notifyListeners();
-    _saveData();
-  }
+  void reorderCategories(int oldIndex, int newIndex) =>
+      _category.reorderCategories(oldIndex, newIndex);
 
   /// 归档/恢复一个父事件。
   ///
   /// 归档只改分类标记：子事件跟随父事件一起从首页收起，但分类仍留在
   /// [_categories] 里参与归属解析和统计，所以历史记录不会落进「临时」。
   /// 不写删除墓碑、不删删除关系、不联动打卡目标。
-  bool setCategoryArchived(String categoryId, bool archived) {
-    if (!_allowScheduleMutation()) return false;
-    final index =
-        _categories.indexWhere((category) => category.id == categoryId);
-    if (index < 0) return false;
-    final category = _categories[index];
-    if (isReservedCategoryLabel(category.name)) return false;
-    if (category.archived == archived) return true;
-
-    _categoryState.setArchivedAt(
-      index,
-      archived,
-      nowMs: DateTime.now().millisecondsSinceEpoch,
-    );
-
-    _markCategoriesChanged();
-    _markCategoriesGiteePending();
-    _invalidateLabelCategoryIdCache();
-    _saveData();
-    notifyListeners();
-    return true;
-  }
+  bool setCategoryArchived(String categoryId, bool archived) =>
+      _category.setCategoryArchived(categoryId, archived);
 
   /// 删除分类并返回撤销快照：被阻塞、索引无效或保留分类时返回 null，
   /// 供 UI 判断要不要给删除反馈，并在提示条撤销时恢复。
@@ -8277,7 +8046,7 @@ class TimeProvider
         .where((relation) => relation.categoryId == categoryId)
         .toList();
 
-    _upsertDeletedRelation(
+    _category.upsertDeletedRelation(
       categoryId: categoryId,
       parentName: category.name,
       eventName: category.name,
@@ -8288,7 +8057,7 @@ class TimeProvider
       ...category.subCategories,
       ...category.hiddenSubCategories,
     }) {
-      _upsertDeletedRelation(
+      _category.upsertDeletedRelation(
         categoryId: categoryId,
         parentName: category.name,
         eventName: sub,
@@ -8560,13 +8329,7 @@ class TimeProvider
         includeDeleted: includeDeleted,
       );
 
-  Category? findCategoryById(String? id) {
-    if (id == null || id.isEmpty) return null;
-    for (final cat in _categories) {
-      if (cat.id == id) return cat;
-    }
-    return null;
-  }
+  Category? findCategoryById(String? id) => _category.findCategoryById(id);
 
   /// 可搜索的事件名称：分类、子分类及历史记录中出现过的 label
   List<String> getSearchableLabels() {

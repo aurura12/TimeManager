@@ -26,6 +26,9 @@ class ScheduleDomainState {
   /// 用户在 App 内删除的 Google 日历导入（按日期），不再自动拉回。
   final Map<String, Set<String>> ignoredCalendarImports = {};
 
+  /// 分类列表的结构版本号，UI 用它判断是否需要重建侧栏。
+  int categoriesRevision = 0;
+
   /// 标签 → 分类 id、分类 id → 分类对象的缓存，改动分类结构时失效。
   Map<String, String>? labelCategoryIdCache;
   Map<String, Category>? categoryIdMapCache;
