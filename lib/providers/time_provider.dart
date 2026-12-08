@@ -75,6 +75,7 @@ import 'controllers/statistics_controller.dart';
 import 'controllers/schedule_edit_effects.dart';
 import 'controllers/schedule_edit_controller.dart';
 import 'identity_coordinator.dart';
+import 'sync_coordinator.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -432,6 +433,7 @@ class TimeProvider
 
   /// 身份数据与切换时序由协调器持有，下面保留同名桥接，门面其它逻辑不必改写。
   late final ScheduleIdentityCoordinator _identity;
+  late final ScheduleSyncCoordinator _syncCoordinator;
   bool get _scheduleIdentityMutationInProgress =>
       _identity.mutationInProgress;
   int get _googleSyncGeneration => _identity.googleSyncGeneration;
@@ -676,6 +678,15 @@ class TimeProvider
   String _identityDataKey(String baseKey) => _identity.identityDataKey(baseKey);
 
   Future<void> setScheduleUser(DiaryKind kind) => _identity.setScheduleUser(kind);
+
+  Future<void> onAppBackgrounded() => _syncCoordinator.onAppBackgrounded();
+
+  Future<void> onAppResumed() => _syncCoordinator.onAppResumed();
+
+  Future<SyncOperationResult> syncModuleForCenter(SyncModule module) =>
+      _syncCoordinator.syncModuleForCenter(module);
+
+  Future<void> syncAll() => _syncCoordinator.syncAll();
 
   Future<bool> setGoogleCalendarSyncEnabled(bool enabled) =>
       _identity.setGoogleCalendarSyncEnabled(enabled);
@@ -1090,6 +1101,83 @@ class TimeProvider
       identityModePlatformOverride: _identityModePlatformOverride,
       googleCalendarSyncPlatformOverride: _googleCalendarSyncPlatformOverride,
       googleCalendarSignedInOverride: _googleCalendarSignedInOverride,
+    );
+    _syncCoordinator = ScheduleSyncCoordinator(
+      ScheduleSyncEffects(
+        initialLoadFinished: () => _isInitialLoadFinished,
+        scheduleUserLoadFinished: () => _scheduleUserLoadFinished,
+        initializationFailed: () => _initializationFailed,
+        initializationFailureMessage: () => _initializationFailureMessage,
+        isDisposed: () => _isDisposed,
+        identityMutationInProgress: () => _scheduleIdentityMutationInProgress,
+        remoteViewTransitionInProgress: () =>
+            _remoteViewTransitionInProgress,
+        remoteViewEnabled: () => _remoteViewEnabled,
+        hasScheduleSyncInFlight: () => _hasScheduleSyncInFlight,
+        overwriteJournalCleanupPending: () =>
+            _scheduleOverwriteJournalCleanupPending,
+        hasSelectedScheduleUser: () => _hasSelectedScheduleUser,
+        googleCalendarSyncEnabled: () => googleCalendarSyncEnabled,
+        googleSignedIn: () => _isGoogleCalendarSignedIn,
+        isDesktop: () => isDesktopPlatform,
+        currentDateKey: () => _getDateKey(_currentDate),
+        scheduleUserCode: () => _scheduleUser.code,
+        pendingGoogleDates: () => pendingGoogleSyncDates,
+        giteeDatesForSync: (currentKey) => PendingSyncState.orderDates(
+          {...pendingGiteeSyncDates, currentKey},
+          priorityDate: currentKey,
+        ),
+        hasPendingCategories: () => hasPendingCategoriesGiteeUpload,
+        hasPendingTargets: () => hasPendingTargetsGiteeUpload,
+        appForeground: () => _isAppForeground,
+        setAppForeground: (value) => _isAppForeground = value,
+        backgroundFlushOwed: () => _backgroundFlushOwed,
+        setBackgroundFlushOwed: (value) => _backgroundFlushOwed = value,
+        autoRefreshInFlight: () => _scheduleAutoRefreshInFlight,
+        stopAutoRefreshTimer: _stopScheduleAutoRefreshTimer,
+        ensureAutoRefreshTimer: _ensureScheduleAutoRefreshTimer,
+        advanceToTodayIfNeeded: () => advanceToTodayIfNeeded(),
+        refreshHomeWidget: _refreshHomeWidget,
+        refreshSchedulesFromRemote: () async {
+          await refreshSchedulesFromRemoteInBackground();
+        },
+        pullCategories: ({force = false}) async {
+          await pullCategoriesFromGitee(force: force);
+        },
+        requeueFeishuRetries: () => _feishuQueue.requeueRetriesAndFlush(),
+        saveData: _saveData,
+        flushPendingGitee: _flushPendingScheduleGiteeSync,
+        cancelScheduleGiteeTimer: () {
+          _scheduleGiteeTimer?.cancel();
+          _scheduleGiteeTimer = null;
+        },
+        cancelCategoriesGiteeTimer: () {
+          _categoriesGiteeTimer?.cancel();
+          _categoriesGiteeTimer = null;
+        },
+        cancelTargetsGiteeTimer: () {
+          _targetsGiteeTimer?.cancel();
+          _targetsGiteeTimer = null;
+        },
+        cancelGoogleDebounce: () {
+          _debounceTimer?.cancel();
+          _debounceTimer = null;
+        },
+        syncAllSchedules: syncAllSchedulesToGitee,
+        syncCategories: _syncCategoriesToGitee,
+        pullCategoriesResult: _pullCategoriesFromGiteeResult,
+        syncTargets: _syncTargetsToGitee,
+        pullTargets: _pullTargetsFromGitee,
+        syncScheduleDay: ({dateKey}) => syncScheduleToGitee(dateKey: dateKey),
+        syncAllPendingGoogle: synchronizeAllPendingCalendars,
+        syncGoogle: synchronizeCalendar,
+        addCenterOwned: _centerOwnedReportingModules.add,
+        removeCenterOwned: _centerOwnedReportingModules.remove,
+        addStatus: _reporter.addStatus,
+        setTargetsPending: () => _targetsGiteePending = true,
+        setTargetsUserCode: (code) => _targetsUserCode = code,
+        reportError: _recordAppError,
+      ),
     );
     _categoryHistoryLookup = ScheduleCategoryHistoryLookup(
       days: _days,
@@ -4902,228 +4990,6 @@ class TimeProvider
   }
 
   /// 应用切到后台：取消防抖计时、立即把本地数据与待同步标记写入磁盘
-  Future<void> onAppBackgrounded() async {
-    // 停轮询必须放在守卫之前：切后台时若正处于远程视图或提交清理中，
-    // 下面的提前返回会让定时器继续唤醒，等于没有后台停止。
-    // 同时置前台标志，阻止切后台之后才跑完的初始化/身份切换把定时器装回来。
-    _isAppForeground = false;
-    _stopScheduleAutoRefreshTimer();
-    if (!_isInitialLoadFinished ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled) {
-      return;
-    }
-    _debounceTimer?.cancel();
-    _debounceTimer = null;
-    _scheduleGiteeTimer?.cancel();
-    _scheduleGiteeTimer = null;
-    // 本地保存先完成，不能让网络等待延长普通编辑的防抖窗口。
-    await _saveData();
-    // 这次补推是有意的，必须真的执行：先等正在跑的轮询释放同步锁（最多 5 秒）。
-    // 超时或仍被占用就记成"欠一次后台补推"，由轮询收尾补做，不会丢。
-    _backgroundFlushOwed = true;
-    final inFlight = _scheduleAutoRefreshInFlight;
-    if (inFlight != null) {
-      await inFlight.timeout(const Duration(seconds: 5),
-          onTimeout: () => false);
-    }
-    if (await _flushPendingScheduleGiteeSync()) {
-      _backgroundFlushOwed = false;
-    }
-    if (_initializationFailed || _scheduleOverwriteJournalCleanupPending) {
-      return;
-    }
-    await _saveData();
-  }
-
-  /// 应用回到前台：先起自动刷新定时器并立即检查一次日程，再在冷却时间外刷新分类。
-  /// 日程必须排在分类之前——[_hasScheduleSyncInFlight] 含分类同步标志，
-  /// 顺序反过来会让日程刷新被自己的守卫挡掉。
-  Future<void> onAppResumed() async {
-    // 先把前台标志置回来，否则下面的刷新会被自己的前台守卫挡掉。
-    _isAppForeground = true;
-    if (!_isInitialLoadFinished ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed ||
-        _isDisposed) {
-      return;
-    }
-    // 后台过夜后回到前台：仍停留在“今天”的话直接推进到新的一天，
-    // 后面的日程刷新才会落在正确的可见日期上。
-    final advancedToToday = advanceToTodayIfNeeded();
-    _ensureScheduleAutoRefreshTimer();
-    // 同一天回前台不会经过 goToDate，这里补一次刷新，让小组件的 now 线与
-    // 「当前」跟上；跨日的刷新已由 goToDate 内部完成。身份切换进行中不刷，
-    // 等 _loadData 收尾后再写，避免先落一份旧身份的数据。
-    if (!advancedToToday && !_scheduleIdentityMutationInProgress) {
-      await _refreshHomeWidget();
-    }
-    await refreshSchedulesFromRemoteInBackground();
-    if (_isDisposed || _initializationFailed) return;
-    await pullCategoriesFromGitee();
-    // 切后台时被取消的飞书推送、以及上一轮失败待重试的日期，回前台补一次。
-    // 放在日程拉取之后：这样补推用的是刚合并过的本地数据。
-    _feishuQueue.requeueRetriesAndFlush();
-  }
-
-  /// 统一同步：始终同步到 Gitee，若开启 Google 日历同步则同时同步 Google。
-  ///
-  /// 同步中心使用这个按模块的包装入口。底层同步实现仍由本 Provider
-  /// 持有，因而能复用已有锁、pending 日期和远端合并逻辑。
-  Future<SyncOperationResult> syncModuleForCenter(SyncModule module) async {
-    // 由同步中心发起的同步，结果由控制器统一上报；这里的内部入口不再
-    // 重复上报，否则同一次失败会被记两次。
-    _centerOwnedReportingModules.add(module);
-    try {
-      return await _syncModuleForCenterInternal(module);
-    } finally {
-      _centerOwnedReportingModules.remove(module);
-    }
-  }
-
-  Future<SyncOperationResult> _syncModuleForCenterInternal(
-    SyncModule module,
-  ) async {
-    if (!_isInitialLoadFinished || !_scheduleUserLoadFinished) {
-      return const SyncOperationResult.offline('本地同步状态仍在准备，请稍后重试');
-    }
-    if (_initializationFailed) {
-      return SyncOperationResult.offline(
-        _initializationFailureMessage ?? '本地数据未准备好，暂时无法同步',
-      );
-    }
-    if (_isDisposed) {
-      return const SyncOperationResult.failed('同步服务已结束，请重新打开应用');
-    }
-    if (module == SyncModule.googleCalendar && !googleCalendarSyncEnabled) {
-      return const SyncOperationResult.disabled('Google 日历同步已关闭');
-    }
-    if (module == SyncModule.googleCalendar && !_isGoogleCalendarSignedIn) {
-      return const SyncOperationResult.offline('Google 日历尚未连接，联网并重新连接后再试');
-    }
-    if (module == SyncModule.schedule && _remoteViewEnabled) {
-      return const SyncOperationResult.skipped('远程视图下不推送');
-    }
-    if (!_hasSelectedScheduleUser) {
-      return const SyncOperationResult.offline('请先在“我的”中选择身份后再同步');
-    }
-    if (_hasScheduleSyncInFlight) {
-      return const SyncOperationResult.busy('已有同步任务正在进行，请稍后再试');
-    }
-
-    try {
-      switch (module) {
-        case SyncModule.schedule:
-          _scheduleGiteeTimer?.cancel();
-          _scheduleGiteeTimer = null;
-          return await syncAllSchedulesToGitee() ??
-              const SyncOperationResult.skipped('日程同步未执行，请稍后重试');
-        case SyncModule.categories:
-          _categoriesGiteeTimer?.cancel();
-          _categoriesGiteeTimer = null;
-          if (hasPendingCategoriesGiteeUpload) {
-            return await _syncCategoriesToGitee() ??
-                const SyncOperationResult.skipped('分类同步未执行，请稍后重试');
-          }
-          final result = await _pullCategoriesFromGiteeResult(force: true);
-          if (result == null) {
-            return const SyncOperationResult.skipped('分类同步未执行，请稍后重试');
-          }
-          if (result.succeeded && hasPendingCategoriesGiteeUpload) {
-            return const SyncOperationResult.pending(
-              '分类已拉取，但仍有修复内容待上传',
-              pendingUploadCount: 1,
-            );
-          }
-          return result;
-        case SyncModule.targets:
-          final hadPending = hasPendingTargetsGiteeUpload;
-          _targetsGiteeTimer?.cancel();
-          _targetsGiteeTimer = null;
-          if (hadPending) {
-            // 目标待上传标记此前只存在内存中。若应用在防抖或失败后重启，
-            // 真实待处理事实来自状态中心；把它恢复为本次写入队列，确保
-            // “全部重试”不会只拉取而不上传。
-            _targetsGiteePending = true;
-            _targetsUserCode = _scheduleUser.code;
-            return await _syncTargetsToGitee();
-          }
-          return await _pullTargetsFromGitee();
-        case SyncModule.diary:
-        case SyncModule.wakeUp:
-        case SyncModule.travel:
-        case SyncModule.checkIn:
-          return const SyncOperationResult.failed('该模块由同步中心服务处理');
-        case SyncModule.googleCalendar:
-          if (pendingGoogleSyncDates.isNotEmpty) {
-            return await synchronizeAllPendingCalendars() ??
-                const SyncOperationResult.skipped(
-                  'Google 日历同步未执行，请稍后重试',
-                );
-          } else {
-            return await synchronizeCalendar() ??
-                const SyncOperationResult.skipped(
-                  'Google 日历同步未执行，请稍后重试',
-                );
-          }
-      }
-    } catch (e, stackTrace) {
-      _recordAppError('同步中心${module.label}同步失败', e, stackTrace);
-      return SyncOperationResult.failed('同步失败：$e');
-    }
-  }
-
-  Future<void> syncAll() async {
-    if (!_isInitialLoadFinished ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed ||
-        _isDisposed ||
-        _scheduleIdentityMutationInProgress ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled) {
-      return;
-    }
-    await pullCategoriesFromGitee(force: true);
-    if (_isDisposed ||
-        _scheduleIdentityMutationInProgress ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled) {
-      return;
-    }
-    if (isDesktopPlatform) {
-      _scheduleGiteeTimer?.cancel();
-      _scheduleGiteeTimer = null;
-      await syncAllSchedulesToGitee();
-      return;
-    }
-    // 保持当天优先，随后处理其他待同步日期。
-    _scheduleGiteeTimer?.cancel();
-    _scheduleGiteeTimer = null;
-    final currentKey = _getDateKey(_currentDate);
-    final giteeDates = PendingSyncState.orderDates(
-      {...pendingGiteeSyncDates, currentKey},
-      priorityDate: currentKey,
-    );
-    for (final dateKey in giteeDates) {
-      if (_initializationFailed ||
-          _scheduleOverwriteJournalCleanupPending ||
-          _remoteViewTransitionInProgress ||
-          _remoteViewEnabled) {
-        return;
-      }
-      await syncScheduleToGitee(dateKey: dateKey);
-    }
-
-    // 若开启了 Google 日历同步则同步所有 Google 待同步日期。
-    if (googleCalendarSyncEnabled) {
-      await synchronizeAllPendingCalendars();
-    }
-  }
 
   // 合并后的同步方法
   // delay: true 表示自动同步（带防抖），false 表示手动同步（立即执行）

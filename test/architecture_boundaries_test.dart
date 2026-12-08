@@ -302,6 +302,26 @@ void main() {
     );
   });
 
+  test('同步入口编排由协调器持有，门面只转发', () {
+    final facade = File('lib/providers/time_provider.dart').readAsStringSync();
+    expect(
+      facade,
+      isNot(contains('Future<void> onAppBackgrounded() async {')),
+      reason: '前后台补推与同步分发应留在 ScheduleSyncCoordinator',
+    );
+    expect(facade, contains('ScheduleSyncCoordinator'));
+
+    final coordinator = File(
+      'lib/providers/sync_coordinator.dart',
+    ).readAsStringSync();
+    expect(coordinator, contains('syncModuleForCenter'));
+    expect(
+      coordinator,
+      isNot(contains('time_provider.dart')),
+      reason: '协调器不得反向依赖门面，同步实现走 effects',
+    );
+  });
+
   test('日程编辑 controller 不自带通知通道', () {
     final controller = File(
       'lib/providers/controllers/schedule_edit_controller.dart',
