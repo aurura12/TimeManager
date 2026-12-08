@@ -24,7 +24,7 @@ import 'package:time_manager/providers/controllers/diary_session_controller.dart
     },
     setDirty: (value) {
       dirty = value;
-      calls.add('setDirty:' + value.toString());
+      calls.add('setDirty:$value');
     },
     savePreferredKind: (kind) async => calls.add('preferred:' + kind.code),
     refreshRemote: () => calls.add('refresh'),

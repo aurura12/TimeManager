@@ -785,7 +785,7 @@ class TimeProvider
 
   @override
   Future<bool> setGoogleCalendarSyncEnabled(bool enabled) =>
-      _identity.setGoogleCalendarSyncEnabled(enabled);
+      _identity.googleSettings.setGoogleCalendarSyncEnabled(enabled);
 
   /// 身份切换时停掉所有旧身份的定时任务与待同步欠账。
   void _invalidateIdentityScopedOperations() {

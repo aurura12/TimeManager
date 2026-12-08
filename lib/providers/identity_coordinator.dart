@@ -346,209 +346,6 @@ class ScheduleIdentityCoordinator {
     }
   }
 
-  Future<bool> setGoogleCalendarSyncEnabled(bool enabled) async {
-    if (usesMobileFlow) {
-      return enabled
-          ? _enableMobileGoogleIdentity()
-          : _disableMobileGoogleIdentity();
-    }
-    if (!effects.allowScheduleMutation() || !supportsGoogleSync) return false;
-    if (googleSyncEnabled == enabled) return true;
-    googleSyncEnabled = enabled;
-    if (!enabled) {
-      googleSyncGeneration++;
-      effects.cancelGoogleDebounce();
-      effects.addStatus('Google 日历同步已关闭');
-    }
-    final prefs = await effects.store();
-    if (!effects.isScheduleReady() ||
-        effects.overwriteJournalCleanupPending()) {
-      return false;
-    }
-    if (!await prefs.setBool(AppIdentityService.legacySyncKey, enabled) ||
-        !effects.isScheduleReady() ||
-        effects.overwriteJournalCleanupPending()) {
-      googleSyncEnabled = !enabled;
-      return false;
-    }
-    effects.notify();
-    if (enabled && !effects.initializationFailed()) {
-      unawaited(restoreGoogleInBackground());
-    }
-    return true;
-  }
-
-  Future<bool> _enableMobileGoogleIdentity() async {
-    if (!effects.allowScheduleIdentityMutation() || !supportsGoogleSync) {
-      return false;
-    }
-    if (mode == AppIdentityMode.google &&
-        canSyncToGoogle &&
-        hasSelectedUser &&
-        GoogleCalendarService.isSignedIn) {
-      return true;
-    }
-
-    mutationInProgress = true;
-    final prefs = await effects.store();
-    final previousModeCode = prefs.getString(AppIdentityService.modeKey);
-    final previousSyncEnabled = prefs.getBool(AppIdentityService.legacySyncKey);
-    final previousScheduleUserCode = prefs.getString(scheduleUserKey);
-    final previousManualKind = AppIdentityService.manualKind;
-    final previousMode = mode;
-    final previousIdentityCode = localCode;
-    final previousGoogleIdentityId = googleId;
-    final previousScheduleUser = user;
-    final previousHasSelected = hasSelectedUser;
-    final previousGoogleSyncEnabled = googleSyncEnabled;
-    var persistenceChanged = false;
-    var acceptedGoogleLogin = false;
-    var committed = false;
-    try {
-      if (localCode != null && !await effects.saveData()) return false;
-
-      final account = await GoogleCalendarService.login(requireKnownUser: true);
-      if (account == null) return false;
-      final googleUser = GoogleCalendarUser.fromAccount(account);
-      final resolved = AppIdentityResolver.google(googleUser);
-      if (resolved == null) {
-        await GoogleCalendarService.logout(clearManualIdentity: false);
-        effects.addScheduleStatus('该 Google 账号未绑定到乖乖或晶晶');
-        return false;
-      }
-      acceptedGoogleLogin = true;
-
-      if (!await AppIdentityService.setMode(AppIdentityMode.google) ||
-          !await prefs.setBool(AppIdentityService.legacySyncKey, true)) {
-        persistenceChanged = true;
-        throw StateError('无法保存 Google 身份设置');
-      }
-      persistenceChanged = true;
-
-      effects.invalidateIdentityScopedOperations();
-      effects.clearLoadedIdentityData();
-      mode = AppIdentityMode.google;
-      localCode = resolved.person.code;
-      googleId = googleUser.id;
-      user = resolved.person;
-      hasSelectedUser = true;
-      await persistence.migrateLegacyDataToNamespace(prefs);
-      await effects.loadData();
-      committed = true;
-      AppIdentityService.notifyChanged();
-      if (!effects.isDisposed()) effects.notify();
-      return true;
-    } catch (e, stackTrace) {
-      debugPrint('开启 Google 身份失败: $e');
-      effects.reportError('开启 Google 身份失败', e, stackTrace);
-      return false;
-    } finally {
-      if (!committed && acceptedGoogleLogin && !effects.isDisposed()) {
-        await GoogleCalendarService.logout(clearManualIdentity: false);
-      }
-      if (!committed && persistenceChanged && !effects.isDisposed()) {
-        await persistence.restoreIdentityPersistence(
-          prefs,
-          previousModeCode: previousModeCode,
-          previousSyncEnabled: previousSyncEnabled,
-          previousManualKind: previousManualKind,
-          previousScheduleUserCode: previousScheduleUserCode,
-        );
-        mode = previousMode;
-        localCode = previousIdentityCode;
-        googleId = previousGoogleIdentityId;
-        user = previousScheduleUser;
-        hasSelectedUser = previousHasSelected;
-        googleSyncEnabled = previousGoogleSyncEnabled;
-        effects.invalidateIdentityScopedOperations();
-        effects.clearLoadedIdentityData();
-        await effects.loadData();
-        AppIdentityService.notifyChanged();
-        if (!effects.isDisposed()) effects.notify();
-      }
-      mutationInProgress = false;
-      if (committed && !effects.isDisposed()) {
-        effects.pullIdentityScopedRemoteData();
-      }
-    }
-  }
-
-  Future<bool> _disableMobileGoogleIdentity() async {
-    if (!effects.allowScheduleIdentityMutation() || !supportsGoogleSync) {
-      return false;
-    }
-    if (mode == AppIdentityMode.manual && !canSyncToGoogle) return true;
-
-    mutationInProgress = true;
-    final prefs = await effects.store();
-    final previousModeCode = prefs.getString(AppIdentityService.modeKey);
-    final previousSyncEnabled = prefs.getBool(AppIdentityService.legacySyncKey);
-    final previousScheduleUserCode = prefs.getString(scheduleUserKey);
-    final previousManualKind = AppIdentityService.manualKind;
-    final previousMode = mode;
-    final previousIdentityCode = localCode;
-    final previousGoogleIdentityId = googleId;
-    final previousScheduleUser = user;
-    final previousHasSelected = hasSelectedUser;
-    final previousGoogleSyncEnabled = googleSyncEnabled;
-    var persistenceChanged = false;
-    var committed = false;
-    try {
-      if (localCode != null && !await effects.saveData()) return false;
-
-      if (!await AppIdentityService.setMode(AppIdentityMode.manual) ||
-          !await prefs.setBool(AppIdentityService.legacySyncKey, false)) {
-        persistenceChanged = true;
-        throw StateError('无法保存手动身份设置');
-      }
-      persistenceChanged = true;
-
-      final manualKind = AppIdentityService.manualKind;
-      effects.invalidateIdentityScopedOperations();
-      effects.clearLoadedIdentityData();
-      mode = AppIdentityMode.manual;
-      localCode = manualKind?.code;
-      googleId = null;
-      user = manualKind ?? DiaryKind.g;
-      hasSelectedUser = manualKind != null;
-      await persistence.migrateLegacyDataToNamespace(prefs);
-      await effects.loadData();
-      committed = true;
-      AppIdentityService.notifyChanged();
-      if (!effects.isDisposed()) effects.notify();
-      return true;
-    } catch (e, stackTrace) {
-      debugPrint('关闭 Google 身份失败: $e');
-      effects.reportError('关闭 Google 身份失败', e, stackTrace);
-      return false;
-    } finally {
-      if (!committed && persistenceChanged && !effects.isDisposed()) {
-        await persistence.restoreIdentityPersistence(
-          prefs,
-          previousModeCode: previousModeCode,
-          previousSyncEnabled: previousSyncEnabled,
-          previousManualKind: previousManualKind,
-          previousScheduleUserCode: previousScheduleUserCode,
-        );
-        mode = previousMode;
-        localCode = previousIdentityCode;
-        googleId = previousGoogleIdentityId;
-        user = previousScheduleUser;
-        hasSelectedUser = previousHasSelected;
-        googleSyncEnabled = previousGoogleSyncEnabled;
-        effects.invalidateIdentityScopedOperations();
-        effects.clearLoadedIdentityData();
-        await effects.loadData();
-        AppIdentityService.notifyChanged();
-        if (!effects.isDisposed()) effects.notify();
-      }
-      mutationInProgress = false;
-      if (committed && !effects.isDisposed()) {
-        effects.pullIdentityScopedRemoteData();
-      }
-    }
-  }
-
   Future<void> handleGoogleAuthStateChanged() async {
     if (effects.isDisposed()) return;
     await AppIdentityService.load();
@@ -711,6 +508,9 @@ class ScheduleIdentityCoordinator {
     }
   }
 
+  late final GoogleSettingsCoordinator googleSettings =
+      GoogleSettingsCoordinator(owner: this);
+
   late final IdentityPersistenceCoordinator persistence =
       IdentityPersistenceCoordinator(owner: this);
 }
@@ -799,6 +599,220 @@ class IdentityPersistenceCoordinator {
     }
     if (copiedAll) {
       await prefs.setBool(ScheduleIdentityCoordinator.legacyIdentityDataMigratedKey, true);
+    }
+  }
+}
+
+
+/// Google 日历同步开关的开启 / 关闭流程。
+///
+/// 只处理「开关 + 移动端 Google 身份启停」，登录态变化与后台恢复仍在
+/// [ScheduleIdentityCoordinator]；状态通过 owner 读写，不复制。
+class GoogleSettingsCoordinator {
+  GoogleSettingsCoordinator({required this.owner});
+
+  final ScheduleIdentityCoordinator owner;
+
+  Future<bool> setGoogleCalendarSyncEnabled(bool enabled) async {
+    if (owner.usesMobileFlow) {
+      return enabled
+          ? _enableMobileGoogleIdentity()
+          : _disableMobileGoogleIdentity();
+    }
+    if (!owner.effects.allowScheduleMutation() || !owner.supportsGoogleSync) return false;
+    if (owner.googleSyncEnabled == enabled) return true;
+    owner.googleSyncEnabled = enabled;
+    if (!enabled) {
+      owner.googleSyncGeneration++;
+      owner.effects.cancelGoogleDebounce();
+      owner.effects.addStatus('Google 日历同步已关闭');
+    }
+    final prefs = await owner.effects.store();
+    if (!owner.effects.isScheduleReady() ||
+        owner.effects.overwriteJournalCleanupPending()) {
+      return false;
+    }
+    if (!await prefs.setBool(AppIdentityService.legacySyncKey, enabled) ||
+        !owner.effects.isScheduleReady() ||
+        owner.effects.overwriteJournalCleanupPending()) {
+      owner.googleSyncEnabled = !enabled;
+      return false;
+    }
+    owner.effects.notify();
+    if (enabled && !owner.effects.initializationFailed()) {
+      unawaited(owner.restoreGoogleInBackground());
+    }
+    return true;
+  }
+
+  Future<bool> _enableMobileGoogleIdentity() async {
+    if (!owner.effects.allowScheduleIdentityMutation() || !owner.supportsGoogleSync) {
+      return false;
+    }
+    if (owner.mode == AppIdentityMode.google &&
+        owner.canSyncToGoogle &&
+        owner.hasSelectedUser &&
+        GoogleCalendarService.isSignedIn) {
+      return true;
+    }
+
+    owner.mutationInProgress = true;
+    final prefs = await owner.effects.store();
+    final previousModeCode = prefs.getString(AppIdentityService.modeKey);
+    final previousSyncEnabled = prefs.getBool(AppIdentityService.legacySyncKey);
+    final previousScheduleUserCode = prefs.getString(ScheduleIdentityCoordinator.scheduleUserKey);
+    final previousManualKind = AppIdentityService.manualKind;
+    final previousMode = owner.mode;
+    final previousIdentityCode = owner.localCode;
+    final previousGoogleIdentityId = owner.googleId;
+    final previousScheduleUser = owner.user;
+    final previousHasSelected = owner.hasSelectedUser;
+    final previousGoogleSyncEnabled = owner.googleSyncEnabled;
+    var persistenceChanged = false;
+    var acceptedGoogleLogin = false;
+    var committed = false;
+    try {
+      if (owner.localCode != null && !await owner.effects.saveData()) return false;
+
+      final account = await GoogleCalendarService.login(requireKnownUser: true);
+      if (account == null) return false;
+      final googleUser = GoogleCalendarUser.fromAccount(account);
+      final resolved = AppIdentityResolver.google(googleUser);
+      if (resolved == null) {
+        await GoogleCalendarService.logout(clearManualIdentity: false);
+        owner.effects.addScheduleStatus('该 Google 账号未绑定到乖乖或晶晶');
+        return false;
+      }
+      acceptedGoogleLogin = true;
+
+      if (!await AppIdentityService.setMode(AppIdentityMode.google) ||
+          !await prefs.setBool(AppIdentityService.legacySyncKey, true)) {
+        persistenceChanged = true;
+        throw StateError('无法保存 Google 身份设置');
+      }
+      persistenceChanged = true;
+
+      owner.effects.invalidateIdentityScopedOperations();
+      owner.effects.clearLoadedIdentityData();
+      owner.mode = AppIdentityMode.google;
+      owner.localCode = resolved.person.code;
+      owner.googleId = googleUser.id;
+      owner.user = resolved.person;
+      owner.hasSelectedUser = true;
+      await owner.persistence.migrateLegacyDataToNamespace(prefs);
+      await owner.effects.loadData();
+      committed = true;
+      AppIdentityService.notifyChanged();
+      if (!owner.effects.isDisposed()) owner.effects.notify();
+      return true;
+    } catch (e, stackTrace) {
+      debugPrint('开启 Google 身份失败: $e');
+      owner.effects.reportError('开启 Google 身份失败', e, stackTrace);
+      return false;
+    } finally {
+      if (!committed && acceptedGoogleLogin && !owner.effects.isDisposed()) {
+        await GoogleCalendarService.logout(clearManualIdentity: false);
+      }
+      if (!committed && persistenceChanged && !owner.effects.isDisposed()) {
+        await owner.persistence.restoreIdentityPersistence(
+          prefs,
+          previousModeCode: previousModeCode,
+          previousSyncEnabled: previousSyncEnabled,
+          previousManualKind: previousManualKind,
+          previousScheduleUserCode: previousScheduleUserCode,
+        );
+        owner.mode = previousMode;
+        owner.localCode = previousIdentityCode;
+        owner.googleId = previousGoogleIdentityId;
+        owner.user = previousScheduleUser;
+        owner.hasSelectedUser = previousHasSelected;
+        owner.googleSyncEnabled = previousGoogleSyncEnabled;
+        owner.effects.invalidateIdentityScopedOperations();
+        owner.effects.clearLoadedIdentityData();
+        await owner.effects.loadData();
+        AppIdentityService.notifyChanged();
+        if (!owner.effects.isDisposed()) owner.effects.notify();
+      }
+      owner.mutationInProgress = false;
+      if (committed && !owner.effects.isDisposed()) {
+        owner.effects.pullIdentityScopedRemoteData();
+      }
+    }
+  }
+
+  Future<bool> _disableMobileGoogleIdentity() async {
+    if (!owner.effects.allowScheduleIdentityMutation() || !owner.supportsGoogleSync) {
+      return false;
+    }
+    if (owner.mode == AppIdentityMode.manual && !owner.canSyncToGoogle) return true;
+
+    owner.mutationInProgress = true;
+    final prefs = await owner.effects.store();
+    final previousModeCode = prefs.getString(AppIdentityService.modeKey);
+    final previousSyncEnabled = prefs.getBool(AppIdentityService.legacySyncKey);
+    final previousScheduleUserCode = prefs.getString(ScheduleIdentityCoordinator.scheduleUserKey);
+    final previousManualKind = AppIdentityService.manualKind;
+    final previousMode = owner.mode;
+    final previousIdentityCode = owner.localCode;
+    final previousGoogleIdentityId = owner.googleId;
+    final previousScheduleUser = owner.user;
+    final previousHasSelected = owner.hasSelectedUser;
+    final previousGoogleSyncEnabled = owner.googleSyncEnabled;
+    var persistenceChanged = false;
+    var committed = false;
+    try {
+      if (owner.localCode != null && !await owner.effects.saveData()) return false;
+
+      if (!await AppIdentityService.setMode(AppIdentityMode.manual) ||
+          !await prefs.setBool(AppIdentityService.legacySyncKey, false)) {
+        persistenceChanged = true;
+        throw StateError('无法保存手动身份设置');
+      }
+      persistenceChanged = true;
+
+      final manualKind = AppIdentityService.manualKind;
+      owner.effects.invalidateIdentityScopedOperations();
+      owner.effects.clearLoadedIdentityData();
+      owner.mode = AppIdentityMode.manual;
+      owner.localCode = manualKind?.code;
+      owner.googleId = null;
+      owner.user = manualKind ?? DiaryKind.g;
+      owner.hasSelectedUser = manualKind != null;
+      await owner.persistence.migrateLegacyDataToNamespace(prefs);
+      await owner.effects.loadData();
+      committed = true;
+      AppIdentityService.notifyChanged();
+      if (!owner.effects.isDisposed()) owner.effects.notify();
+      return true;
+    } catch (e, stackTrace) {
+      debugPrint('关闭 Google 身份失败: $e');
+      owner.effects.reportError('关闭 Google 身份失败', e, stackTrace);
+      return false;
+    } finally {
+      if (!committed && persistenceChanged && !owner.effects.isDisposed()) {
+        await owner.persistence.restoreIdentityPersistence(
+          prefs,
+          previousModeCode: previousModeCode,
+          previousSyncEnabled: previousSyncEnabled,
+          previousManualKind: previousManualKind,
+          previousScheduleUserCode: previousScheduleUserCode,
+        );
+        owner.mode = previousMode;
+        owner.localCode = previousIdentityCode;
+        owner.googleId = previousGoogleIdentityId;
+        owner.user = previousScheduleUser;
+        owner.hasSelectedUser = previousHasSelected;
+        owner.googleSyncEnabled = previousGoogleSyncEnabled;
+        owner.effects.invalidateIdentityScopedOperations();
+        owner.effects.clearLoadedIdentityData();
+        await owner.effects.loadData();
+        AppIdentityService.notifyChanged();
+        if (!owner.effects.isDisposed()) owner.effects.notify();
+      }
+      owner.mutationInProgress = false;
+      if (committed && !owner.effects.isDisposed()) {
+        owner.effects.pullIdentityScopedRemoteData();
+      }
     }
   }
 }
