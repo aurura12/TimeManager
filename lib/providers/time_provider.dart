@@ -73,6 +73,7 @@ import 'controllers/domain_state.dart';
 import 'controllers/domain_effects.dart';
 import 'controllers/category_controller.dart';
 import 'controllers/template_controller.dart';
+import 'controllers/target_controller.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -1285,6 +1286,7 @@ class TimeProvider
   late final ScheduleDomainEffects _effects;
   late final CategoryController _category;
   late final TemplateController _template;
+  late final TargetController _target;
 
   PendingSyncState get _pendingSyncState => _domain.pending;
   Set<String> get pendingGiteeSyncDates => _pendingSyncState.giteeDates;
@@ -1380,7 +1382,7 @@ class TimeProvider
 
   /// 按稳定 ID 获取当前目标，供详情页等长生命周期页面实时解析。
   @override
-  Target? targetById(String id) => _targetState.byId(id);
+  Target? targetById(String id) => _target.targetById(id);
 
   @override
   List<Category> get categories => _category.categories;
@@ -1491,6 +1493,7 @@ class TimeProvider
     _reporter.dispose();
     _category.dispose();
     _template.dispose();
+    _target.dispose();
     _clearRemoteViewCache();
     super.dispose();
   }
@@ -1581,13 +1584,18 @@ class TimeProvider
       currentDate: () => _currentDate,
       currentSlots: () => slots,
       applySlotEntries: _applySlotEntries,
+      markTargetsPending: _markTargetsGiteePending,
+      saveNow: _saveData,
+      reportError: _recordAppError,
       scheduleSave: () => _saveData(),
     );
     _category = CategoryController(state: _domain, effects: _effects);
     _template = TemplateController(state: _domain, effects: _effects);
+    _target = TargetController(state: _domain, effects: _effects);
     // 过渡期：任何域变化仍要让旧的 TimeProvider 监听者重建。
     _category.addListener(notifyListeners);
     _template.addListener(notifyListeners);
+    _target.addListener(notifyListeners);
     _overwriteJournal = ScheduleOverwriteTransaction(
       openStore: _store,
       journalKey: _scheduleOverwriteJournalKey,
@@ -7797,99 +7805,22 @@ class TimeProvider
   bool undoDeleteCategory(DeletedCategorySnapshot snapshot) =>
       _category.undoDeleteCategory(snapshot);
 
-  void addTarget(Target target, {int? index}) {
-    if (!_allowScheduleMutation()) return;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    _targetState.insert(target, index: index, nowMs: nowMs);
-    _markTargetsGiteePending();
-    _saveData();
-    notifyListeners();
-    _invalidateTargetStats(); // 目标统计缓存整体失效
-  }
+  void addTarget(Target target, {int? index}) =>
+      _target.addTarget(target, index: index);
 
-  /// 更新目标并等待本地保存完成。
-  ///
-  /// 保存失败时回滚内存中的目标，调用方可以据此决定是否关闭编辑页。
-  Future<bool> updateTarget(Target newTarget) async {
-    if (!_allowScheduleMutation()) return false;
-    final index = _targetState.indexOf(newTarget.id);
-    if (index == -1) return false;
+  /// 更新目标并等待本地保存完成；失败时回滚内存并返回 false。
+  Future<bool> updateTarget(Target newTarget) => _target.updateTarget(newTarget);
 
-    final hadDeletedTombstone = _deletedTargets.containsKey(newTarget.id);
-    final previousDeletedAt = _deletedTargets[newTarget.id];
-    final previousDocumentUpdatedAt = _targetsDocUpdatedAt;
-    final previousTargetsDirty = _targetsDirty;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-
-    final previousTarget = _targetState.replace(newTarget, nowMs: nowMs)!;
-
-    bool saved;
-    try {
-      saved = await _saveData();
-    } catch (e, stackTrace) {
-      _recordAppError('目标更新保存失败', e, stackTrace);
-      saved = false;
-    }
-    if (!saved) {
-      _targets[index] = previousTarget;
-      if (hadDeletedTombstone) {
-        _deletedTargets[newTarget.id] = previousDeletedAt!;
-      } else {
-        _deletedTargets.remove(newTarget.id);
-      }
-      _targetsDocUpdatedAt = previousDocumentUpdatedAt;
-      _targetsDirty = previousTargetsDirty;
-      return false;
-    }
-
-    _markTargetsGiteePending();
-    notifyListeners();
-    _invalidateTargetStats(); // 目标统计缓存整体失效
-    return true;
-  }
-
-  /// 删除目标并返回撤销快照（含删除前的位置）：被阻塞或找不到时返回
-  /// null，供 UI 判断要不要给删除反馈，并在提示条撤销时原位恢复。
-  DeletedTargetSnapshot? deleteTarget(Target target) {
-    if (!_allowScheduleMutation()) return null;
-    final index = _targetState.removeForDelete(
-      target,
-      nowMs: DateTime.now().millisecondsSinceEpoch,
-    );
-    if (index == null) return null;
-    _markTargetsGiteePending();
-    _saveData();
-    notifyListeners();
-    _invalidateTargetStats(); // 目标统计缓存整体失效
-    return DeletedTargetSnapshot(target: target, previousIndex: index);
-  }
+  /// 删除目标并返回撤销快照（含删除前的位置）。
+  DeletedTargetSnapshot? deleteTarget(Target target) =>
+      _target.deleteTarget(target);
 
   /// 恢复刚删除的目标（提示条撤销专用）。
-  ///
-  /// 复用 [addTarget]：它已内置「移除墓碑 + updatedAt 提到当前时间」，
-  /// 恢复后的目标在与远端文档合并时能胜过旧墓碑
-  /// （墓碑时间戳严格大于 updatedAt 才判删除，见 target_document_merge）。
-  /// 有 [previousIndex] 时按删除前的位置放回，目标顺序由用户手工拖出来，
-  /// 撤消失败回到末尾等于打乱用户的排序。
-  /// 同 id 已存在时拒绝，返回 false 表示撤销已失效。
-  bool undoDeleteTarget(Target target, {int? previousIndex}) {
-    if (!_allowScheduleMutation()) return false;
-    if (_targets.any((t) => t.id == target.id)) return false;
-    addTarget(target, index: previousIndex);
-    return true;
-  }
+  bool undoDeleteTarget(Target target, {int? previousIndex}) =>
+      _target.undoDeleteTarget(target, previousIndex: previousIndex);
 
-  void reorderTargets(int oldIndex, int newIndex) {
-    if (!_allowScheduleMutation()) return;
-    _targetState.reorder(
-      oldIndex,
-      newIndex,
-      nowMs: DateTime.now().millisecondsSinceEpoch,
-    );
-    _markTargetsGiteePending();
-    _saveData();
-    notifyListeners();
-  }
+  void reorderTargets(int oldIndex, int newIndex) =>
+      _target.reorderTargets(oldIndex, newIndex);
 
   /// 时长以小时计，次数按连续的匹配时间块计；缓存随日期编辑失效。
   @override

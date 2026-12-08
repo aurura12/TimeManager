@@ -47,6 +47,9 @@ ScheduleDomainEffects _effects(
       currentDate: () => DateTime(2026, 1, 1),
       currentSlots: () => <TimeSlot>[],
       applySlotEntries: (_, __) {},
+      markTargetsPending: () {},
+      saveNow: () async => true,
+      reportError: (_, __, ___) {},
       scheduleSave: () => log.add('save'),
     );
 

@@ -45,6 +45,9 @@ ScheduleDomainEffects _effects(
         log.add('apply:${entries.length}:${mode.name}');
         applyEntries?.call(entries, mode);
       },
+      markTargetsPending: () {},
+      saveNow: () async => true,
+      reportError: (_, __, ___) {},
       scheduleSave: () => log.add('save'),
     );
 

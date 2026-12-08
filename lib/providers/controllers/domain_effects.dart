@@ -23,6 +23,9 @@ class ScheduleDomainEffects {
     required this.currentDate,
     required this.currentSlots,
     required this.applySlotEntries,
+    required this.markTargetsPending,
+    required this.saveNow,
+    required this.reportError,
     required this.scheduleSave,
   });
 
@@ -82,6 +85,16 @@ class ScheduleDomainEffects {
   /// 把模板/昨天的条目落到当日槽位（跨域写，含撤销快照与日历同步）。
   final void Function(List<TemplateSlot> entries, ApplyTemplateMode mode)
       applySlotEntries;
+
+  /// 目标需要推到 Gitee。
+  final void Function() markTargetsPending;
+
+  /// 立即落盘并等待结果；失败时调用方负责回滚。
+  final Future<bool> Function() saveNow;
+
+  /// 上报可恢复错误（例如保存失败）。
+  final void Function(String message, Object error, StackTrace stackTrace)
+      reportError;
 
   /// 立即落盘（内部会串行化并合并等待中的编辑）。
   final void Function() scheduleSave;
