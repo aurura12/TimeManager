@@ -1173,7 +1173,7 @@ class TimeProvider
         try {
           await _identity.loadScheduleUserFromStore();
           final prefs = await _store();
-          await _identity.migrateLegacyDataToNamespace(prefs);
+          await _identity.persistence.migrateLegacyDataToNamespace(prefs);
         } catch (e, stackTrace) {
           debugPrint('初始身份加载失败: $e');
           _recordAppError('初始身份加载失败', e, stackTrace);

@@ -310,7 +310,7 @@ class ScheduleIdentityCoordinator {
       googleId = null;
       user = kind;
       hasSelectedUser = true;
-      await migrateLegacyDataToNamespace(prefs);
+      await persistence.migrateLegacyDataToNamespace(prefs);
       await effects.loadData();
       committed = true;
       AppIdentityService.notifyChanged();
@@ -320,7 +320,7 @@ class ScheduleIdentityCoordinator {
       effects.reportError('切换 Android 手动身份失败', e, stackTrace);
     } finally {
       if (!committed && persistenceChanged && !effects.isDisposed()) {
-        await _restoreIdentityPersistence(
+        await persistence.restoreIdentityPersistence(
           prefs,
           previousModeCode: previousModeCode,
           previousSyncEnabled: previousSyncEnabled,
@@ -432,7 +432,7 @@ class ScheduleIdentityCoordinator {
       googleId = googleUser.id;
       user = resolved.person;
       hasSelectedUser = true;
-      await migrateLegacyDataToNamespace(prefs);
+      await persistence.migrateLegacyDataToNamespace(prefs);
       await effects.loadData();
       committed = true;
       AppIdentityService.notifyChanged();
@@ -447,7 +447,7 @@ class ScheduleIdentityCoordinator {
         await GoogleCalendarService.logout(clearManualIdentity: false);
       }
       if (!committed && persistenceChanged && !effects.isDisposed()) {
-        await _restoreIdentityPersistence(
+        await persistence.restoreIdentityPersistence(
           prefs,
           previousModeCode: previousModeCode,
           previousSyncEnabled: previousSyncEnabled,
@@ -511,7 +511,7 @@ class ScheduleIdentityCoordinator {
       googleId = null;
       user = manualKind ?? DiaryKind.g;
       hasSelectedUser = manualKind != null;
-      await migrateLegacyDataToNamespace(prefs);
+      await persistence.migrateLegacyDataToNamespace(prefs);
       await effects.loadData();
       committed = true;
       AppIdentityService.notifyChanged();
@@ -523,7 +523,7 @@ class ScheduleIdentityCoordinator {
       return false;
     } finally {
       if (!committed && persistenceChanged && !effects.isDisposed()) {
-        await _restoreIdentityPersistence(
+        await persistence.restoreIdentityPersistence(
           prefs,
           previousModeCode: previousModeCode,
           previousSyncEnabled: previousSyncEnabled,
@@ -618,7 +618,7 @@ class ScheduleIdentityCoordinator {
       user = kind;
       hasSelectedUser = true;
       final prefs = await effects.store();
-      await migrateLegacyDataToNamespace(prefs);
+      await persistence.migrateLegacyDataToNamespace(prefs);
       await effects.loadData();
       AppIdentityService.notifyChanged();
       if (!effects.isDisposed()) effects.notify();
@@ -711,7 +711,20 @@ class ScheduleIdentityCoordinator {
     }
   }
 
-  Future<void> _restoreIdentityPersistence(
+  late final IdentityPersistenceCoordinator persistence =
+      IdentityPersistenceCoordinator(owner: this);
+}
+
+/// 身份设置的持久化回滚与旧键迁移。
+///
+/// 只做「写到 LocalStore / 清回旧值 / 复制旧键到身份分片」这些 I/O，
+/// 身份状态仍由 [ScheduleIdentityCoordinator] 持有。
+class IdentityPersistenceCoordinator {
+  IdentityPersistenceCoordinator({required this.owner});
+
+  final ScheduleIdentityCoordinator owner;
+
+  Future<void> restoreIdentityPersistence(
     LocalStore prefs, {
     required String? previousModeCode,
     required bool? previousSyncEnabled,
@@ -744,21 +757,21 @@ class ScheduleIdentityCoordinator {
         await AppUserIdentityStore.clearManualKind();
       } else {
         await AppUserIdentityStore.saveManualKind(previousManualKind);
-        await prefs.setString(scheduleUserKey, previousManualKind.code);
+        await prefs.setString(ScheduleIdentityCoordinator.scheduleUserKey, previousManualKind.code);
       }
       await AppIdentityService.load();
     } catch (e, stackTrace) {
       debugPrint('恢复身份设置失败: $e');
-      effects.reportError('恢复身份设置失败', e, stackTrace);
+      owner.effects.reportError('恢复身份设置失败', e, stackTrace);
     }
   }
 
   Future<void> migrateLegacyDataToNamespace(LocalStore prefs) async {
-    if (!usesMobileFlow || localCode == null) return;
-    if (prefs.getBool(legacyIdentityDataMigratedKey) == true) return;
+    if (!owner.usesMobileFlow || owner.localCode == null) return;
+    if (prefs.getBool(ScheduleIdentityCoordinator.legacyIdentityDataMigratedKey) == true) return;
 
     var hasLegacyData = false;
-    for (final baseKey in identityScopedPreferenceBases) {
+    for (final baseKey in ScheduleIdentityCoordinator.identityScopedPreferenceBases) {
       if (prefs.containsKey(baseKey)) {
         hasLegacyData = true;
         break;
@@ -767,8 +780,8 @@ class ScheduleIdentityCoordinator {
     if (!hasLegacyData) return;
 
     var copiedAll = true;
-    final kind = DiaryKindX.fromCode(localCode!);
-    for (final baseKey in identityScopedPreferenceBases) {
+    final kind = DiaryKindX.fromCode(owner.localCode!);
+    for (final baseKey in ScheduleIdentityCoordinator.identityScopedPreferenceBases) {
       final sourceKey = baseKey;
       final targetKey = AppIdentityResolver.dataKey(kind, baseKey);
       if (!prefs.containsKey(sourceKey) || prefs.containsKey(targetKey)) {
@@ -785,7 +798,7 @@ class ScheduleIdentityCoordinator {
       if (!copied) copiedAll = false;
     }
     if (copiedAll) {
-      await prefs.setBool(legacyIdentityDataMigratedKey, true);
+      await prefs.setBool(ScheduleIdentityCoordinator.legacyIdentityDataMigratedKey, true);
     }
   }
 }
