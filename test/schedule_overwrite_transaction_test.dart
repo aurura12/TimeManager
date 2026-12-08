@@ -23,7 +23,7 @@ ScheduleOverwriteTransaction _transaction(
     );
 
 class _FailOnceStore extends MemoryLocalStore {
-  _FailOnceStore([Map<String, Object?>? initial]) : super(initial);
+  _FailOnceStore([super.initial]);
 
   bool failNext = true;
 

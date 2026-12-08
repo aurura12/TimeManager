@@ -6,7 +6,6 @@ import 'package:time_manager/models/voice_schedule_draft.dart';
 import 'package:time_manager/providers/controllers/domain_state.dart';
 import 'package:time_manager/providers/controllers/schedule_edit_controller.dart';
 import 'package:time_manager/providers/controllers/schedule_edit_effects.dart';
-import 'package:time_manager/services/schedule_day_store.dart';
 
 ScheduleEditController _controller(
   ScheduleDomainState state, {

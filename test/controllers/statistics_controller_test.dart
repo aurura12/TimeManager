@@ -10,7 +10,6 @@ import 'package:time_manager/services/schedule_day_store.dart';
 
 ScheduleDomainEffects _effects({
   bool Function(TimeSlot, Target)? matchesTarget,
-  List<dynamic> relations = const [],
 }) =>
     ScheduleDomainEffects(
       isAlive: () => true,

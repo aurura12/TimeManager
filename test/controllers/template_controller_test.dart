@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:time_manager/models/schedule_template.dart';
 import 'package:time_manager/models/time_slot.dart';
 import 'package:time_manager/providers/controllers/domain_effects.dart';
