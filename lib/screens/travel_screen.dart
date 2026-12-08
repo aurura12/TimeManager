@@ -8,12 +8,9 @@ import '../utils/platform_features.dart';
 
 import '../models/sync_center_state.dart';
 import '../models/travel_record.dart';
-import '../services/diary_local_store.dart';
 import '../services/app_identity_service.dart';
 import '../services/sync_center_service.dart';
-import '../services/sync_operation_lock.dart';
-import '../services/travel_gitee_service.dart';
-import '../services/travel_local_store.dart';
+import '../providers/controllers/travel_page_controller.dart';
 
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -56,11 +53,9 @@ class _TravelScreenState extends State<TravelScreen> {
   double? _tableDateColumnWidth;
   double? _tableLocationColumnWidth;
 
-  TravelRecordsDocument _document = const TravelRecordsDocument(records: []);
-  String? _token;
-  bool _loading = true;
-  bool _processing = false;
   int _touchedIndex = -1;
+
+  late final TravelPageController _controller;
 
   /// 本次新增、需要播放一次入场动画的出行记录日期。
   String? _enteringDateKey;
@@ -80,105 +75,39 @@ class _TravelScreenState extends State<TravelScreen> {
   static const Duration _calendarDoubleTapWindow =
       Duration(milliseconds: 350);
 
-  /// 全局同步状态中心。允许为空：独立构建出行页（例如页面级测试）时没
-  /// 有 Provider 树，此时只跳过状态上报。
-  SyncStatusCoordinator? _statusCoordinator;
-
-  /// 同步中心「拉取远端」结束的通知；页面据此重读本地存储。
-  StreamSubscription<SyncModule>? _pullCompletedSubscription;
-
   @override
   void initState() {
     super.initState();
-    _statusCoordinator = context.read<SyncStatusCoordinator?>();
-    // 同步中心的拉取跑在它自己的服务实例上，只写本地存储：不订阅这个信号，
-    // 页面会一直用旧副本渲染，改动后的推送又会被判成内容冲突而中止。
-    _pullCompletedSubscription = context
-        .read<SyncCenterController?>()
-        ?.pullCompleted
-        .where((module) => module == SyncModule.travel)
-        .listen((_) => unawaited(_reloadDocumentFromLocal()));
+    _controller = TravelPageController(
+      // 允许为空：独立构建出行页（例如页面级测试）时没有 Provider 树，
+      // 此时只跳过状态上报。
+      statusCoordinator: context.read<SyncStatusCoordinator?>(),
+      // 同步中心的拉取跑在它自己的服务实例上，只写本地存储：不订阅这个信号，
+      // 页面会一直用旧副本渲染，改动后的推送又会被判成内容冲突而中止。
+      pullCompleted: context.read<SyncCenterController?>()?.pullCompleted,
+      onMessage: _showMessage,
+    )..addListener(_handleControllerChanged);
     _selectedDate = _normalizedDate(DateTime.now());
     _calendarMonth = DateTime(_selectedDate.year, _selectedDate.month);
-    _loadInitial();
+    unawaited(_controller.loadInitial());
   }
 
   @override
   void dispose() {
-    _pullCompletedSubscription?.cancel();
     _calendarDoubleTapTimer?.cancel();
+    _controller.dispose();
     super.dispose();
   }
 
-  /// 重读本地存储里的出行记录。
-  ///
-  /// 走同一把同步锁，避免和页面自己的推送 / 拉取交错。
-  Future<void> _reloadDocumentFromLocal() async {
-    final document = await SyncOperationLock.instance.run(
-      SyncModule.travel,
-      () async {
-        final raw = await TravelLocalStore.loadDraft();
-        if (raw == null || raw.trim().isEmpty) {
-          return const TravelRecordsDocument(records: []);
-        }
-        try {
-          return TravelRecordsDocument.fromMarkdown(raw);
-        } catch (_) {
-          // 坏格式不覆盖内存，保留当前可用数据（与 _loadInitial 一致）。
-          return null;
-        }
-      },
-    );
-    if (!mounted || document == null) return;
-    setState(() => _document = document);
+  /// 数据变了就重画；记录怎么增删、什么时候推远端在 [TravelPageController] 里。
+  void _handleControllerChanged() {
+    if (mounted) setState(() {});
   }
 
-  DateTime _normalizedDate(DateTime date) {
-    return DateTime(date.year, date.month, date.day);
-  }
-
-  Future<void> _loadInitial() async {
-    _token = await DiaryLocalStore.loadToken();
-    final local = await TravelLocalStore.loadDraft();
-    if (local != null && local.trim().isNotEmpty) {
-      try {
-        _document = TravelRecordsDocument.fromMarkdown(local);
-      } catch (_) {
-        _document = const TravelRecordsDocument(records: []);
-      }
-    }
-    if (!mounted) return;
-    setState(() => _loading = false);
-    await _pullFromGitHub();
-  }
+  DateTime _normalizedDate(DateTime date) =>
+      TravelPageController.normalize(date);
 
   String _selectedDateText() => DateFormat('yyyy-MM-dd').format(_selectedDate);
-
-  TravelRecord? _recordForDate(DateTime date) {
-    final key = DateFormat('yyyy-MM-dd').format(date);
-    for (final record in _document.records) {
-      if (record.dateKey == key) return record;
-    }
-    return null;
-  }
-
-  Set<String> get _recordDateKeys =>
-      _document.records.map((e) => e.dateKey).toSet();
-
-  int _nextRecordVersion(String dateKey) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final deletedAt = _document.deletedAtByDate[dateKey];
-    if (deletedAt == null || now > deletedAt) return now;
-    // 防止系统时钟回拨或同一毫秒内重新新增，确保复活版本严格晚于
-    // tombstone，而不是在下一次同步时再次被判定为删除。
-    return deletedAt + 1;
-  }
-
-  /// 本地有、远端没有的日期。
-  Set<String> _localOnlyDateKeys(TravelRecordsDocument remote) =>
-      _recordDateKeys
-          .difference(remote.records.map((e) => e.dateKey).toSet())
-          .difference(remote.deletedDateKeys);
 
   Future<bool> _confirmReplaceExistingRecord({
     required TravelRecord existing,
@@ -210,34 +139,6 @@ class _TravelScreenState extends State<TravelScreen> {
     return confirmed == true;
   }
 
-  /// 落盘成功返回 true；失败时提示用户，避免「界面已改、重启回滚」。
-  Future<bool> _saveDraft() async {
-    final saved = await TravelLocalStore.saveDraft(_document.toMarkdown());
-    if (!saved && mounted) {
-      _showMessage('本地保存失败，请检查存储空间后重试');
-    }
-    return saved;
-  }
-
-  void _reportTravel(SyncOperationResult result, {String source = '出行页'}) {
-    _statusCoordinator?.report(
-      SyncModule.travel,
-      result,
-      scope: SyncStatusCoordinator.defaultScopeFor(SyncModule.travel),
-      source: source,
-    );
-  }
-
-  void _markTravelPending() {
-    _statusCoordinator?.markPending(
-      SyncModule.travel,
-      uploadCount: 1,
-      message: '有出行记录待上传',
-      scope: SyncStatusCoordinator.defaultScopeFor(SyncModule.travel),
-      source: '出行页',
-    );
-  }
-
   Future<DateTime?> _pickDate({
     required DateTime initialDate,
     DatePickerMode initialMode = DatePickerMode.day,
@@ -253,52 +154,28 @@ class _TravelScreenState extends State<TravelScreen> {
     return _normalizedDate(picked);
   }
 
+  /// 保存一条记录：数据写入与同步交给控制器，这里只处理选中日期。
   Future<bool> _saveRecord({
     required DateTime date,
     required String location,
     required String event,
     DateTime? previousDate,
   }) async {
-    if (location.trim().isEmpty) {
-      _showMessage('地点不能为空');
-      return false;
-    }
-    final normalizedDate = _normalizedDate(date);
-    final record = TravelRecord(
-      date: normalizedDate,
-      location: location.trim(),
-      event: event.trim(),
-      updatedAt: _nextRecordVersion(
-        DateFormat('yyyy-MM-dd').format(normalizedDate),
-      ),
+    final result = await _controller.saveRecord(
+      date: date,
+      location: location,
+      event: event,
+      previousDate: previousDate,
+      confirmOverwrite: _confirmReplaceExistingRecord,
     );
-
-    final previousDateKey = previousDate == null
-        ? null
-        : DateFormat('yyyy-MM-dd').format(_normalizedDate(previousDate));
-    final existingTarget = _recordForDate(normalizedDate);
-    if (existingTarget != null && existingTarget.dateKey != previousDateKey) {
-      final confirmed = await _confirmReplaceExistingRecord(
-        existing: existingTarget,
-        replacement: record,
-      );
-      if (!confirmed) return false;
-    }
+    if (result == TravelSaveResult.cancelled) return false;
     if (!mounted) return false;
-
+    final normalizedDate = _normalizedDate(date);
     setState(() {
-      _document = previousDateKey == null
-          ? _document.upsert(record)
-          : _document.replaceDate(
-              previousDateKey: previousDateKey,
-              record: record,
-            );
       _selectedDate = normalizedDate;
       _calendarMonth = DateTime(normalizedDate.year, normalizedDate.month);
     });
-    if (!await _saveDraft()) return false;
-    _markTravelPending();
-    return true;
+    return result == TravelSaveResult.saved;
   }
 
   /// 即时删除出行记录，提示条提供撤销入口。
@@ -306,8 +183,8 @@ class _TravelScreenState extends State<TravelScreen> {
   /// 表格视图下先让这一行收高，塌到 0 才真正删除（见 [ListItemRemoval]）；
   /// 日历 / 统计视图看不到表格行，直接删即可。
   void _deleteRecord(DateTime date) {
-    if (_processing || _removingDateKey != null) return;
-    final record = _recordForDate(_normalizedDate(date));
+    if (_controller.processing || _removingDateKey != null) return;
+    final record = _controller.recordForDate(_normalizedDate(date));
     if (record == null) return;
     if (_viewMode != _TravelViewMode.table) {
       unawaited(_deleteRecordNow(date));
@@ -316,44 +193,21 @@ class _TravelScreenState extends State<TravelScreen> {
     setState(() => _removingDateKey = record.dateKey);
   }
 
-  /// 保留「内存先删、落盘失败回滚」的结构：落盘失败时界面不能显示
-  /// 已删除、重启后又出现，此时也不弹撤销提示条。
+  /// 数据先删、落盘失败由控制器回滚；这里只负责动画收尾和撤销提示条。
   Future<void> _deleteRecordNow(DateTime date) async {
-    if (_processing) return;
-    final normalizedDate = _normalizedDate(date);
-    final record = _recordForDate(normalizedDate);
-    if (record == null) return;
-
-    // 删除先只改内存，落盘失败时回滚，避免界面显示已删除、重启后又出现。
-    final previousDocument = _document;
-    final previousSelectedDate = _selectedDate;
-    final previousCalendarMonth = _calendarMonth;
-    setState(() {
-      _document = _document.deleteByDate(record.date);
-      _removingDateKey = null;
-      if (_selectedDateText() == record.dateKey) {
-        if (_document.records.isNotEmpty) {
-          _selectedDate = _document.records.first.date;
-        } else {
-          _selectedDate = _normalizedDate(DateTime.now());
-        }
-        _calendarMonth = DateTime(_selectedDate.year, _selectedDate.month);
-      }
-    });
-
-    if (!await _saveDraft()) {
-      if (mounted) {
-        setState(() {
-          _document = previousDocument;
-          _selectedDate = previousSelectedDate;
-          _calendarMonth = previousCalendarMonth;
-          _removingDateKey = null;
-        });
-      }
-      return;
-    }
-    _markTravelPending();
+    final record = await _controller.deleteRecord(date);
     if (!mounted) return;
+    setState(() => _removingDateKey = null);
+    if (record == null) return;
+    if (_selectedDateText() == record.dateKey) {
+      final records = _controller.document.records;
+      setState(() {
+        _selectedDate = records.isNotEmpty
+            ? records.first.date
+            : _normalizedDate(DateTime.now());
+        _calendarMonth = DateTime(_selectedDate.year, _selectedDate.month);
+      });
+    }
     // 本地已经落盘，撤销入口立刻给出来；远端推送放到后台，慢网络下不能
     // 拖着提示条一起等（等太久用户已经离开这一屏，撤销就白给了）。
     showAppUndoSnackBar(
@@ -363,28 +217,21 @@ class _TravelScreenState extends State<TravelScreen> {
       onUndo: () async {
         if (!mounted) return;
         // 该日期已被用户写入新记录时撤销失效。
-        if (_recordForDate(record.date) != null) {
+        if (_controller.recordForDate(record.date) != null) {
           throw StateError('该日期已有新记录，撤销已失效');
         }
-        // upsert 自带墓碑仲裁：updatedAt <= 墓碑时自动盖成 deletedAt+1，
-        // 恢复后的记录在与远端文档合并时能胜过旧墓碑。
-        setState(() {
-          _document = _document.upsert(record);
-        });
-        if (!await _saveDraft()) {
+        if (!await _controller.restoreRecord(record)) {
           throw StateError('撤销保存失败');
         }
-        _markTravelPending();
-        await _pushToGitHub();
       },
     );
-    unawaited(_pushToGitHub());
+    unawaited(_controller.push());
   }
 
   Future<void> _showAddRecordDialog({DateTime? initialDate}) async {
     var tempDate = _normalizedDate(initialDate ?? DateTime.now());
     final knownDateKeys =
-        _document.records.map((record) => record.dateKey).toSet();
+        _controller.document.records.map((record) => record.dateKey).toSet();
     final locationController = TextEditingController();
     final eventController = TextEditingController();
     String? locationError;
@@ -482,12 +329,12 @@ class _TravelScreenState extends State<TravelScreen> {
         event: eventController.text,
       );
       if (saved) {
-        for (final record in _document.records) {
+        for (final record in _controller.document.records) {
           if (knownDateKeys.contains(record.dateKey)) continue;
           setState(() => _enteringDateKey = record.dateKey);
           break;
         }
-        await _pushToGitHub();
+        await _controller.push();
       }
     }
     // pop 的结果早于退出动画结束，控件仍挂载时不能销毁它们的 controller。
@@ -498,7 +345,7 @@ class _TravelScreenState extends State<TravelScreen> {
 
   Future<void> _showEditRecordDialog(DateTime date) async {
     final normalizedDate = _normalizedDate(date);
-    final existing = _recordForDate(normalizedDate);
+    final existing = _controller.recordForDate(normalizedDate);
     var tempDate = normalizedDate;
     final locationController =
         TextEditingController(text: existing?.location ?? '');
@@ -598,258 +445,11 @@ class _TravelScreenState extends State<TravelScreen> {
         event: eventController.text,
         previousDate: normalizedDate,
       );
-      if (saved) await _pushToGitHub();
+      if (saved) await _controller.push();
     }
     await dialogRoute?.completed;
     locationController.dispose();
     eventController.dispose();
-  }
-
-  Future<bool> _ensureToken() async {
-    final token = (_token ?? '').trim();
-    if (token.isNotEmpty) return true;
-    _showMessage('未配置当前平台同步 Token，请先配置日记模块 token');
-    return false;
-  }
-
-  /// 自动拉取远端出行记录。
-  ///
-  /// 页面不再提供手动拉取：遇到本地独有日期 / 内容冲突时保持本地不变，
-  /// 由同步中心的「拉取远端」（带确认）处理。
-  Future<void> _pullFromGitHub() {
-    return SyncOperationLock.instance.run(
-      SyncModule.travel,
-      _pullFromGitHubInternal,
-    );
-  }
-
-  Future<void> _pullFromGitHubInternal() async {
-    final token = (_token ?? '').trim();
-    if (token.isEmpty) {
-      _reportTravel(
-        const SyncOperationResult.offline('出行远端未连接，本地记录会保留'),
-      );
-      return;
-    }
-    if (!mounted) return;
-    setState(() => _processing = true);
-    final result = await TravelGiteeService.pullFile(
-      token: _token!,
-      path: TravelRecordsDocument.filePath,
-    );
-    if (!mounted) return;
-    if (result.success) {
-      try {
-        final doc = TravelRecordsDocument.fromMarkdown(result.content!);
-        // 远端缺了本地已有的日期、或同日期内容不同：保持本地不变，
-        // 交给同步中心的「拉取远端」让用户确认后再覆盖。
-        final localOnly = _localOnlyDateKeys(doc);
-        final conflicting = _document.conflictingDateKeys(doc);
-        // 本地版本更新的日期也算待上传改动，自动拉取不能覆盖。
-        final localAhead = _document.localAheadDateKeys(doc);
-        if (localOnly.isNotEmpty ||
-            conflicting.isNotEmpty ||
-            localAhead.isNotEmpty) {
-          setState(() => _processing = false);
-          return;
-        }
-        final merged = _document.mergeRemotePreservingLocalDeletions(doc);
-        final previous = _document;
-        _document = merged;
-        if (!await _saveDraft()) {
-          _document = previous;
-          _reportTravel(const SyncOperationResult.failed(
-            '出行拉取失败：本地保存失败，请检查存储空间后重试',
-            pendingDownloadCount: 1,
-          ));
-          if (mounted) setState(() => _processing = false);
-          return;
-        }
-        final stillPending = merged.toSyncPayload() != doc.toSyncPayload();
-        _reportTravel(
-          stillPending
-              ? const SyncOperationResult.pending(
-                  '已拉取远端记录，但本地仍有删除/新增待上传',
-                  pendingUploadCount: 1,
-                )
-              : const SyncOperationResult.success(message: '出行记录已拉取'),
-        );
-      } catch (e) {
-        _reportTravel(SyncOperationResult.failed('解析远端出行记录失败：$e'));
-      }
-      if (!mounted) return;
-      setState(() => _processing = false);
-      return;
-    }
-    setState(() => _processing = false);
-    if (result.notFound) {
-      _reportTravel(
-        _document.records.isEmpty && _document.deletedDateKeys.isEmpty
-            ? const SyncOperationResult.success(message: '远端暂无出行记录文件')
-            : const SyncOperationResult.pending(
-                '远端暂无出行记录文件，本地记录待上传',
-                pendingUploadCount: 1,
-              ),
-      );
-      return;
-    }
-    _reportTravel(
-      SyncOperationResult.failed('出行同步失败：${result.error ?? '拉取失败'}'),
-    );
-  }
-
-  Future<void> _pushToGitHub() {
-    return SyncOperationLock.instance.run(
-      SyncModule.travel,
-      _pushToGitHubInternal,
-    );
-  }
-
-  Future<void> _pushToGitHubInternal() async {
-    final ok = await _ensureToken();
-    if (!ok) {
-      _reportTravel(
-        const SyncOperationResult.offline(
-          '出行远端未连接，本地记录会保留',
-          pendingUploadCount: 1,
-        ),
-      );
-      return;
-    }
-    if (!mounted) return;
-    setState(() => _processing = true);
-    if (!await _saveDraft()) {
-      _reportTravel(const SyncOperationResult.failed(
-        '出行同步未开始：本地保存失败，请检查存储空间后重试',
-        pendingUploadCount: 1,
-      ));
-      if (mounted) setState(() => _processing = false);
-      return;
-    }
-    if (!mounted) return;
-
-    // 先读远端：读不到就中止，绝不用本地内容覆盖一个未知状态的远端。
-    final pull = await TravelGiteeService.pullFile(
-      token: _token!,
-      path: TravelRecordsDocument.filePath,
-    );
-    if (!mounted) return;
-    TravelRecordsDocument? remoteDocument;
-    if (!pull.success && !pull.notFound) {
-      setState(() => _processing = false);
-      _showMessage('远端读取失败，已中止同步：${pull.error ?? '未知错误'}');
-      _reportTravel(
-        SyncOperationResult.failed(
-          '出行同步失败：${pull.error ?? '远端记录不可读'}',
-          pendingUploadCount: 1,
-        ),
-      );
-      return;
-    }
-    if (pull.success && pull.content != null) {
-      try {
-        final remote = TravelRecordsDocument.fromMarkdown(pull.content!);
-        remoteDocument = remote;
-        final conflicting = _document.conflictingDateKeys(remote);
-        if (conflicting.isNotEmpty) {
-          final tombstoneConflicts =
-              _document.tombstoneConflictDateKeys(remote);
-          setState(() => _processing = false);
-          final preview = conflicting.take(5).join('、');
-          final suffix = conflicting.length > 5 ? ' 等' : '';
-          _showMessage(tombstoneConflicts.isNotEmpty
-              ? '本地重新记录与远端删除标记存在版本冲突（$preview$suffix），'
-                  '已中止同步，请先执行「拉取」并确认处理'
-              : '本地与远端同日记录内容不同（$preview$suffix），'
-                  '已中止同步，请先执行「拉取」并确认覆盖');
-          _reportTravel(
-            SyncOperationResult.conflict(
-              '本地与远端出行记录存在内容冲突，请先在出行页确认',
-              conflictCount: conflicting.length,
-              details: conflicting.take(10).toList(growable: false),
-            ),
-          );
-          return;
-        }
-      } catch (_) {
-        setState(() => _processing = false);
-        _showMessage('远端记录格式无法解析，已中止同步以保护远端数据');
-        _reportTravel(
-          const SyncOperationResult.failed(
-            '出行同步失败：远端记录格式无法解析',
-            pendingUploadCount: 1,
-          ),
-        );
-        return;
-      }
-    }
-
-    final remoteSha = pull.success ? pull.sha : null;
-    final remoteWasNotFound = pull.notFound;
-    final outgoing = remoteDocument == null
-        ? _document
-        : _document.preparePush(remoteDocument);
-    final content = outgoing.toMarkdown();
-    if (remoteDocument != null &&
-        outgoing.toSyncPayload() == remoteDocument.toSyncPayload()) {
-      final previous = _document;
-      _document = outgoing;
-      final saved = await _saveDraft();
-      if (!saved) _document = previous;
-      if (mounted) setState(() => _processing = false);
-      if (!saved) {
-        _reportTravel(const SyncOperationResult.failed(
-          '出行记录已与远端一致，但本地保存失败，请检查存储空间后重试',
-          pendingDownloadCount: 1,
-        ));
-        return;
-      }
-      _showMessage('已确认与远端一致，无需重复提交');
-      _reportTravel(
-        const SyncOperationResult.success(message: '出行记录已确认同步'),
-      );
-      return;
-    }
-    final latest = outgoing.records.isEmpty ? null : outgoing.records.first;
-    final result = await TravelGiteeService.pushFile(
-      token: _token!,
-      path: TravelRecordsDocument.filePath,
-      content: content,
-      commitMessage: latest == null
-          ? 'travel: update'
-          : 'travel: update ${latest.dateKey} ${latest.location}',
-      expectedSha: remoteSha,
-      expectNotFound: remoteWasNotFound,
-    );
-    if (result.success) {
-      final previous = _document;
-      _document = outgoing;
-      final saved = await _saveDraft();
-      if (!saved) _document = previous;
-      if (mounted) setState(() => _processing = false);
-      if (!saved) {
-        _reportTravel(const SyncOperationResult.failed(
-          '远端已同步，但本地保存失败，请检查存储空间后重试',
-          pendingDownloadCount: 1,
-        ));
-        return;
-      }
-      _showMessage(result.created ? '同步成功（已新建远端文件）' : '同步成功');
-      _reportTravel(
-        SyncOperationResult.success(
-          message: result.created ? '出行记录已同步（新建远端文件）' : '出行记录已同步',
-        ),
-      );
-      return;
-    }
-    if (mounted) setState(() => _processing = false);
-    _showMessage(result.error ?? '同步失败');
-    _reportTravel(
-      SyncOperationResult.failed(
-        '出行同步失败：${result.error ?? '远端写入失败'}',
-        pendingUploadCount: 1,
-      ),
-    );
   }
 
   void _showMessage(String text) {
@@ -909,7 +509,7 @@ class _TravelScreenState extends State<TravelScreen> {
 
   Widget _buildTableView() {
     final colorScheme = Theme.of(context).colorScheme;
-    final rows = _document.records;
+    final rows = _controller.document.records;
     if (rows.isEmpty) {
       return Center(
         child: Column(
@@ -924,7 +524,7 @@ class _TravelScreenState extends State<TravelScreen> {
             const Text('还没有出行记录'),
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: _processing ? null : () => _showAddRecordDialog(),
+              onPressed: _controller.processing ? null : () => _showAddRecordDialog(),
               icon: const Icon(Icons.add),
               label: const Text('新增记录'),
             ),
@@ -1001,8 +601,8 @@ class _TravelScreenState extends State<TravelScreen> {
   }
 
   Future<void> _openRecordEditorForDate(DateTime date) async {
-    if (!mounted || _loading || _processing) return;
-    if (_recordForDate(date) == null) {
+    if (!mounted || _controller.loading || _controller.processing) return;
+    if (_controller.recordForDate(date) == null) {
       await _showAddRecordDialog(initialDate: date);
     } else {
       await _showEditRecordDialog(date);
@@ -1164,10 +764,10 @@ class _TravelScreenState extends State<TravelScreen> {
       return TravelDesktopCalendar(
         month: _calendarMonth,
         selectedDate: _selectedDate,
-        records: _document.records,
+        records: _controller.document.records,
         multiMonth: _multiMonthCalendar,
         selectedDateDetails:
-            _buildSelectedDateCard(_recordForDate(_selectedDate)),
+            _buildSelectedDateCard(_controller.recordForDate(_selectedDate)),
         onSelectDate: _selectCalendarDate,
         onChangeMonth: _changeCalendarMonth,
         onToggleMultiMonth: _setMultiMonthCalendar,
@@ -1181,7 +781,7 @@ class _TravelScreenState extends State<TravelScreen> {
 
   Widget _buildCalendarView() {
     final colorScheme = Theme.of(context).colorScheme;
-    final selectedRecord = _recordForDate(_selectedDate);
+    final selectedRecord = _controller.recordForDate(_selectedDate);
     final year = _calendarMonth.year;
     final month = _calendarMonth.month;
     final firstDayOfMonth = DateTime(year, month, 1);
@@ -1258,7 +858,7 @@ class _TravelScreenState extends State<TravelScreen> {
             final dateKey = DateFormat('yyyy-MM-dd').format(date);
             final isSelected = dateKey == _selectedDateText();
             final isToday = dateKey == todayKey;
-            final hasEvent = _recordDateKeys.contains(dateKey);
+            final hasEvent = _controller.recordDateKeys.contains(dateKey);
 
             return GestureDetector(
               onTap: () => _selectCalendarDate(date),
@@ -1301,7 +901,7 @@ class _TravelScreenState extends State<TravelScreen> {
         child: TravelDateDetails(
           date: _selectedDate,
           record: record,
-          enabled: !_processing,
+          enabled: !_controller.processing,
           onAdd: () =>
               unawaited(_showAddRecordDialog(initialDate: _selectedDate)),
           onEdit: () => unawaited(_showEditRecordDialog(_selectedDate)),
@@ -1311,7 +911,7 @@ class _TravelScreenState extends State<TravelScreen> {
 
   Widget _buildStatsView() {
     final colorScheme = Theme.of(context).colorScheme;
-    final records = _document.records;
+    final records = _controller.document.records;
 
     if (records.isEmpty) {
       return const Center(child: Text('暂无出行记录，无法统计'));
@@ -1540,18 +1140,18 @@ class _TravelScreenState extends State<TravelScreen> {
   @override
   Widget build(BuildContext context) => DayChangeBoundary(
         onDayChanged: _handleDayChanged,
-        canHandleDayChange: () => !_loading && !_processing,
+        canHandleDayChange: () => !_controller.loading && !_controller.processing,
         builder: (_) => DesktopShortcutHost(
           autofocus: true,
           onNewItem: () => unawaited(_showAddRecordDialog()),
-          isAvailable: (_) => !_loading && !_processing,
+          isAvailable: (_) => !_controller.loading && !_controller.processing,
           child: _buildPage(context),
         ),
       );
 
   /// 跨过午夜且仍停在“今天”时，把选中日期和日历月份推进到新的一天。
   void _handleDayChanged(DateTime previousDay, DateTime today) {
-    if (!mounted || _loading || _processing) return;
+    if (!mounted || _controller.loading || _controller.processing) return;
     if (!isSameLocalDay(_selectedDate, previousDay)) return;
     setState(() {
       _selectedDate = today;
@@ -1569,7 +1169,7 @@ class _TravelScreenState extends State<TravelScreen> {
   }
 
   Widget _buildPage(BuildContext context) {
-    if (_loading) {
+    if (_controller.loading) {
       return Scaffold(
         appBar: AppBar(title: const Text('出行')),
         body: const Center(child: CircularProgressIndicator()),
@@ -1586,7 +1186,7 @@ class _TravelScreenState extends State<TravelScreen> {
           IconButton(
             tooltip: desktopShortcutTooltip(
                 context, '新增记录', DesktopShortcutActionType.newItem),
-            onPressed: _processing ? null : () => _showAddRecordDialog(),
+            onPressed: _controller.processing ? null : () => _showAddRecordDialog(),
             icon: const Icon(Icons.add),
           ),
         ],
