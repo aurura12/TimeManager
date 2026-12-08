@@ -762,4 +762,35 @@ void main() {
     expect(dialogs.readAsStringSync(), contains('UpdateDownloadingDialog'));
   });
 
+  test('身份协调器按持久化 / Google 开关拆开', () {
+    final facade = File('lib/providers/time_provider.dart').readAsStringSync();
+    expect(facade, contains('_identity.googleSettings.setGoogleCalendarSyncEnabled'));
+    expect(facade, contains('_identity.persistence.migrateLegacyDataToNamespace'));
+
+    final file =
+        File('lib/providers/identity_coordinator.dart').readAsStringSync();
+    expect(file, contains('class IdentityPersistenceCoordinator'));
+    expect(file, contains('class GoogleSettingsCoordinator'));
+    expect(
+      file,
+      isNot(contains('time_provider.dart')),
+      reason: '身份协调器不得反向依赖门面',
+    );
+  });
+
+  test('日记的状态、会话与文件树各自独立', () {
+    expect(File('lib/utils/diary_status_presenter.dart').existsSync(), isTrue);
+    expect(
+      File('lib/providers/controllers/diary_session_controller.dart').existsSync(),
+      isTrue,
+    );
+    expect(
+      File('lib/providers/controllers/diary_file_tree_controller.dart').existsSync(),
+      isTrue,
+    );
+    final screen = File('lib/screens/diary_screen.dart').readAsStringSync();
+    expect(screen, isNot(contains('DiaryGiteeService')));
+    expect(screen, contains('_session.switchTo'));
+  });
+
 }

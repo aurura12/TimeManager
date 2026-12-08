@@ -26,7 +26,7 @@ import 'package:time_manager/providers/controllers/diary_session_controller.dart
       dirty = value;
       calls.add('setDirty:$value');
     },
-    savePreferredKind: (kind) async => calls.add('preferred:' + kind.code),
+    savePreferredKind: (kind) async => calls.add('preferred:${kind.code}'),
     refreshRemote: () => calls.add('refresh'),
     onChanged: () => calls.add('changed'),
   );
