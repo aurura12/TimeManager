@@ -405,6 +405,26 @@ void main() {
     );
   });
 
+  test('远程视图由协调器持有，门面只转发', () {
+    final facade = File('lib/providers/time_provider.dart').readAsStringSync();
+    expect(
+      facade,
+      isNot(contains('Future<void> toggleRemoteScheduleView() async {')),
+      reason: '远程视图切换流程应留在 RemoteViewCoordinator',
+    );
+    expect(facade, contains('RemoteViewCoordinator'));
+
+    final coordinator = File(
+      'lib/providers/remote_view_coordinator.dart',
+    ).readAsStringSync();
+    expect(coordinator, contains('toggleRemoteScheduleView'));
+    expect(
+      coordinator,
+      isNot(contains('time_provider.dart')),
+      reason: '协调器不得反向依赖门面',
+    );
+  });
+
   test('日程编辑 controller 不自带通知通道', () {
     final controller = File(
       'lib/providers/controllers/schedule_edit_controller.dart',

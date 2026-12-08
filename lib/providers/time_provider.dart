@@ -72,6 +72,7 @@ import 'google_calendar_sync_coordinator.dart';
 import 'gitee_schedule_push_coordinator.dart';
 import 'gitee_schedule_batch_coordinator.dart';
 import 'gitee_schedule_overwrite_coordinator.dart';
+import 'remote_view_coordinator.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -347,13 +348,6 @@ enum _ScheduleSaveMode { normal, remoteViewTransition }
 /// 远程视图（查看对方日程）的单日缓存条目。
 ///
 /// [entries] 是校验过的远端槽位 entries（`parseScheduleContent(...).slots`），
-/// 刻意只缓存远端原始条目、不缓存合并结果，避免把本地数据烘焙进「对方缓存」。
-class _RemoteViewCacheEntry {
-  const _RemoteViewCacheEntry({required this.entries, required this.fetchedAt});
-
-  final List<Map<String, dynamic>> entries;
-  final DateTime fetchedAt;
-}
 
 class TimeProvider
     with ChangeNotifier
@@ -695,6 +689,29 @@ class TimeProvider
   Future<void> pullAllSchedulesFromGitee() =>
       _giteeBatch.pullAllSchedulesFromGitee();
 
+  Future<void> toggleRemoteScheduleView() =>
+      _remoteView.toggleRemoteScheduleView();
+
+  void _storeRemoteViewCacheEntry(
+    String code,
+    String dateKey,
+    List<Map<String, dynamic>> entries,
+  ) =>
+      _remoteView.storeCacheEntry(code, dateKey, entries);
+
+  void _clearRemoteViewCache() => _remoteView.clearCache();
+
+  void _pullRemoteViewSchedules({
+    int? requestRevision,
+    bool showProgress = true,
+  }) =>
+      _remoteView.pullRemoteViewSchedules(
+    requestRevision: requestRevision,
+    showProgress: showProgress,
+  );
+
+  int get remoteViewCacheEntryCount => _remoteView.cacheEntryCount;
+
   Future<bool> overwriteAllSchedulesFromGitee() =>
       _giteeOverwrite.overwriteAllSchedulesFromGitee();
 
@@ -832,25 +849,29 @@ class TimeProvider
   }
 
   /// 是否正在查看对方日程（合并了远端数据）
-  bool _remoteViewEnabled = false;
+  bool get _remoteViewEnabled => _remoteView.enabled;
+  set _remoteViewEnabled(bool value) => _remoteView.enabled = value;
   bool get isRemoteViewEnabled => _remoteViewEnabled;
 
   /// 时间块提醒的数据源是否可用：身份数据已加载，且没有处在「查看对方日程」。
   bool get isTimeBlockReminderSourceReady =>
       _isScheduleIdentityReady && !_remoteViewEnabled;
-  final Map<String, String> _remoteViewBackup = {}; // dateKey → 本地 JSON 快照
+  Map<String, String> get _remoteViewBackup => _remoteView.backup;
   int get _schedulePullRevision => _giteeOverwrite.pullRevision;
   set _schedulePullRevision(int value) =>
       _giteeOverwrite.pullRevision = value;
   // Remote view has asynchronous save/pull phases. Claim this lock before
   // the first await so overwrite cannot pass its entry check while a toggle
   // is paused and later clear/restore the schedule behind the overwrite.
-  bool _remoteViewTransitionInProgress = false;
-  int _remoteViewTransitionEpoch = 0;
+  bool get _remoteViewTransitionInProgress => _remoteView.transitionInProgress;
+  set _remoteViewTransitionInProgress(bool value) =>
+      _remoteView.transitionInProgress = value;
+  int get _remoteViewTransitionEpoch => _remoteView.transitionEpoch;
+  set _remoteViewTransitionEpoch(int value) =>
+      _remoteView.transitionEpoch = value;
   // 远程视图内存缓存：viewedCode（'g'/'j'，即「对方」）→ dateKey → 远端条目。
   // 只存在内存，不落盘、不进同步与备份。缓存只用于「先秒显」——每次进入/切日
   // 都会对所有可见日期后台刷新一次最新，因此不做过期判定。
-  final Map<String, Map<String, _RemoteViewCacheEntry>> _remoteViewCache = {};
   // 缓存最多保留的日期数，超出按 fetchedAt 淘汰最旧。
   final int _remoteViewCacheMaxDays;
 
@@ -1637,6 +1658,56 @@ class TimeProvider
       dependencies: _scheduleSyncDependencies,
       journal: _overwriteJournal,
     );
+    _remoteView = RemoteViewCoordinator(
+      effects: RemoteViewEffects(
+        isDisposed: () => _isDisposed,
+        isScheduleIdentityReady: () => _isScheduleIdentityReady,
+        initializationFailed: () => _initializationFailed,
+        hasSelectedScheduleUser: () => _hasSelectedScheduleUser,
+        scheduleUserCode: () => _scheduleUser.code,
+        currentDate: () => _currentDate,
+        desktopView: () => _usesDesktopScheduleView,
+        dateKeyOf: _getDateKey,
+        hasScheduleSyncInFlight: () => _hasScheduleSyncInFlight,
+        overwriteInProgress: () => _scheduleOverwriteInProgress,
+        overwriteCleanupInProgress: () => _scheduleOverwriteCleanupInProgress,
+        overwriteJournalCleanupPending: () =>
+            _scheduleOverwriteJournalCleanupPending,
+        identityMutationInProgress: () => _scheduleIdentityMutationInProgress,
+        addScheduleStatus: _reporter.addScheduleStatus,
+        notify: notifyListeners,
+        markAllSlotsDirty: _markAllSlotsDirty,
+        setAllSlotsDirty: (value) => _allSlotsDirty = value,
+        invalidateStatisticsCache: _invalidateStatisticsCache,
+        saveForTransition: _saveDataForRemoteViewTransition,
+        bumpPullRevision: () => ++_schedulePullRevision,
+        cancelScheduleGiteeTimer: () {
+          _scheduleGiteeTimer?.cancel();
+          _scheduleGiteeTimer = null;
+        },
+        cancelGoogleDebounce: () {
+          _debounceTimer?.cancel();
+          _debounceTimer = null;
+        },
+        pullScheduleFromGitee: ({
+          userCode,
+          date,
+          requestRevision,
+          allowRemoteViewTransition = false,
+          showProgress = true,
+        }) =>
+            pullScheduleFromGitee(
+          userCode: userCode,
+          date: date,
+          requestRevision: requestRevision,
+          allowRemoteViewTransition: allowRemoteViewTransition,
+          showProgress: showProgress,
+        ),
+      ),
+      days: _days,
+      editor: _editor,
+      cacheMaxDays: _remoteViewCacheMaxDays,
+    );
     _lastKnownToday = localDayOf(_currentDate);
     _feishuQueue = FeishuSyncQueue(
       pusher: _feishuSyncService,
@@ -1782,7 +1853,6 @@ class TimeProvider
   static String _normalizeDateKey(String key) => normalizeScheduleDateKey(key);
 
   /// 安全解析 JSON 中的整数，避免 `as int` 对 null/非数字值崩溃
-  static int? _parseInt(dynamic value) => parseLooseInt(value);
 
   void previousDay() {
     if (!_allowScheduleNavigation()) return;
@@ -2137,43 +2207,6 @@ class TimeProvider
     }
   }
 
-  /// 远程视图下：对当前三列日期备份本地（仅首次访问的日期）并拉取对方数据。
-  /// 远程视图期间切换日期时，由 [_pullOwnScheduleOnDateChange] 调用。
-  void _pullRemoteViewSchedules({
-    int? requestRevision,
-    bool showProgress = true,
-  }) {
-    final otherCode = _scheduleUser.code == 'g' ? 'j' : 'g';
-    final dates = _getRemoteViewDates();
-    for (final d in dates) {
-      final dateKey = _getDateKey(d);
-      // 备份必须对所有可见日期无条件执行，否则关闭时无法还原本地数据。
-      _backupAndClearDay(dateKey);
-      _applyRemoteViewCacheEntryIfPresent(otherCode, dateKey);
-    }
-    _markAllSlotsDirty();
-    notifyListeners();
-    // 无论是否命中缓存，都对全部可见日期各刷新一次最新。
-    for (final d in dates) {
-      unawaited(pullScheduleFromGitee(
-        userCode: otherCode,
-        date: d,
-        requestRevision: requestRevision,
-        allowRemoteViewTransition: true,
-        showProgress: showProgress,
-      ));
-    }
-  }
-
-  /// 备份一天的本地数据（仅首次，避免覆盖已备份的本地快照）并清空当天槽位。
-  void _backupAndClearDay(String dateKey) {
-    if (!_remoteViewBackup.containsKey(dateKey)) {
-      final localSlots = _days[dateKey] ?? _generateInitialSlots();
-      _remoteViewBackup[dateKey] =
-          json.encode(ScheduleDayStore.encodeDay(localSlots));
-    }
-    ScheduleDayStore.clearDay(_days.ensure(dateKey));
-  }
 
   void toggleSlot(int index) => _edit.toggleSlot(index);
 
@@ -2299,6 +2332,7 @@ class TimeProvider
   late final GiteeSchedulePushCoordinator _giteePush;
   late final GiteeScheduleBatchCoordinator _giteeBatch;
   late final GiteeScheduleOverwriteCoordinator _giteeOverwrite;
+  late final RemoteViewCoordinator _remoteView;
   Timer? get _scheduleGiteeTimer => _giteePush.timer;
   set _scheduleGiteeTimer(Timer? value) => _giteePush.timer = value;
   bool get _scheduleGiteeSyncing => _giteePush.syncing;
@@ -3254,274 +3288,6 @@ class TimeProvider
   /// [date] 为 null 时拉取当前选中日期。
   /// [showProgress] 为 false 时用于后台日期切换拉取，不显示底部进度条。
 
-  /// 切换查看对方日程。打开时显示纯远端数据；关闭时恢复本地数据。
-  /// Windows 三列视图下覆盖选中日及前后各一天，安卓仅覆盖选中日。
-  Future<void> toggleRemoteScheduleView() async {
-    if (!_canStartRemoteViewTransition()) {
-      return;
-    }
-    final selectedUserCode = _scheduleUser.code;
-    final transitionEpoch = ++_remoteViewTransitionEpoch;
-    _remoteViewTransitionInProgress = true;
-    bool transitionIsStillValid() =>
-        !_isDisposed &&
-        _remoteViewTransitionInProgress &&
-        _remoteViewTransitionEpoch == transitionEpoch &&
-        _hasSelectedScheduleUser &&
-        _scheduleUser.code == selectedUserCode &&
-        !_scheduleOverwriteInProgress &&
-        !_scheduleOverwriteCleanupInProgress &&
-        !_scheduleOverwriteJournalCleanupPending;
-
-    try {
-      final requestRevision = ++_schedulePullRevision;
-      if (_remoteViewEnabled) {
-        // 关闭：按备份过的日期逐一恢复本地数据
-        final backupKeys = _remoteViewBackup.keys.toList();
-        final remoteSlotsBeforeRestore = <String, List<TimeSlot>>{};
-        final remoteSlotKeys = <String>{};
-        for (final dk in backupKeys) {
-          final existing = _days[dk];
-          if (existing == null) continue;
-          remoteSlotKeys.add(dk);
-          remoteSlotsBeforeRestore[dk] = _editor.copySlots(existing);
-        }
-        for (final dk in backupKeys) {
-          final slots = _days[dk] ?? _generateInitialSlots();
-          final backup = parseScheduleContent(_remoteViewBackup[dk]);
-          ScheduleDayStore.clearDay(slots, clearModifiedAt: true);
-          for (final map in backup.slots) {
-            final idx = _parseInt(map['i']);
-            if (idx == null) continue;
-            if (idx >= 0 && idx < slots.length) {
-              if (map['del'] == true) {
-                // 删除墓碑：恢复为删除状态，避免被当成"空 label 的已记录槽"
-                slots[idx].isFromCalendar = map['fc'] == true;
-                final delTs = _parseInt(map['ts']);
-                if (delTs != null && delTs > 0) {
-                  slots[idx].deletedAt =
-                      DateTime.fromMillisecondsSinceEpoch(delTs);
-                }
-                continue;
-              }
-              final label = map['l']?.toString();
-              if (label == null || label.isEmpty) {
-                // 与其它加载路径一致：无标签 live 条目按删除意图还原，
-                // 不落入"已记录但无内容"状态。
-                final delTs = _parseInt(map['ts']);
-                slots[idx].deletedAt = DateTime.fromMillisecondsSinceEpoch(
-                  (delTs != null && delTs > 0)
-                      ? delTs
-                      : DateTime.now().millisecondsSinceEpoch,
-                );
-                if (map['fc'] == true) slots[idx].isFromCalendar = true;
-                continue;
-              }
-              slots[idx].recorded = true;
-              slots[idx].label = label;
-              slots[idx].categoryId = map['cid']?.toString();
-              if (map['c'] != null) {
-                final colorVal = _parseInt(map['c']);
-                if (colorVal != null) {
-                  slots[idx].color = AppSemanticColors.opaque(Color(colorVal));
-                }
-              }
-              if (map['fc'] == true) slots[idx].isFromCalendar = true;
-              if (map['eid'] != null) {
-                slots[idx].calendarEventId = map['eid']?.toString();
-              }
-              final ts = _parseInt(map['ts']);
-              if (ts != null && ts > 0) {
-                slots[idx].modifiedAt = DateTime.fromMillisecondsSinceEpoch(ts);
-              }
-            }
-          }
-        }
-        if (backupKeys.isNotEmpty) {
-          _markAllSlotsDirty();
-          final saved = await _saveDataForRemoteViewTransition(transitionEpoch);
-          if (!transitionIsStillValid() || !saved) {
-            _restoreRemoteViewSlots(
-              backupKeys,
-              remoteSlotsBeforeRestore,
-              remoteSlotKeys,
-            );
-            if (!_isDisposed) notifyListeners();
-            return;
-          }
-        }
-        if (!transitionIsStillValid()) return;
-        _remoteViewBackup.clear();
-        _remoteViewEnabled = false;
-      } else {
-        // 打开：备份本地，清空日期，拉取纯远端数据
-        // 注意顺序很重要：先取消待处理同步 → 保存当前数据 → 再切换视图
-
-        // 1) 取消待处理的自动同步定时器，防止 3 秒后将对方数据推送到当前用户文件
-        _scheduleGiteeTimer?.cancel();
-        _scheduleGiteeTimer = null;
-        _debounceTimer?.cancel();
-        _debounceTimer = null;
-
-        // 2) 先持久化当前用户的最新编辑，确保不丢失
-        final saved = await _saveDataForRemoteViewTransition(transitionEpoch);
-        if (!transitionIsStillValid() ||
-            !saved ||
-            _initializationFailed ||
-            _scheduleOverwriteJournalCleanupPending) {
-          return;
-        }
-
-        // 3) 备份并清空（Windows 三天 / 安卓一天）
-        final dates = _getRemoteViewDates();
-        for (final d in dates) {
-          _backupAndClearDay(_getDateKey(d));
-        }
-        _markAllSlotsDirty();
-        if (!transitionIsStillValid()) return;
-
-        // 5) 提前标记远程视图状态，这样 pullScheduleFromGitee 内部的
-        //    `if (!_remoteViewEnabled) _saveData()` 不会错误地保存到本地缓存
-        _remoteViewEnabled = true;
-
-        // 6) 拉取对方的文件（独立文件，无需过滤）；Windows 逐日拉取三天。
-        //    先在同步段内套用缓存（若有）并立刻通知，使网格秒显；随后无论是否
-        //    命中缓存，都对全部可见日期各拉一次最新。
-        final otherCode = _scheduleUser.code == 'g' ? 'j' : 'g';
-        var appliedFromCache = false;
-        for (final d in dates) {
-          if (_applyRemoteViewCacheEntryIfPresent(otherCode, _getDateKey(d))) {
-            appliedFromCache = true;
-          }
-        }
-        if (appliedFromCache) notifyListeners();
-
-        for (final d in dates) {
-          if (!transitionIsStillValid() ||
-              _initializationFailed ||
-              _scheduleOverwriteJournalCleanupPending) {
-            return;
-          }
-          await pullScheduleFromGitee(
-            userCode: otherCode,
-            date: d,
-            requestRevision: requestRevision,
-            allowRemoteViewTransition: true,
-          );
-          if (!transitionIsStillValid() ||
-              _initializationFailed ||
-              _scheduleOverwriteJournalCleanupPending) {
-            return;
-          }
-        }
-        // 拉取后不保存到本地持久化——由提前设置的 _remoteViewEnabled 保证
-      }
-      if (transitionIsStillValid()) notifyListeners();
-    } finally {
-      if (_remoteViewTransitionEpoch == transitionEpoch) {
-        _remoteViewTransitionInProgress = false;
-      }
-    }
-  }
-
-  bool _canStartRemoteViewTransition() {
-    if (!_isScheduleIdentityReady ||
-        _remoteViewTransitionInProgress ||
-        _scheduleOverwriteInProgress ||
-        _scheduleOverwriteCleanupInProgress ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _scheduleIdentityMutationInProgress) {
-      return false;
-    }
-    if (!_hasSelectedScheduleUser) {
-      _reporter.addScheduleStatus('请先选择身份');
-      return false;
-    }
-    if (_hasScheduleSyncInFlight) {
-      _reporter.addScheduleStatus('已有日程同步任务，远程视图切换已忽略');
-      return false;
-    }
-    return true;
-  }
-
-  void _restoreRemoteViewSlots(
-    List<String> backupKeys,
-    Map<String, List<TimeSlot>> snapshots,
-    Set<String> existingKeys,
-  ) {
-    for (final dk in backupKeys) {
-      final snapshot = snapshots[dk];
-      if (snapshot != null) {
-        _days[dk] = _editor.copySlots(snapshot);
-      } else if (!existingKeys.contains(dk)) {
-        _days.remove(dk);
-      }
-    }
-    // The local restore has not been persisted. Keep the next close attempt
-    // responsible for writing it, while the remote view remains read-only.
-    _allSlotsDirty = true;
-    _invalidateStatisticsCache();
-  }
-
-  /// 远程视图覆盖的日期：Windows 三列（选中日 ±1 天），安卓仅选中日。
-  List<DateTime> _getRemoteViewDates() {
-    return scheduleDatesForView(
-      _currentDate,
-      desktop: _usesDesktopScheduleView,
-    );
-  }
-
-  // --- 远程视图缓存（查看对方日程）---
-  //
-  // 缓存只负责「先秒显」：进入/切日时若有缓存就先套用出内容，随后对全部可见
-  // 日期各拉一次最新，因此不做新鲜度过期判定。按「对方身份码」分片，只存校验
-  // 过的远端 entries。
-
-  /// 命中缓存则套用并返回 true；无缓存返回 false。
-  bool _applyRemoteViewCacheEntryIfPresent(String code, String dateKey) {
-    final entry = _remoteViewCache[code]?[dateKey];
-    if (entry == null) return false;
-    final daySlots = _days.ensure(dateKey);
-    final merged = mergeScheduleSlots(
-      localEntries: ScheduleDayStore.encodeDay(daySlots),
-      remoteEntries: entry.entries,
-    );
-    ScheduleDayStore.applyEntries(daySlots, merged);
-    return true;
-  }
-
-  /// 写入缓存。只缓存「对方」（code 不等于当前身份）；深拷贝条目；超上限淘汰最旧。
-  void _storeRemoteViewCacheEntry(
-    String code,
-    String dateKey,
-    List<Map<String, dynamic>> entries,
-  ) {
-    if (_hasSelectedScheduleUser && code == _scheduleUser.code) return;
-    final byDate = _remoteViewCache.putIfAbsent(code, () => {});
-    byDate[dateKey] = _RemoteViewCacheEntry(
-      entries: entries.map((e) => Map<String, dynamic>.from(e)).toList(),
-      fetchedAt: DateTime.now(),
-    );
-    if (_remoteViewCacheMaxDays > 0 &&
-        byDate.length > _remoteViewCacheMaxDays) {
-      String? oldestKey;
-      DateTime? oldestAt;
-      byDate.forEach((key, value) {
-        if (oldestAt == null || value.fetchedAt.isBefore(oldestAt!)) {
-          oldestAt = value.fetchedAt;
-          oldestKey = key;
-        }
-      });
-      if (oldestKey != null) byDate.remove(oldestKey);
-    }
-  }
-
-  void _clearRemoteViewCache() => _remoteViewCache.clear();
-
-  /// 仅供测试断言缓存条目数（读全部身份分片）。
-  @visibleForTesting
-  int get remoteViewCacheEntryCount =>
-      _remoteViewCache.values.fold(0, (sum, byDate) => sum + byDate.length);
 
   /// 本地与云端日历不一致时标记（与是否已登录无关）
   void _markPendingSync([String? dateKey]) {
