@@ -101,7 +101,16 @@ void main() {
   });
 
   test('所有 Effects/Callbacks 端口都在门面接线且不是空实现', () {
-    final facade = File('lib/providers/time_provider.dart').readAsStringSync();
+    // 组合根已迁到 part 文件，接线分布在 time_provider*.dart 全部片段里，
+    // 只读主文件会把「已接线」误报成「缺失」。
+    final facade = Directory('lib/providers')
+        .listSync()
+        .whereType<File>()
+        .where((file) =>
+            file.path.endsWith('time_provider.dart') ||
+            file.path.endsWith('time_provider_assembly.dart'))
+        .map((file) => file.readAsStringSync())
+        .join('\n');
     final sources = <String, String>{};
     for (final file in Directory('lib').listSync(recursive: true)) {
       if (file is! File || !file.path.endsWith('.dart')) continue;
