@@ -123,7 +123,11 @@ class ScheduleSyncEffects {
 /// 具体实现（Gitee/Google/飞书的拉取与合并）仍由宿主持有，本协调器只负责门禁、
 /// 顺序与结果归一化，因此这些流程可以脱离页面状态单独测试。
 class ScheduleSyncCoordinator {
-  ScheduleSyncCoordinator(this.effects);
+  ScheduleSyncCoordinator(this.effects) {
+    lifecycle = AppLifecycleSyncCoordinator(owner: this);
+  }
+
+  late final AppLifecycleSyncCoordinator lifecycle;
 
   final ScheduleSyncEffects effects;
 
@@ -133,67 +137,6 @@ class ScheduleSyncCoordinator {
   bool _transitionBlocked() =>
       effects.remoteViewTransitionInProgress() || effects.remoteViewEnabled();
 
-  Future<void> onAppBackgrounded() async {
-    // 停轮询必须放在守卫之前：切后台时若正处于远程视图或提交清理中，
-    // 提前返回会让定时器继续唤醒，等于没有后台停止。
-    effects.setAppForeground(false);
-    effects.stopAutoRefreshTimer();
-    if (!effects.initialLoadFinished() ||
-        !effects.scheduleUserLoadFinished() ||
-        effects.initializationFailed() ||
-        effects.overwriteJournalCleanupPending() ||
-        _transitionBlocked()) {
-      return;
-    }
-    effects.cancelGoogleDebounce();
-    effects.cancelScheduleGiteeTimer();
-    // 本地保存先完成，不能让网络等待延长普通编辑的防抖窗口。
-    await effects.saveData();
-    // 这次补推是有意的，必须真的执行：先等正在跑的轮询释放同步锁（最多 5 秒）。
-    effects.setBackgroundFlushOwed(true);
-    final inFlight = effects.autoRefreshInFlight();
-    if (inFlight != null) {
-      await inFlight.timeout(const Duration(seconds: 5), onTimeout: () => false);
-    }
-    if (await effects.flushPendingGitee()) {
-      effects.setBackgroundFlushOwed(false);
-    }
-    if (effects.initializationFailed() ||
-        effects.overwriteJournalCleanupPending()) {
-      return;
-    }
-    await effects.saveData();
-  }
-
-  /// 应用回到前台：先起自动刷新定时器并立即检查一次日程，再在冷却时间外刷新分类。
-  /// 日程必须排在分类之前——同步在飞行标志包含分类同步，顺序反过来会被自己的守卫挡掉。
-  Future<void> onAppResumed() async {
-    // 先把前台标志置回来，否则下面的刷新会被自己的前台守卫挡掉。
-    effects.setAppForeground(true);
-    if (!effects.initialLoadFinished() ||
-        !effects.scheduleUserLoadFinished() ||
-        effects.initializationFailed() ||
-        effects.isDisposed()) {
-      return;
-    }
-    // 后台过夜后回到前台：仍停留在“今天”的话直接推进到新的一天，
-    // 后面的日程刷新才会落在正确的可见日期上。
-    final advancedToToday = effects.advanceToTodayIfNeeded();
-    effects.ensureAutoRefreshTimer();
-    // 同一天回前台不会经过 goToDate，这里补一次刷新，让小组件的 now 线与
-    // 「当前」跟上；跨日的刷新已由 goToDate 内部完成。
-    if (!advancedToToday && !effects.identityMutationInProgress()) {
-      await effects.refreshHomeWidget();
-    }
-    await effects.refreshSchedulesFromRemote();
-    if (effects.isDisposed() || effects.initializationFailed()) return;
-    await effects.pullCategories();
-    // 切后台时被取消的飞书推送、以及上一轮失败待重试的日期，回前台补一次。
-    // 放在日程拉取之后：这样补推用的是刚合并过的本地数据。
-    effects.requeueFeishuRetries();
-  }
-
-  /// 同步中心入口：结果由同步中心控制器统一上报，内部入口不再重复上报。
   Future<SyncOperationResult> syncModuleForCenter(SyncModule module) async {
     effects.addCenterOwned(module);
     try {
@@ -330,4 +273,76 @@ class ScheduleSyncCoordinator {
       await effects.syncAllPendingGoogle();
     }
   }
+}
+
+
+/// 前后台切换时的补推与触发。
+///
+/// 只做生命周期入口，模块分发见 [ScheduleSyncCoordinator]。
+class AppLifecycleSyncCoordinator {
+  AppLifecycleSyncCoordinator({required this.owner});
+
+  final ScheduleSyncCoordinator owner;
+
+  Future<void> onAppBackgrounded() async {
+    // 停轮询必须放在守卫之前：切后台时若正处于远程视图或提交清理中，
+    // 提前返回会让定时器继续唤醒，等于没有后台停止。
+    owner.effects.setAppForeground(false);
+    owner.effects.stopAutoRefreshTimer();
+    if (!owner.effects.initialLoadFinished() ||
+        !owner.effects.scheduleUserLoadFinished() ||
+        owner.effects.initializationFailed() ||
+        owner.effects.overwriteJournalCleanupPending() ||
+        owner._transitionBlocked()) {
+      return;
+    }
+    owner.effects.cancelGoogleDebounce();
+    owner.effects.cancelScheduleGiteeTimer();
+    // 本地保存先完成，不能让网络等待延长普通编辑的防抖窗口。
+    await owner.effects.saveData();
+    // 这次补推是有意的，必须真的执行：先等正在跑的轮询释放同步锁（最多 5 秒）。
+    owner.effects.setBackgroundFlushOwed(true);
+    final inFlight = owner.effects.autoRefreshInFlight();
+    if (inFlight != null) {
+      await inFlight.timeout(const Duration(seconds: 5), onTimeout: () => false);
+    }
+    if (await owner.effects.flushPendingGitee()) {
+      owner.effects.setBackgroundFlushOwed(false);
+    }
+    if (owner.effects.initializationFailed() ||
+        owner.effects.overwriteJournalCleanupPending()) {
+      return;
+    }
+    await owner.effects.saveData();
+  }
+
+  /// 应用回到前台：先起自动刷新定时器并立即检查一次日程，再在冷却时间外刷新分类。
+  /// 日程必须排在分类之前——同步在飞行标志包含分类同步，顺序反过来会被自己的守卫挡掉。
+  Future<void> onAppResumed() async {
+    // 先把前台标志置回来，否则下面的刷新会被自己的前台守卫挡掉。
+    owner.effects.setAppForeground(true);
+    if (!owner.effects.initialLoadFinished() ||
+        !owner.effects.scheduleUserLoadFinished() ||
+        owner.effects.initializationFailed() ||
+        owner.effects.isDisposed()) {
+      return;
+    }
+    // 后台过夜后回到前台：仍停留在“今天”的话直接推进到新的一天，
+    // 后面的日程刷新才会落在正确的可见日期上。
+    final advancedToToday = owner.effects.advanceToTodayIfNeeded();
+    owner.effects.ensureAutoRefreshTimer();
+    // 同一天回前台不会经过 goToDate，这里补一次刷新，让小组件的 now 线与
+    // 「当前」跟上；跨日的刷新已由 goToDate 内部完成。
+    if (!advancedToToday && !owner.effects.identityMutationInProgress()) {
+      await owner.effects.refreshHomeWidget();
+    }
+    await owner.effects.refreshSchedulesFromRemote();
+    if (owner.effects.isDisposed() || owner.effects.initializationFailed()) return;
+    await owner.effects.pullCategories();
+    // 切后台时被取消的飞书推送、以及上一轮失败待重试的日期，回前台补一次。
+    // 放在日程拉取之后：这样补推用的是刚合并过的本地数据。
+    owner.effects.requeueFeishuRetries();
+  }
+
+  /// 同步中心入口：结果由同步中心控制器统一上报，内部入口不再重复上报。
 }

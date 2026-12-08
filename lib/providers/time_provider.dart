@@ -673,10 +673,10 @@ class TimeProvider
   Future<void> setScheduleUser(DiaryKind kind) => _identity.setScheduleUser(kind);
 
   @override
-  Future<void> onAppBackgrounded() => _syncCoordinator.onAppBackgrounded();
+  Future<void> onAppBackgrounded() => _syncCoordinator.lifecycle.onAppBackgrounded();
 
   @override
-  Future<void> onAppResumed() => _syncCoordinator.onAppResumed();
+  Future<void> onAppResumed() => _syncCoordinator.lifecycle.onAppResumed();
 
   Future<SyncOperationResult> syncModuleForCenter(SyncModule module) =>
       _syncCoordinator.syncModuleForCenter(module);
