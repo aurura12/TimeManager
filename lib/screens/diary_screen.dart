@@ -26,6 +26,7 @@ import '../widgets/sync_status_button.dart';
 import '../utils/app_lifecycle.dart';
 import '../utils/app_snack_bar.dart';
 import '../utils/diary_markdown.dart';
+import '../utils/diary_status_presenter.dart';
 import '../utils/diary_remote_path_utils.dart';
 import '../utils/haptics.dart';
 import '../utils/keyboard_dismiss.dart';
@@ -841,27 +842,17 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     return _selectedIdentityKind != null && _selectedIdentityKind != _kind;
   }
 
-  String get _diaryStatusText {
-    if (_processing) return '正在同步…';
-    if (_isReadOnlyContext) return '只读查看模式';
-    if (_draft.saveFailed) return '本地保存失败，请重试';
-    if (_currentConflict != null) return '远端已被其他设备更新';
-    if (_draft.body.text.trim().isEmpty) return '今天还没有内容';
-    if ((_remote.token ?? '').trim().isEmpty) return '仅保存在本机';
-    if (_autoPush.isDirty) return '本地有未同步修改';
-    return '草稿已保存，可同步';
-  }
-
-  IconData get _diaryStatusIcon {
-    if (_processing) return Icons.sync;
-    if (_isReadOnlyContext) return Icons.visibility_outlined;
-    if (_draft.saveFailed) return Icons.error_outline;
-    if (_currentConflict != null) return Icons.sync_problem;
-    if (_draft.body.text.trim().isEmpty) return Icons.edit_note_outlined;
-    if ((_remote.token ?? '').trim().isEmpty) return Icons.save_outlined;
-    if (_autoPush.isDirty) return Icons.edit_note_outlined;
-    return Icons.cloud_done_outlined;
-  }
+  DiaryStatus get _diaryStatus => describeDiaryStatus(
+        DiaryStatusSnapshot(
+          processing: _processing,
+          readOnly: _isReadOnlyContext,
+          saveFailed: _draft.saveFailed,
+          hasConflict: _currentConflict != null,
+          empty: _draft.body.text.trim().isEmpty,
+          hasRemoteToken: (_remote.token ?? '').trim().isNotEmpty,
+          dirty: _autoPush.isDirty,
+        ),
+      );
 
   void _openSyncCenter() {
     Navigator.of(context).push<void>(
@@ -872,13 +863,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildDiaryStatus(ColorScheme colorScheme) {
-    final detail = _isReadOnlyContext
-        ? '可刷新远端内容；切换回自己的分区后才能提交'
-        : _currentConflict != null
-            ? '本地修改仍保留；可继续编辑，或改用远端内容'
-            : _draft.saveFailed
-                ? '内容仍在编辑框里，确认存储空间后继续输入会自动重试'
-                : '输入内容会自动保存到本机';
+    final status = _diaryStatus;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -889,11 +874,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       child: Row(
         children: [
           Icon(
-            _diaryStatusIcon,
+            status.icon,
             size: 18,
-            color: _draft.saveFailed || _currentConflict != null
-                ? colorScheme.error
-                : colorScheme.primary,
+            color: status.isError ? colorScheme.error : colorScheme.primary,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -901,12 +884,12 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _diaryStatusText,
+                  status.text,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  detail,
+                  status.detail,
                   style: AppText.caption.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
