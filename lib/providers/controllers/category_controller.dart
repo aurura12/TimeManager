@@ -8,16 +8,16 @@ import '../../models/deleted_event_relation.dart';
 import '../../models/deleted_snapshots.dart';
 import '../../services/event_attribution_index.dart';
 import 'domain_effects.dart';
-import 'domain_state.dart';
+import 'domain_views.dart';
 
 /// 分类域：列表、增删改、展开态、归属解析与删除关系。
 ///
-/// 只读写 [ScheduleDomainState] 里的分类状态；跨域副作用（标脏、待同步、
+/// 只读写 [CategoryStateView] 里的分类状态；跨域查询与副作用（标脏、待同步、
 /// 落盘、改名传播）全部经 [ScheduleDomainEffects]，不直接碰别的域。
 class CategoryController extends ChangeNotifier {
   CategoryController({required this.state, required this.effects});
 
-  final ScheduleDomainState state;
+  final CategoryStateView state;
   final ScheduleDomainEffects effects;
 
   List<Category> get categories => List.unmodifiable(state.category.categories);
@@ -210,10 +210,10 @@ class CategoryController extends ChangeNotifier {
       state.category.categories,
       effectiveDeletedRelations(),
     );
-    return state.days.days.any((slots) => slots.any((slot) =>
-        slot.recorded &&
-        slot.label == eventName &&
-        index.resolve(eventName, slot.categoryId).deleted != null));
+    return effects
+        .recordedSlotCategoryIds(eventName)
+        .any((categoryId) =>
+            index.resolve(eventName, categoryId).deleted != null);
   }
 
   bool removeDeletedRelationsForEvent(
@@ -381,15 +381,8 @@ class CategoryController extends ChangeNotifier {
         for (final relation in state.deletedRelations) relation.categoryId,
       };
       // 日历导入块有独立来源标记，不属于分类历史，也不会被改名传播。
-      final ambiguousHistory = state.days.days.any((slots) => slots.any(
-            (slot) =>
-                slot.recorded &&
-                !slot.isFromCalendar &&
-                slot.label == entry.key &&
-                (slot.categoryId == null ||
-                    slot.categoryId!.isEmpty ||
-                    !knownCategoryIds.contains(slot.categoryId)),
-          ));
+      final ambiguousHistory =
+          effects.hasAmbiguousSlotHistory(entry.key, knownCategoryIds);
       if (ambiguousHistory) {
         return CategoryMutationResult.validationError(
             '存在无法确定所属父事件的“${entry.key}”同名历史记录，无法确认它是否属于“${oldCategory.name}”。为避免误改其他事件的历史，本次改名未保存，请先核对这些记录后再试');
@@ -401,15 +394,7 @@ class CategoryController extends ChangeNotifier {
             state.deletedRelations.any((relation) =>
                 relation.categoryId == categoryId &&
                 relation.eventName == entry.value) ||
-            state.days.days.any((slots) => slots.any((slot) =>
-                slot.categoryId == categoryId && slot.label == entry.value)) ||
-            state.target.targets.any((target) =>
-                target.categoryId == categoryId &&
-                target.name == entry.value) ||
-            state.template.templates.any((template) => template.slots.any(
-                (slot) =>
-                    slot.categoryId == categoryId &&
-                    slot.label == entry.value));
+            effects.hasCategoryLabelHistory(categoryId, entry.value);
         if (occupied) {
           return CategoryMutationResult.validationError(
               '“${entry.value}”已有其他事件的历史数据，请使用其他名称');

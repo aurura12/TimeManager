@@ -1,3 +1,4 @@
+import '../../models/category.dart';
 import '../../models/daily_statistics.dart';
 import '../../models/event_history_item.dart';
 import '../../models/search_result.dart';
@@ -7,49 +8,59 @@ import '../../models/time_point_status.dart';
 import '../../models/time_slot.dart';
 import '../../services/event_history_service.dart';
 import '../../services/schedule_search_service.dart';
+import '../../services/schedule_read_view.dart';
 import '../../services/schedule_statistics_service.dart';
 import '../../services/target_history_service.dart';
 import '../../services/target_stats_service.dart';
 import 'domain_effects.dart';
-import 'domain_state.dart';
 
 /// 统计、事件历史、搜索与目标进度：只读投影，不写任何状态。
 ///
 /// 五个服务用共享状态的只读闭包构造；跨域查询（找分类、删除关系、目标匹配）
 /// 经 [ScheduleDomainEffects] 注入，因此这一域没有任何副作用。
 class StatisticsController {
-  StatisticsController({required this.state, required this.effects}) {
+  StatisticsController({
+    required this.schedule,
+    required this.categories,
+    required this.effects,
+  }) {
     _targetStats = TargetStatsService(
-      slotsOnDate: (dateKey) => state.days[dateKey] ?? const <TimeSlot>[],
-      recordedDateKeys: () => state.days.dateKeys,
+      slotsOnDate: (dateKey) =>
+          schedule.slotsForDateKey(dateKey) ?? const <TimeSlot>[],
+      recordedDateKeys: () => schedule.recordedDateKeys,
       slotMatchesTarget: effects.slotMatchesTarget,
     );
     _targetHistory = TargetHistoryService(
-      slotsOnDate: (dateKey) => state.days[dateKey] ?? const <TimeSlot>[],
-      recordedDateKeys: () => state.days.dateKeys,
+      slotsOnDate: (dateKey) =>
+          schedule.slotsForDateKey(dateKey) ?? const <TimeSlot>[],
+      recordedDateKeys: () => schedule.recordedDateKeys,
       slotMatchesTarget: effects.slotMatchesTarget,
     );
     _search = ScheduleSearchService(
-      slotsOnDate: (dateKey) => state.days[dateKey] ?? const <TimeSlot>[],
-      recordedDateKeys: () => state.days.dateKeys,
+      slotsOnDate: (dateKey) =>
+          schedule.slotsForDateKey(dateKey) ?? const <TimeSlot>[],
+      recordedDateKeys: () => schedule.recordedDateKeys,
       findCategoryById: effects.findCategoryById,
     );
     _statistics = ScheduleStatisticsService(
-      slotsOnDate: (dateKey) => state.days[dateKey] ?? const <TimeSlot>[],
-      recordedDateKeys: () => state.days.dateKeys,
-      categories: () => state.category.categories,
+      slotsOnDate: (dateKey) =>
+          schedule.slotsForDateKey(dateKey) ?? const <TimeSlot>[],
+      recordedDateKeys: () => schedule.recordedDateKeys,
+      categories: categories,
       deletedRelations: effects.effectiveDeletedRelations,
     );
     _eventHistory = EventHistoryService(
-      slotsOnDate: (dateKey) => state.days[dateKey] ?? const <TimeSlot>[],
-      dateKeys: () => state.days.dateKeys,
-      categories: () => state.category.categories,
+      slotsOnDate: (dateKey) =>
+          schedule.slotsForDateKey(dateKey) ?? const <TimeSlot>[],
+      dateKeys: () => schedule.recordedDateKeys,
+      categories: categories,
       deletedRelations: effects.effectiveDeletedRelations,
       isDeletedEventName: effects.isDeletedEventName,
     );
   }
 
-  final ScheduleDomainState state;
+  final ScheduleReadView schedule;
+  final List<Category> Function() categories;
   final ScheduleDomainEffects effects;
 
   late final TargetStatsService _targetStats;
@@ -102,7 +113,7 @@ class StatisticsController {
       _statistics.daily(start, end);
 
   /// 最早有「已记录且带事件名」槽位的自然日；没有任何记录时返回 null。
-  DateTime? get earliestRecordedDay => state.days.earliestRecordedDay();
+  DateTime? get earliestRecordedDay => schedule.earliestRecordedDay();
 
   Map<String, double> getStatistics(DateTime start, DateTime end) =>
       _statistics.totals(start, end);
@@ -137,11 +148,11 @@ class StatisticsController {
   /// 可搜索的事件名称：分类、子分类及历史记录中出现过的 label。
   List<String> getSearchableLabels() {
     final labels = <String>{};
-    for (final cat in state.category.categories) {
+    for (final cat in categories()) {
       labels.add(cat.name);
       labels.addAll(cat.subCategories);
     }
-    for (final daySlots in state.days.days) {
+    for (final daySlots in schedule.dayLists) {
       for (final slot in daySlots) {
         if (slot.recorded && slot.label != null && slot.label!.isNotEmpty) {
           labels.add(slot.label!);

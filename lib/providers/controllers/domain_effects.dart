@@ -31,6 +31,10 @@ class ScheduleDomainEffects {
     required this.effectiveDeletedRelations,
     required this.isDeletedEventName,
     required this.slotMatchesTarget,
+    required this.recordedSlotCategoryIds,
+    required this.hasAmbiguousSlotHistory,
+    required this.hasCategoryLabelHistory,
+    required this.slotsOnDateKey,
     required this.saveNow,
     required this.reportError,
     required this.scheduleSave,
@@ -107,6 +111,19 @@ class ScheduleDomainEffects {
 
   /// 只读：时间块是否计入某个目标。
   final bool Function(TimeSlot slot, Target target) slotMatchesTarget;
+
+  /// 只读：标签为某个值的已记录槽位分别归属哪个分类。
+  final Iterable<String?> Function(String label) recordedSlotCategoryIds;
+
+  /// 只读：是否存在归属不明的历史记录。
+  final bool Function(String label, Set<String> knownCategoryIds)
+      hasAmbiguousSlotHistory;
+
+  /// 只读：某分类下是否已有同名历史记录（槽位 / 目标 / 模板）。
+  final bool Function(String categoryId, String label) hasCategoryLabelHistory;
+
+  /// 只读：按日期键取槽位，不生成新日期。
+  final List<TimeSlot>? Function(String dateKey) slotsOnDateKey;
 
   /// 立即落盘并等待结果；失败时调用方负责回滚。
   final Future<bool> Function() saveNow;

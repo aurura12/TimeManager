@@ -186,6 +186,102 @@ void main() {
     );
   });
 
+  test('域 controller 只拿到本域状态视图，不直接读别的域', () {
+    final expectations = <String, ({String view, List<String> forbidden})>{
+      'category_controller.dart': (
+        view: 'CategoryStateView',
+        forbidden: [
+          'state.days',
+          'state.target',
+          'state.template',
+          'state.editor',
+          'state.pending',
+        ],
+      ),
+      'schedule_edit_controller.dart': (
+        view: 'ScheduleStateView',
+        forbidden: [
+          'state.category',
+          'state.target',
+          'state.template',
+          'state.pending',
+        ],
+      ),
+      'target_controller.dart': (
+        view: 'TargetStateView',
+        forbidden: [
+          'state.days',
+          'state.category',
+          'state.template',
+          'state.editor',
+          'state.pending',
+        ],
+      ),
+      'template_controller.dart': (
+        view: 'TemplateStateView',
+        forbidden: [
+          'state.days',
+          'state.target',
+          'state.editor',
+          'state.pending',
+        ],
+      ),
+    };
+    for (final entry in expectations.entries) {
+      final source = File(
+        'lib/providers/controllers/${entry.key}',
+      ).readAsStringSync();
+      expect(
+        source,
+        contains(entry.value.view),
+        reason: '${entry.key} 的 state 必须收窄到本域视图',
+      );
+      expect(
+        source,
+        isNot(contains('ScheduleDomainState')),
+        reason: '${entry.key} 不得再持有完整共享状态容器',
+      );
+      for (final forbidden in entry.value.forbidden) {
+        expect(
+          source,
+          isNot(contains(forbidden)),
+          reason: '${entry.key} 不得直接读别的域：$forbidden，请走 effects 端口',
+        );
+      }
+    }
+
+    final shared = File(
+      'lib/providers/controllers/domain_state.dart',
+    ).readAsStringSync();
+    for (final view in [
+      'CategoryStateView',
+      'ScheduleStateView',
+      'TargetStateView',
+      'TemplateStateView',
+    ]) {
+      expect(shared, contains(view), reason: '共享状态需要实现窄视图 $view');
+    }
+  });
+
+  test('统计投影只经只读日程视图取数', () {
+    final source = File(
+      'lib/providers/controllers/statistics_controller.dart',
+    ).readAsStringSync();
+    expect(
+      source,
+      contains('ScheduleReadView'),
+      reason: '统计只能拿只读日程视图，不应接触可变共享状态',
+    );
+    expect(source, isNot(contains('state.')), reason: '统计域不应持有共享状态');
+
+    final readView = File('lib/services/schedule_read_view.dart').readAsStringSync();
+    expect(
+      readView,
+      isNot(contains('void ')),
+      reason: '只读视图不能出现写入口',
+    );
+  });
+
   test('日程编辑 controller 不自带通知通道', () {
     final controller = File(
       'lib/providers/controllers/schedule_edit_controller.dart',

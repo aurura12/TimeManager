@@ -46,6 +46,8 @@ import '../services/schedule_day_pull.dart';
 import '../services/schedule_day_push.dart';
 import '../services/category_id_remap.dart';
 import '../services/category_reference_service.dart';
+import '../services/category_history_lookup.dart';
+import '../services/schedule_read_view.dart';
 import '../services/schedule_diff_message.dart';
 import '../services/schedule_overwrite_transaction.dart';
 import '../services/local_store.dart';
@@ -1281,6 +1283,7 @@ class TimeProvider
   final ScheduleDomainState _domain = ScheduleDomainState();
 
   late final ScheduleDomainEffects _effects;
+  late final CategoryHistoryLookup _categoryHistoryLookup;
   late final CategoryReferenceService _categoryReferences;
   late final CategoryController _category;
   late final TemplateController _template;
@@ -1532,6 +1535,11 @@ class TimeProvider
       isAlive: () => !_isDisposed,
       onChanged: notifyListeners,
     );
+    _categoryHistoryLookup = ScheduleCategoryHistoryLookup(
+      days: _days,
+      targets: _targetState,
+      templates: _templateState,
+    );
     _categoryReferences = CategoryReferenceService(
       days: _days,
       editor: _editor,
@@ -1579,12 +1587,22 @@ class TimeProvider
       isDeletedEventName: (eventName) =>
           _category.isDeletedEventName(eventName),
       slotMatchesTarget: slotMatchesTarget,
+      recordedSlotCategoryIds: _categoryHistoryLookup.recordedSlotCategoryIds,
+      hasAmbiguousSlotHistory:
+          _categoryHistoryLookup.hasAmbiguousSlotHistory,
+      hasCategoryLabelHistory:
+          _categoryHistoryLookup.hasCategoryLabelHistory,
+      slotsOnDateKey: (dateKey) => _days[dateKey],
       scheduleSave: () => _saveData(),
     );
     _category = CategoryController(state: _domain, effects: _effects);
     _template = TemplateController(state: _domain, effects: _effects);
     _target = TargetController(state: _domain, effects: _effects);
-    _stats = StatisticsController(state: _domain, effects: _effects);
+    _stats = StatisticsController(
+      schedule: ScheduleDayStoreReadView(_days),
+      categories: () => _categories,
+      effects: _effects,
+    );
     // 过渡期：任何域变化仍要让旧的 TimeProvider 监听者重建。
     _editEffects = ScheduleEditEffects(
       isInitialLoadFinished: () => _isInitialLoadFinished,

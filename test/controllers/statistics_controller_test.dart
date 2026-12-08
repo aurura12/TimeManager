@@ -7,6 +7,7 @@ import 'package:time_manager/providers/controllers/domain_effects.dart';
 import 'package:time_manager/providers/controllers/domain_state.dart';
 import 'package:time_manager/providers/controllers/statistics_controller.dart';
 import 'package:time_manager/services/schedule_day_store.dart';
+import 'package:time_manager/services/schedule_read_view.dart';
 
 ScheduleDomainEffects _effects({
   bool Function(TimeSlot, Target)? matchesTarget,
@@ -33,6 +34,10 @@ ScheduleDomainEffects _effects({
       effectiveDeletedRelations: () => const [],
       isDeletedEventName: (_) => false,
       slotMatchesTarget: matchesTarget ?? (_, __) => false,
+      recordedSlotCategoryIds: (_) => const <String?>[],
+      hasAmbiguousSlotHistory: (_, __) => false,
+      hasCategoryLabelHistory: (_, __) => false,
+      slotsOnDateKey: (_) => null,
       saveNow: () async => true,
       reportError: (_, __, ___) {},
       scheduleSave: () {},
@@ -52,7 +57,11 @@ void main() {
   test('统计读取共享槽位，并按区间缓存', () {
     final state = ScheduleDomainState();
     final controller =
-        StatisticsController(state: state, effects: _effects());
+        StatisticsController(
+          schedule: ScheduleDayStoreReadView(state.days),
+          categories: () => state.category.categories,
+          effects: _effects(),
+        );
     state.days['2026-01-01'] = _recordedDay('工作');
     final start = DateTime(2026, 1, 1);
     final end = DateTime(2026, 1, 1);
@@ -71,7 +80,11 @@ void main() {
   test('可搜索事件包含分类、子分类与已记录标签且有序', () {
     final state = ScheduleDomainState();
     final controller =
-        StatisticsController(state: state, effects: _effects());
+        StatisticsController(
+          schedule: ScheduleDayStoreReadView(state.days),
+          categories: () => state.category.categories,
+          effects: _effects(),
+        );
     state.category.categories.add(
       Category(
         id: 'c1',
@@ -91,7 +104,11 @@ void main() {
   test('搜索按标签命中记录日期', () {
     final state = ScheduleDomainState();
     final controller =
-        StatisticsController(state: state, effects: _effects());
+        StatisticsController(
+          schedule: ScheduleDayStoreReadView(state.days),
+          categories: () => state.category.categories,
+          effects: _effects(),
+        );
     state.days['2026-01-01'] = _recordedDay('晨间');
     state.days['2026-01-02'] = _recordedDay('工作');
 
@@ -104,7 +121,8 @@ void main() {
   test('目标进度读取共享槽位并走匹配钩子', () {
     final state = ScheduleDomainState();
     final controller = StatisticsController(
-      state: state,
+      schedule: ScheduleDayStoreReadView(state.days),
+      categories: () => state.category.categories,
       effects: _effects(matchesTarget: (slot, target) =>
           slot.recorded && slot.label == target.name),
     );
@@ -128,7 +146,11 @@ void main() {
   test('统计缓存可快照与恢复', () {
     final state = ScheduleDomainState();
     final controller =
-        StatisticsController(state: state, effects: _effects());
+        StatisticsController(
+          schedule: ScheduleDayStoreReadView(state.days),
+          categories: () => state.category.categories,
+          effects: _effects(),
+        );
     state.days['2026-01-01'] = _recordedDay('工作');
     final start = DateTime(2026, 1, 1);
     final end = DateTime(2026, 1, 1);
@@ -144,7 +166,8 @@ void main() {
   test('失效目标日期不抛错且重算', () {
     final state = ScheduleDomainState();
     final controller = StatisticsController(
-      state: state,
+      schedule: ScheduleDayStoreReadView(state.days),
+      categories: () => state.category.categories,
       effects: _effects(matchesTarget: (slot, target) =>
           slot.recorded && slot.label == target.name),
     );

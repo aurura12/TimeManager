@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 import '../../models/deleted_snapshots.dart';
 import '../../models/target.dart';
 import 'domain_effects.dart';
-import 'domain_state.dart';
+import 'domain_views.dart';
 
 /// 目标域：列表读取与增删改、排序、删除撤销。
 ///
@@ -12,7 +12,7 @@ import 'domain_state.dart';
 class TargetController extends ChangeNotifier {
   TargetController({required this.state, required this.effects});
 
-  final ScheduleDomainState state;
+  final TargetStateView state;
   final ScheduleDomainEffects effects;
 
   List<Target> get targets => List.unmodifiable(state.target.targets);

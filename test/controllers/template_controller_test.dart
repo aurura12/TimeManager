@@ -23,6 +23,7 @@ ScheduleDomainEffects _effects(
   DateTime? currentDate,
   void Function(List<TemplateSlot> entries, ApplyTemplateMode mode)?
       applyEntries,
+  ScheduleDayStore? days,
 }) =>
     ScheduleDomainEffects(
       isAlive: () => true,
@@ -48,6 +49,10 @@ ScheduleDomainEffects _effects(
       effectiveDeletedRelations: () => const [],
       isDeletedEventName: (_) => false,
       slotMatchesTarget: (_, __) => false,
+      recordedSlotCategoryIds: (_) => const <String?>[],
+      hasAmbiguousSlotHistory: (_, __) => false,
+      hasCategoryLabelHistory: (_, __) => false,
+      slotsOnDateKey: (key) => days?[key],
       markTargetsPending: () {},
       saveNow: () async => true,
       reportError: (_, __, ___) {},
@@ -127,6 +132,7 @@ void main() {
         log,
         currentDate: today,
         currentSlots: () => current,
+        days: state.days,
       ),
     );
 
@@ -146,7 +152,7 @@ void main() {
     state.days['2026-01-01'] = _withSlot('会议', calendar: true);
     final controller = TemplateController(
       state: state,
-      effects: _effects(log, currentSlots: _day),
+      effects: _effects(log, currentSlots: _day, days: state.days),
     );
 
     expect(controller.hasYesterdayToCopy, isFalse);

@@ -41,6 +41,10 @@ ScheduleDomainEffects _effects(
       effectiveDeletedRelations: () => const [],
       isDeletedEventName: (_) => false,
       slotMatchesTarget: (_, __) => false,
+      recordedSlotCategoryIds: (_) => const <String?>[],
+      hasAmbiguousSlotHistory: (_, __) => false,
+      hasCategoryLabelHistory: (_, __) => false,
+      slotsOnDateKey: (_) => null,
       markTargetsPending: () => log.add('pending'),
       saveNow: () async {
         log.add('saveNow');
@@ -136,6 +140,10 @@ void main() {
         effectiveDeletedRelations: () => const [],
         isDeletedEventName: (_) => false,
         slotMatchesTarget: (_, __) => false,
+      recordedSlotCategoryIds: (_) => const <String?>[],
+      hasAmbiguousSlotHistory: (_, __) => false,
+      hasCategoryLabelHistory: (_, __) => false,
+      slotsOnDateKey: (_) => null,
         saveNow: () async => throw StateError('disk'),
         reportError: (_, __, ___) => log.add('error'),
         scheduleSave: () {},

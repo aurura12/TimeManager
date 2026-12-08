@@ -6,7 +6,7 @@ import '../../models/time_slot.dart';
 import '../../services/schedule_day_store.dart';
 import '../../utils/schedule_date_key.dart';
 import 'domain_effects.dart';
-import 'domain_state.dart';
+import 'domain_views.dart';
 
 /// 模板域：保存当日为模板、套用模板、复制昨天、改名删除与撤销。
 ///
@@ -15,7 +15,7 @@ import 'domain_state.dart';
 class TemplateController extends ChangeNotifier {
   TemplateController({required this.state, required this.effects});
 
-  final ScheduleDomainState state;
+  final TemplateStateView state;
   final ScheduleDomainEffects effects;
 
   List<ScheduleTemplate> get templates =>
@@ -117,7 +117,7 @@ class TemplateController extends ChangeNotifier {
       effects.currentDate().subtract(const Duration(days: 1));
 
   List<TimeSlot>? get _yesterdaySlots =>
-      state.days[scheduleDateKeyOf(_yesterdayDate)];
+      effects.slotsOnDateKey(scheduleDateKeyOf(_yesterdayDate));
 
   List<TemplateSlot> _yesterdayCopyEntries() {
     final daySlots = _yesterdaySlots;

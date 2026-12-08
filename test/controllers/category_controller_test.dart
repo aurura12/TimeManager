@@ -8,6 +8,7 @@ import 'package:time_manager/models/time_slot.dart';
 import 'package:time_manager/providers/controllers/category_controller.dart';
 import 'package:time_manager/providers/controllers/domain_effects.dart';
 import 'package:time_manager/providers/controllers/domain_state.dart';
+import 'package:time_manager/services/category_history_lookup.dart';
 
 ScheduleDomainEffects _effects(
   List<String> log, {
@@ -16,6 +17,7 @@ ScheduleDomainEffects _effects(
   void Function(String categoryId, Map<String, String> renames)? propagate,
   List<DeletedTargetSnapshot> Function(String categoryId, int nowMs)? removeTargets,
   void Function(String fromId, String toId, String subName, int nowMs)? moveReferences,
+  CategoryHistoryLookup? history,
 }) =>
     ScheduleDomainEffects(
       isAlive: () => true,
@@ -51,6 +53,13 @@ ScheduleDomainEffects _effects(
       effectiveDeletedRelations: () => const [],
       isDeletedEventName: (_) => false,
       slotMatchesTarget: (_, __) => false,
+      recordedSlotCategoryIds: (label) =>
+          history?.recordedSlotCategoryIds(label) ?? const <String?>[],
+      hasAmbiguousSlotHistory: (label, ids) =>
+          history?.hasAmbiguousSlotHistory(label, ids) ?? false,
+      hasCategoryLabelHistory: (id, label) =>
+          history?.hasCategoryLabelHistory(id, label) ?? false,
+      slotsOnDateKey: (_) => null,
       markTargetsPending: () {},
       saveNow: () async => true,
       reportError: (_, __, ___) {},
@@ -191,7 +200,15 @@ void main() {
     Map<String, String>? propagated;
     final controller = CategoryController(
       state: state,
-      effects: _effects(log, propagate: (_, renames) => propagated = renames),
+      effects: _effects(
+        log,
+        propagate: (_, renames) => propagated = renames,
+        history: ScheduleCategoryHistoryLookup(
+          days: state.days,
+          targets: state.target,
+          templates: state.template,
+        ),
+      ),
     );
     controller.addCategoryWithResult(_category('专注', subs: ['阅读']));
     final slot = state.days.ensure('2026-01-01')[0]

@@ -7,7 +7,7 @@ import '../../services/voice_schedule_slot_planner.dart';
 import '../../services/schedule_day_store.dart';
 import '../../services/schedule_editor.dart';
 import '../../utils/schedule_date_key.dart';
-import 'domain_state.dart';
+import 'domain_views.dart';
 import 'schedule_edit_effects.dart';
 
 /// 日程编辑域：槽位三态查询、编辑写入、撤销重做。
@@ -17,7 +17,7 @@ import 'schedule_edit_effects.dart';
 class ScheduleEditController {
   ScheduleEditController({required this.state, required this.effects});
 
-  final ScheduleDomainState state;
+  final ScheduleStateView state;
   final ScheduleEditEffects effects;
 
   /// 当前日期的槽位。
