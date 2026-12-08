@@ -425,6 +425,32 @@ void main() {
     );
   });
 
+  test('分类与目标同步由协调器持有，门面只转发', () {
+    final facade = File('lib/providers/time_provider.dart').readAsStringSync();
+    expect(
+      facade,
+      isNot(contains('Future<SyncOperationResult> _syncTargetsToGiteeInternal() async {')),
+      reason: '目标同步流程应留在 ScheduleCatalogSyncCoordinator',
+    );
+    expect(
+      facade,
+      isNot(contains('bool _applyMergedCategories(')),
+      reason: '分类合并写回应留在协调器',
+    );
+    expect(facade, contains('ScheduleCatalogSyncCoordinator'));
+
+    final coordinator = File(
+      'lib/providers/catalog_sync_coordinator.dart',
+    ).readAsStringSync();
+    expect(coordinator, contains('syncCategories'));
+    expect(coordinator, contains('pullTargets'));
+    expect(
+      coordinator,
+      isNot(contains('time_provider.dart')),
+      reason: '协调器不得反向依赖门面',
+    );
+  });
+
   test('日程编辑 controller 不自带通知通道', () {
     final controller = File(
       'lib/providers/controllers/schedule_edit_controller.dart',
