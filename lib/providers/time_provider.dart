@@ -375,6 +375,7 @@ class TimeProvider
       category_labels.isReservedCategoryLabel(label);
 
   /// Google 同步状态由协调器持有，门面只读它的同步标记与在途计数。
+  late final GoogleImportCoordinator _googleImport;
   late final GoogleCalendarSyncCoordinator _googleSync;
   final Duration _localSaveDebounce;
 
@@ -752,21 +753,21 @@ class TimeProvider
       _googleSync.synchronizeAllPendingCalendars();
 
   Future<void> pullGoogleCalendarForCurrentDate() =>
-      _googleSync.pullGoogleCalendarForCurrentDate();
+      _googleImport.pullGoogleCalendarForCurrentDate();
 
   Future<bool> pullGoogleCalendarForDate(
     DateTime date, {
     bool notify = true,
     int? syncGeneration,
   }) =>
-      _googleSync.pullGoogleCalendarForDate(
+      _googleImport.pullGoogleCalendarForDate(
         date,
         notify: notify,
         syncGeneration: syncGeneration,
       );
 
   Future<void> _dismissCalendarImportAt(int index, {DateTime? date}) =>
-      _googleSync.dismissCalendarImportAt(index, date: date);
+      _googleImport.dismissCalendarImportAt(index, date: date);
 
   void _markScheduleGiteePending([String? dateKey]) =>
       _giteePush.markPending(dateKey);
@@ -1451,7 +1452,7 @@ class TimeProvider
       _giteeOverwrite.overwriteInProgress;
   int get _scheduleMergePullsInProgress =>
       _giteeOverwrite.mergePullsInProgress;
-  int get _googleCalendarPullsInProgress => _googleSync.pullsInProgress;
+  int get _googleCalendarPullsInProgress => _googleImport.pullsInProgress;
   Set<String> get _pendingScheduleGiteeDateKeys => _giteePush.pendingDates;
   Map<String, int> get _scheduleGiteeDateRevisions => _giteePush.revisions;
   @override

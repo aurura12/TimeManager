@@ -135,6 +135,41 @@ void _assembleTimeProvider(TimeProvider self) {
     log: self._appLogService,
     dependencies: self._scheduleSyncDependencies,
   );
+  self._googleImport = GoogleImportCoordinator(
+    effects: GoogleCalendarImportEffects(
+      addStatus: self._reporter.addStatus,
+      currentDate: () => self._currentDate,
+      dateKeyOf: self._getDateKey,
+      googleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
+      googleSignedIn: () => self._isGoogleCalendarSignedIn,
+      googleSyncGeneration: () => self._identity.googleSyncGeneration,
+      identityMutationInProgress: () => self._scheduleIdentityMutationInProgress,
+      initialLoadFinished: () => self._isInitialLoadFinished,
+      initializationFailed: () => self._initializationFailed,
+      invalidateTargetDate: (dateKey) =>
+          self._stats.invalidateTargetDate(dateKey),
+      isDisposed: () => self._isDisposed,
+      markSlotsDirty: self._markSlotsDirty,
+      notify: self.notifyListeners,
+      overwriteCleanupInProgress: () => self._scheduleOverwriteCleanupInProgress,
+      overwriteInProgress: () => self._scheduleOverwriteInProgress,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      pullGoogleDay: (date) =>
+          (self._scheduleSyncDependencies.pullGoogleDay ??
+                  GoogleCalendarService.fetchExternalEvents)(date),
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      remoteViewTransitionInProgress: () =>
+          self._remoteViewTransitionInProgress,
+      saveData: self._saveData,
+      scheduleReady: () => self._isScheduleReady,
+      scheduleUserLoadFinished: () => self._scheduleUserLoadFinished,
+      setCalendarDirty: () => self._saveTracker.calendarDirty = true,
+    ),
+    days: self._days,
+    editor: self._editor,
+    ignoredCalendarImports: self._ignoredCalendarImports,
+  );
   self._googleSync = GoogleCalendarSyncCoordinator(
     effects: GoogleCalendarSyncEffects(
       isDisposed: () => self._isDisposed,
@@ -159,10 +194,6 @@ void _assembleTimeProvider(TimeProvider self) {
       markGooglePending: self._pendingSyncState.markGoogle,
       clearGooglePending: self._pendingSyncState.clearGoogle,
       setSyncDirty: () => self._saveTracker.syncDirty = true,
-      setCalendarDirty: () => self._saveTracker.calendarDirty = true,
-      markSlotsDirty: self._markSlotsDirty,
-      invalidateTargetDate: (dateKey) =>
-          self._stats.invalidateTargetDate(dateKey),
       notify: self.notifyListeners,
       addStatus: self._reporter.addStatus,
       addScheduleStatus: self._reporter.addScheduleStatus,
@@ -177,13 +208,9 @@ void _assembleTimeProvider(TimeProvider self) {
       pushGoogleDay: (slots, date) =>
           (self._scheduleSyncDependencies.pushGoogleDay ??
                   GoogleCalendarService.syncSlotsToGoogle)(slots, date),
-      pullGoogleDay: (date) =>
-          (self._scheduleSyncDependencies.pullGoogleDay ??
-                  GoogleCalendarService.fetchExternalEvents)(date),
     ),
+    imports: self._googleImport,
     days: self._days,
-    editor: self._editor,
-    ignoredCalendarImports: self._ignoredCalendarImports,
     debounce: self._googleCalendarDebounce,
   );
   self._identity = ScheduleIdentityCoordinator(

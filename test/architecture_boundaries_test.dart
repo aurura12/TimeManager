@@ -324,7 +324,7 @@ void main() {
     );
   });
 
-  test('Google 日历同步由协调器持有，门面只转发', () {
+  test('Google 推送与导入拆成两个协调器，门面只转发', () {
     final facade = File('lib/providers/time_provider.dart').readAsStringSync();
     expect(
       facade,
@@ -334,16 +334,26 @@ void main() {
       reason: 'Google 同步流程应留在 GoogleCalendarSyncCoordinator',
     );
     expect(facade, contains('GoogleCalendarSyncCoordinator'));
+    expect(facade, contains('GoogleImportCoordinator'));
 
-    final coordinator = File(
+    final file = File(
       'lib/providers/google_calendar_sync_coordinator.dart',
     ).readAsStringSync();
-    expect(coordinator, contains('synchronizeAllPendingCalendars'));
+    expect(file, contains('synchronizeAllPendingCalendars'));
+    expect(file, contains('class GoogleImportCoordinator'));
+    expect(file, contains('dismissCalendarImportAt'));
     expect(
-      coordinator,
+      file,
       isNot(contains('time_provider.dart')),
       reason: '协调器不得反向依赖门面',
     );
+    // 推送类不再持有拉取/导入方法：它们只出现在导入类里。
+    final syncClass = file.substring(
+      file.indexOf('class GoogleCalendarSyncCoordinator'),
+      file.indexOf('class GoogleImportCoordinator'),
+    );
+    expect(syncClass, isNot(contains('dismissCalendarImportAt')));
+    expect(syncClass, isNot(contains('Future<bool> pullGoogleCalendarForDate(')));
   });
 
   test('推送拆成待同步队列与推送执行，门面只转发', () {

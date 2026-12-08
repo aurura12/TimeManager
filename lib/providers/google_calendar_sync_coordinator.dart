@@ -37,9 +37,6 @@ class GoogleCalendarSyncEffects {
     required this.markGooglePending,
     required this.clearGooglePending,
     required this.setSyncDirty,
-    required this.setCalendarDirty,
-    required this.markSlotsDirty,
-    required this.invalidateTargetDate,
     required this.notify,
     required this.addStatus,
     required this.addScheduleStatus,
@@ -49,7 +46,6 @@ class GoogleCalendarSyncEffects {
     required this.reportError,
     required this.saveData,
     required this.pushGoogleDay,
-    required this.pullGoogleDay,
   });
 
   final bool Function() isDisposed;
@@ -72,9 +68,6 @@ class GoogleCalendarSyncEffects {
   final void Function(String dateKey) markGooglePending;
   final void Function(String dateKey) clearGooglePending;
   final void Function() setSyncDirty;
-  final void Function() setCalendarDirty;
-  final void Function(String dateKey) markSlotsDirty;
-  final void Function(String dateKey) invalidateTargetDate;
   final void Function() notify;
   final void Function(String message) addStatus;
   final void Function(String message) addScheduleStatus;
@@ -91,7 +84,6 @@ class GoogleCalendarSyncEffects {
       reportError;
   final Future<bool> Function() saveData;
   final Future<bool> Function(List<TimeSlot> slots, DateTime day) pushGoogleDay;
-  final Future<List<CalendarBlock>?> Function(DateTime day) pullGoogleDay;
 }
 
 /// Google 日历的自动/批量同步、按日期拉取合并、日历导入忽略与删除。
@@ -102,19 +94,16 @@ class GoogleCalendarSyncCoordinator {
   GoogleCalendarSyncCoordinator({
     required this.effects,
     required this.days,
-    required this.editor,
-    required this.ignoredCalendarImports,
+    required this.imports,
     required this.debounce,
   });
 
   final GoogleCalendarSyncEffects effects;
   final ScheduleDayStore days;
-  final ScheduleEditor editor;
-  final Map<String, Set<String>> ignoredCalendarImports;
+  final GoogleImportCoordinator imports;
   final Duration debounce;
 
   bool isSyncing = false;
-  int pullsInProgress = 0;
 
   /// 防抖计时器只由本协调器读写：外部想取消排队的自动同步，
   /// 一律调用 [cancelDebounce]，不再直接改这个字段。
@@ -240,7 +229,7 @@ class GoogleCalendarSyncCoordinator {
 
         effects.addStatus("SYNCING");
 
-        var pullOk = await pullGoogleCalendarForDate(
+        var pullOk = await imports.pullGoogleCalendarForDate(
           effects.currentDate(),
           notify: false,
           syncGeneration: generation,
@@ -485,7 +474,7 @@ class GoogleCalendarSyncCoordinator {
           days: days,
           dateKey: dateKey,
           explicitlyPending: explicitlyPending,
-          pull: () => pullGoogleCalendarForDate(date, notify: false),
+          pull: () => imports.pullGoogleCalendarForDate(date, notify: false),
           canContinue: () =>
               effects.initialLoadFinished() &&
               !effects.isDisposed() &&
@@ -580,6 +569,76 @@ class GoogleCalendarSyncCoordinator {
       }));
     }
   }
+}
+
+/// Google 日历拉取 / 导入忽略所需的端口。
+class GoogleCalendarImportEffects {
+  const GoogleCalendarImportEffects({
+    required this.addStatus,
+    required this.currentDate,
+    required this.dateKeyOf,
+    required this.googleCalendarSyncEnabled,
+    required this.googleSignedIn,
+    required this.googleSyncGeneration,
+    required this.identityMutationInProgress,
+    required this.initialLoadFinished,
+    required this.initializationFailed,
+    required this.invalidateTargetDate,
+    required this.isDisposed,
+    required this.markSlotsDirty,
+    required this.notify,
+    required this.overwriteCleanupInProgress,
+    required this.overwriteInProgress,
+    required this.overwriteJournalCleanupPending,
+    required this.pullGoogleDay,
+    required this.remoteViewEnabled,
+    required this.remoteViewTransitionInProgress,
+    required this.saveData,
+    required this.scheduleReady,
+    required this.scheduleUserLoadFinished,
+    required this.setCalendarDirty,
+  });
+
+  final void Function(String message) addStatus;
+  final DateTime Function() currentDate;
+  final String Function(DateTime date) dateKeyOf;
+  final bool Function() googleCalendarSyncEnabled;
+  final bool Function() googleSignedIn;
+  final int Function() googleSyncGeneration;
+  final bool Function() identityMutationInProgress;
+  final bool Function() initialLoadFinished;
+  final bool Function() initializationFailed;
+  final void Function(String dateKey) invalidateTargetDate;
+  final bool Function() isDisposed;
+  final void Function(String dateKey) markSlotsDirty;
+  final void Function() notify;
+  final bool Function() overwriteCleanupInProgress;
+  final bool Function() overwriteInProgress;
+  final bool Function() overwriteJournalCleanupPending;
+  final Future<List<CalendarBlock>?> Function(DateTime day) pullGoogleDay;
+  final bool Function() remoteViewEnabled;
+  final bool Function() remoteViewTransitionInProgress;
+  final Future<bool> Function() saveData;
+  final bool Function() scheduleReady;
+  final bool Function() scheduleUserLoadFinished;
+  final void Function() setCalendarDirty;
+}
+
+/// 从 Google 拉取会议并合并进本地槽位、忽略导入与删除事件。
+class GoogleImportCoordinator {
+  GoogleImportCoordinator({
+    required this.effects,
+    required this.days,
+    required this.editor,
+    required this.ignoredCalendarImports,
+  });
+
+  final GoogleCalendarImportEffects effects;
+  final ScheduleDayStore days;
+  final ScheduleEditor editor;
+  final Map<String, Set<String>> ignoredCalendarImports;
+
+  int pullsInProgress = 0;
 
   /// 移除日历导入事件；返回是否真的清掉了一格。
   Future<void> dismissCalendarImportAt(int index, {DateTime? date}) async {
