@@ -391,6 +391,7 @@ void main() {
       isNot(contains('Future<bool> overwriteAllSchedulesFromGitee() async {')),
       reason: '覆盖拉取事务应留在 GiteeScheduleOverwriteCoordinator',
     );
+    expect(facade, contains('_giteeOverwrite.pullScheduleFromGitee'));
     expect(facade, contains('GiteeScheduleOverwriteCoordinator'));
 
     final coordinator = File(

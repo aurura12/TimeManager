@@ -36,7 +36,6 @@ import '../services/target_document_merge.dart';
 import '../services/target_sync_dependencies.dart';
 import '../services/app_log_service.dart';
 import '../services/schedule_check_planner.dart';
-import '../services/schedule_day_pull.dart';
 import '../services/category_id_remap.dart';
 import '../services/category_reference_service.dart';
 import '../services/backup_parser.dart';
@@ -698,6 +697,28 @@ class TimeProvider
 
   Future<bool> overwriteAllSchedulesFromGitee() =>
       _giteeOverwrite.overwriteAllSchedulesFromGitee();
+
+  Future<({bool success, bool changed, String? sha})> _pullScheduleDayFromGitee(
+    String token,
+    String dateKey, {
+    required String userCode,
+  }) =>
+      _giteeOverwrite.pullScheduleDay(token, dateKey, userCode: userCode);
+
+  Future<bool> pullScheduleFromGitee({
+    String? userCode,
+    DateTime? date,
+    int? requestRevision,
+    bool allowRemoteViewTransition = false,
+    bool showProgress = true,
+  }) =>
+      _giteeOverwrite.pullScheduleFromGitee(
+        userCode: userCode,
+        date: date,
+        requestRevision: requestRevision,
+        allowRemoteViewTransition: allowRemoteViewTransition,
+        showProgress: showProgress,
+      );
 
   bool get canSyncToCalendar => _googleSync.canSyncToCalendar;
 
@@ -1549,6 +1570,18 @@ class TimeProvider
         googleSyncing: () => _isSyncing,
         googlePullsInProgress: () => _googleCalendarPullsInProgress,
         scheduleUserCode: () => _scheduleUser.code,
+        currentDateKey: (date) => _getDateKey(date ?? _currentDate),
+        canContinueRemoteView: (userCode, {allowRemoteViewTransition = false}) =>
+            _canContinueScheduleSync(
+          userCode,
+          allowRemoteViewTransition: allowRemoteViewTransition,
+        ),
+        markSlotsDirty: _markSlotsDirty,
+        markAllSlotsDirty: _markAllSlotsDirty,
+        invalidateTargetDate: (dateKey) =>
+            _stats.invalidateTargetDate(dateKey),
+        markFeishuPending: _markFeishuPendingAfterRemoteApply,
+        storeRemoteViewCache: _storeRemoteViewCacheEntry,
         slotsRevision: () => _slotsRevision,
         setSlotsRevision: (value) => _slotsRevision = value,
         setOverwriteCleanupInProgress: (value) =>
@@ -2295,8 +2328,6 @@ class TimeProvider
       _giteeOverwrite.overwriteInProgress;
   int get _scheduleMergePullsInProgress =>
       _giteeOverwrite.mergePullsInProgress;
-  set _scheduleMergePullsInProgress(int value) =>
-      _giteeOverwrite.mergePullsInProgress = value;
   int get _googleCalendarPullsInProgress => _googleSync.pullsInProgress;
   Set<String> get _pendingScheduleGiteeDateKeys => _giteePush.pendingDates;
   Map<String, int> get _scheduleGiteeDateRevisions => _giteePush.revisions;
@@ -2371,70 +2402,6 @@ class TimeProvider
   /// 全量同步所有日期的日程到 Gitee
 
 
-  /// 拉取单日日程并与本地双向合并，返回是否成功。
-  /// 拉取单日正文并双向合并。
-  ///
-  /// 返回 `success`（这一轮是否成功对账，失败时调用方不能记基线）、
-  /// `changed`（本地内容是否真的被改动，未改动时调用方不需要落盘与通知）
-  /// 与 `sha`（**正文实际对应的**远端版本，调用方应优先用它写基线——
-  /// 列表里的 SHA 可能已经过期）。
-  Future<({bool success, bool changed, String? sha})> _pullScheduleDayFromGitee(
-    String token,
-    String dateKey, {
-    required String userCode,
-  }) async {
-    final existing = _days[dateKey];
-    final localEntries = existing == null
-        ? const <Map<String, dynamic>>[]
-        : ScheduleDayStore.encodeDay(existing);
-    final result = await pullScheduleDayInto(
-      dependencies: _scheduleSyncDependencies,
-      token: token,
-      dateKey: dateKey,
-      userCode: userCode,
-      localEntries: localEntries,
-      canContinue: () => _canContinueScheduleSync(userCode),
-    );
-    switch (result.failure) {
-      case ScheduleDayPullFailure.cancelled:
-        return (success: false, changed: false, sha: null);
-      case ScheduleDayPullFailure.notFound:
-        _appLogService.warning('日程拉取无数据：$dateKey', source: 'schedule_sync');
-        return (success: false, changed: false, sha: null);
-      case ScheduleDayPullFailure.requestFailed:
-        _appLogService.warning(
-          '日程拉取失败：$dateKey${result.error == null ? '' : '，${result.error}'}',
-          source: 'schedule_sync',
-        );
-        return (success: false, changed: false, sha: null);
-      case ScheduleDayPullFailure.invalidRemote:
-        // 远端含非法记录（如 l:null 空标签）：拒绝应用到本地，单日失败不中断整体。
-        _appLogService.warning(
-          '日程拉取拒绝：$dateKey 远端数据异常：${result.error}',
-          source: 'schedule_sync',
-        );
-        return (success: false, changed: false, sha: null);
-      case ScheduleDayPullFailure.none:
-        break;
-    }
-
-    // 拉取成功后才建当天槽位表，失败时不在内存里留下空日期。
-    final daySlots = _days.ensure(dateKey);
-    ScheduleDayStore.applyEntries(daySlots, result.mergedEntries);
-    // 远端只是重新提交了等价内容时：不标脏、不落盘、不通知、不写日志，
-    // 避免每轮轮询都产生一次无意义的写入与 UI 噪音。
-    if (!result.changed) {
-      return (success: true, changed: false, sha: result.sha);
-    }
-    _markSlotsDirty(dateKey);
-    _stats.invalidateTargetDate(dateKey);
-    _markFeishuPendingAfterRemoteApply(dateKey);
-    _appLogService.info(
-      '日程拉取成功：$dateKey（远端 ${result.remoteEntryCount} 条，合并后 ${result.mergedEntries.length} 条）',
-      source: 'schedule_sync',
-    );
-    return (success: true, changed: true, sha: result.sha);
-  }
 
   // --- 目标跨端同步 ---
 
@@ -3286,208 +3253,6 @@ class TimeProvider
   /// 从 Gitee 拉取指定用户日程并合并到指定日期。
   /// [date] 为 null 时拉取当前选中日期。
   /// [showProgress] 为 false 时用于后台日期切换拉取，不显示底部进度条。
-  Future<bool> pullScheduleFromGitee({
-    String? userCode,
-    DateTime? date,
-    int? requestRevision,
-    bool allowRemoteViewTransition = false,
-    bool showProgress = true,
-  }) async {
-    if (!_isInitialLoadFinished ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed ||
-        _isDisposed ||
-        _scheduleIdentityMutationInProgress ||
-        _scheduleOverwriteJournalCleanupPending ||
-        // 后台轮询正在读写槽位/落盘时不能并发进入，否则会重复请求、
-        // 交错保存、重复通知。轮询结束后会补一次切日拉取。
-        _scheduleSyncChecking ||
-        ((_remoteViewTransitionInProgress || _remoteViewEnabled) &&
-            !allowRemoteViewTransition)) {
-      return false;
-    }
-    if (_scheduleOverwriteInProgress) return false;
-    if (!_hasSelectedScheduleUser) {
-      _reporter.addScheduleStatus('请先选择身份');
-      return false;
-    }
-    final dateKey = _getDateKey(date ?? _currentDate);
-    final code = userCode ?? _scheduleUser.code;
-    final selectedUserCode = _scheduleUser.code;
-    _scheduleMergePullsInProgress++;
-    _appLogService.info(
-      '日程拉取开始：$dateKey（身份 $code）',
-      source: 'schedule_sync',
-    );
-    if (showProgress) {
-      _reporter.startProgress('正在拉取日程 $dateKey', total: 1);
-    }
-    try {
-      final token = await _scheduleSyncDependencies.loadToken();
-      if (!_canContinueScheduleSync(
-            selectedUserCode,
-            allowRemoteViewTransition: allowRemoteViewTransition,
-          ) ||
-          _scheduleOverwriteInProgress ||
-          token == null ||
-          token.isEmpty) {
-        _reporter.addScheduleStatus('未配置同步 Token');
-        _appLogService.warning('日程拉取未开始：未配置同步 Token', source: 'schedule_sync');
-        if (showProgress) {
-          _reporter.failProgress('拉取失败：未配置同步 Token');
-        }
-        return false;
-      }
-      _reporter.addScheduleStatus('拉取中...');
-      if (showProgress) {
-        _reporter.setProgress(
-          message: '正在拉取日程 $dateKey',
-          completed: 0,
-          total: 1,
-        );
-      }
-      final result = await _scheduleSyncDependencies.pullDay(
-        token: token,
-        dateKey: dateKey,
-        userCode: code,
-      );
-      if (!_canContinueScheduleSync(
-            selectedUserCode,
-            allowRemoteViewTransition: allowRemoteViewTransition,
-          ) ||
-          _scheduleOverwriteInProgress) {
-        return false;
-      }
-      if (result.notFound) {
-        _reporter.addScheduleStatus('远端无数据');
-        _appLogService.warning('日程拉取无数据：$dateKey', source: 'schedule_sync');
-        if (showProgress) {
-          _reporter.finishProgress(
-            '远端无数据：$dateKey',
-            completed: 1,
-            total: 1,
-          );
-        }
-        Future.delayed(const Duration(seconds: 3), () {
-          _reporter.addScheduleStatus('');
-        });
-        if (allowRemoteViewTransition &&
-            (requestRevision == null ||
-                requestRevision == _schedulePullRevision)) {
-          // 远端这天没有文件：缓存空条目，避免下次切换重复拉空日期。
-          _storeRemoteViewCacheEntry(code, dateKey, const []);
-        }
-        return false;
-      }
-      if (!result.success || result.content == null) {
-        final message = result.error ?? '拉取失败';
-        _reporter.addScheduleStatus(message);
-        _appLogService.warning('日程拉取失败：$dateKey，$message',
-            source: 'schedule_sync');
-        if (showProgress) {
-          _reporter.failProgress(
-            '拉取失败：$message',
-            completed: 0,
-            total: 1,
-          );
-        }
-        return false;
-      }
-      if (requestRevision != null && requestRevision != _schedulePullRevision) {
-        return false;
-      }
-
-      if (_initializationFailed || _scheduleOverwriteJournalCleanupPending) {
-        return false;
-      }
-      final remote = parseScheduleContent(result.content);
-      if (!remote.isValid) {
-        // 远端含非法记录（如 l:null 空标签）：拒绝合并/应用，本地保持原状。
-        final message = '远端日程数据异常（$dateKey）：${remote.error}';
-        _reporter.addScheduleStatus(message);
-        _appLogService.warning(
-          '日程拉取拒绝：$dateKey 远端数据异常：${remote.error}',
-          source: 'schedule_sync',
-        );
-        if (showProgress) {
-          _reporter.failProgress(
-            '拉取失败：$message',
-            completed: 0,
-            total: 1,
-          );
-        }
-        return false;
-      }
-      final daySlots = _days.ensure(dateKey);
-      final localEntries = ScheduleDayStore.encodeDay(daySlots);
-      final merged = mergeScheduleSlots(
-        localEntries: localEntries,
-        remoteEntries: remote.slots,
-      );
-      final localChanged = !scheduleSlotsEquivalent(merged, localEntries);
-      ScheduleDayStore.applyEntries(daySlots, merged);
-      _markAllSlotsDirty();
-      if (!_remoteViewEnabled) {
-        final saved = await _saveData();
-        if (!_canContinueScheduleSync(
-              selectedUserCode,
-              allowRemoteViewTransition: allowRemoteViewTransition,
-            ) ||
-            !saved) {
-          return false;
-        }
-      }
-      if (!_canContinueScheduleSync(
-        selectedUserCode,
-        allowRemoteViewTransition: allowRemoteViewTransition,
-      )) {
-        return false;
-      }
-      if (allowRemoteViewTransition) {
-        // 只缓存校验过的远端原始条目（不是 merged），供远程视图下次切换秒显。
-        _storeRemoteViewCacheEntry(code, dateKey, remote.slots);
-      }
-      if (localChanged &&
-          !allowRemoteViewTransition &&
-          code == selectedUserCode) {
-        // 远端（另一台设备）真的改动了这一天：补推一次飞书，避免镜像长期落后。
-        _markFeishuPendingAfterRemoteApply(dateKey);
-      }
-      notifyListeners();
-      _reporter.addScheduleStatus('已同步');
-      _appLogService.info(
-        '日程拉取成功：$dateKey（远端 ${remote.slots.length} 条，合并后 ${merged.length} 条）',
-        source: 'schedule_sync',
-      );
-      if (showProgress) {
-        _reporter.finishProgress(
-          '日程拉取完成：$dateKey',
-          completed: 1,
-          total: 1,
-        );
-      }
-      Future.delayed(const Duration(seconds: 3), () {
-        _reporter.addScheduleStatus('');
-      });
-      return true;
-    } catch (e, stackTrace) {
-      _reporter.addScheduleStatus('拉取失败: $e');
-      if (showProgress) {
-        _reporter.failProgress(
-          '拉取失败：$e',
-          completed: 0,
-          total: 1,
-        );
-      }
-      _recordAppError('日程拉取失败', e, stackTrace);
-      return false;
-    } finally {
-      if (showProgress && _reporter.isProgressRunning) {
-        _reporter.failProgress('日程拉取已取消', completed: 0, total: 1);
-      }
-      _scheduleMergePullsInProgress--;
-    }
-  }
 
   /// 切换查看对方日程。打开时显示纯远端数据；关闭时恢复本地数据。
   /// Windows 三列视图下覆盖选中日及前后各一天，安卓仅覆盖选中日。
