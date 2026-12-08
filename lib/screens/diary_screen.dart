@@ -14,6 +14,7 @@ import '../providers/controllers/diary_draft_controller.dart';
 import '../providers/controllers/diary_remote_context_controller.dart';
 import '../providers/controllers/diary_remote_index.dart';
 import '../providers/controllers/diary_file_tree_controller.dart';
+import '../providers/controllers/diary_session_controller.dart';
 import '../services/diary_local_store.dart';
 import '../services/diary_sync_service.dart';
 import '../services/diary_search_service.dart';
@@ -74,11 +75,12 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   final DiaryDraftController _draft = DiaryDraftController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  DiaryKind _kind = DiaryKind.g;
+  late final DiarySessionController _session;
+  DiaryKind get _kind => _session.kind;
 
   /// 设置中选定的当前身份，用于同步保护和只读提示
   DiaryKind? _selectedIdentityKind;
-  DateTime _selectedDate = DateTime.now();
+  DateTime get _selectedDate => _session.date;
   bool _loading = true;
   bool _processing = false;
   bool _shortcutDateChanging = false;
@@ -224,6 +226,19 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         if (mounted) setState(() {});
       },
     );
+    _session = DiarySessionController(
+      saveDraft: _draft.saveNow,
+      flushAutoPush: () => unawaited(_autoPush.flush()),
+      beginRequest: _ctx.beginRequest,
+      isCurrentRequest: _ctx.isCurrent,
+      loadDraft: _loadDraftForCurrentContext,
+      setDirty: _autoPush.setDirty,
+      savePreferredKind: DiaryLocalStore.savePreferredKind,
+      refreshRemote: () => _ctx.refresh(forcePathRefresh: false),
+      onChanged: () {
+        if (mounted) setState(() {});
+      },
+    );
     _draft.onEdited = _handleDraftEdited;
     _draft.addListener(_handleDraftChanged);
     _identitySubscription = AppIdentityService.changes.listen((_) {
@@ -270,11 +285,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         await DiaryLocalStore.loadPreferredKind();
     final initialDate = widget.initialDate;
     _remote.token = token;
-    _kind = kind;
-    if (initialDate != null) {
-      _selectedDate =
-          DateTime(initialDate.year, initialDate.month, initialDate.day);
-    }
+    _session.reset(kind: kind, date: initialDate);
     _autoPush.setDirty(await _loadDraftForCurrentContext());
     if (!mounted) return;
     setState(() => _loading = false);
@@ -372,28 +383,10 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     DiaryKind? kind,
     DateTime? date,
   }) async {
-    // 保存失败时不能切换：切走会把编辑框内容换成另一天的草稿，未落盘的文字就丢了。
-    if (!await _draft.saveNow()) {
+    final switched = await _session.switchTo(kind: kind, date: date);
+    if (!switched) {
       _showMessage('本地保存失败，暂时无法切换日记，请检查存储空间');
-      return;
     }
-    // 切走前补推当前这篇，避免「写了一半就换日期」永远不上传。
-    unawaited(_autoPush.flush());
-    final requestId = _ctx.beginRequest();
-
-    if (kind != null) {
-      _kind = kind;
-      await DiaryLocalStore.savePreferredKind(kind);
-    }
-    if (date != null) {
-      _selectedDate = DateTime(date.year, date.month, date.day);
-    }
-
-    _autoPush.setDirty(await _loadDraftForCurrentContext());
-    if (!mounted || !_ctx.isCurrent(requestId)) return;
-    setState(() {});
-
-    _ctx.refresh(forcePathRefresh: false);
   }
 
   void _onDateSelected(DateTime date) async {
@@ -494,14 +487,12 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     if (isG || isJ) {
       final newKind = isG ? DiaryKind.g : DiaryKind.j;
       if (_kind != newKind) {
-        _kind = newKind;
-        await DiaryLocalStore.savePreferredKind(newKind);
+        await _session.setContext(kind: newKind);
       }
     }
     final parsedDate = _parseDateFromPath(path);
     if (parsedDate != null) {
-      _selectedDate =
-          DateTime(parsedDate.year, parsedDate.month, parsedDate.day);
+      await _session.setContext(date: parsedDate);
     }
     _remote.contextPathOverrides[_contextKey(_kind, _selectedDate)] = path;
     _remote.rememberPathSha(path, result.sha!);
