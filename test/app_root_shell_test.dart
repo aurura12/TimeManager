@@ -4,9 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/providers/menu_bar_provider.dart';
+import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/services/menu_bar_service.dart';
 import 'package:time_manager/widgets/app_root_shell.dart';
 import 'package:time_manager/widgets/menu_bar_panel.dart';
+
+import 'support/contract_providers.dart';
 
 MenuBarState _state({
   bool panelVisible = false,
@@ -119,11 +122,19 @@ void main() {
     WidgetTester tester,
     MenuBarProvider provider,
   ) async {
+    // 面板会读日程/分类/外壳状态，测试里给一份完整契约。
+    final timeProvider = TimeProvider();
+    addTearDown(timeProvider.dispose);
     await tester.pumpWidget(
-      ChangeNotifierProvider<MenuBarProvider?>.value(
-        value: provider,
-        child: const MaterialApp(
-          home: AppRootShell(child: _Probe()),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<MenuBarProvider?>.value(value: provider),
+        ],
+        child: contractsFor(
+          timeProvider,
+          child: const MaterialApp(
+            home: AppRootShell(child: _Probe()),
+          ),
         ),
       ),
     );

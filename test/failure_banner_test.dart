@@ -11,8 +11,9 @@ import 'package:time_manager/providers/desktop_layout_provider.dart';
 import 'package:time_manager/providers/desktop_shortcut_provider.dart';
 import 'package:time_manager/providers/main_tab_provider.dart';
 import 'package:time_manager/providers/theme_mode_provider.dart';
-import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
+
+import 'support/contract_providers.dart';
 import 'package:time_manager/screens/app_log_screen.dart';
 import 'package:time_manager/screens/main_screen.dart';
 import 'package:time_manager/services/on_this_day_service.dart';
@@ -131,18 +132,21 @@ Future<void> _pumpMainScreen(
   await tester.pumpWidget(
     MultiProvider(
       providers: [
+        // MainScreen 仍在门面上，接口迁移完成前两者都要注册。
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
-        ListenableProvider<ScheduleQuery>.value(value: provider),
         ChangeNotifierProvider(create: (_) => MainTabProvider()),
         ChangeNotifierProvider(create: (_) => DesktopShortcutProvider()),
         ChangeNotifierProvider(create: (_) => DesktopLayoutProvider()),
         ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
         ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
       ],
-      child: MaterialApp(
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
-        home: const MainScreen(),
+      child: contractsFor(
+        provider,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          home: const MainScreen(),
+        ),
       ),
     ),
   );
