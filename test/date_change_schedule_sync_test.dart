@@ -159,7 +159,8 @@ void main() {
       provider.currentDate,
       DateTime(now.year, now.month, now.day + 1),
     );
-    expect(notifications, greaterThan(0));
+    // 跨日推进只应通知一次：多通知会让 144 格网格重复重建。
+    expect(notifications, 1);
 
     // 同一天再次检查不会重复推进
     expect(

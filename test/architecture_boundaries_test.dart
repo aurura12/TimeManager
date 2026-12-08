@@ -185,4 +185,22 @@ void main() {
           '跨域能力请通过 domain_effects 注入：\n${violations.join('\n')}',
     );
   });
+
+  test('日程编辑 controller 不自带通知通道', () {
+    final controller = File(
+      'lib/providers/controllers/schedule_edit_controller.dart',
+    ).readAsStringSync();
+    expect(
+      controller.contains('extends ChangeNotifier'),
+      isFalse,
+      reason: '通知统一走 effects.notify；自带通道会与门面转发叠成双发',
+    );
+
+    final provider = File('lib/providers/time_provider.dart').readAsStringSync();
+    expect(
+      provider.contains('_edit.addListener'),
+      isFalse,
+      reason: '门面不得再对编辑 controller 转发通知，否则同一编辑会通知两次',
+    );
+  });
 }

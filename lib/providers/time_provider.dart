@@ -1572,6 +1572,7 @@ class TimeProvider
       isScheduleReady: () => _isScheduleReady,
       currentDate: () => _currentDate,
       allowMutation: _allowScheduleMutation,
+      mutationBlockedMessage: _scheduleMutationBlockedMessage,
       isRemoteViewEnabled: () => _remoteViewEnabled,
       reportScheduleStatus: _reporter.addScheduleStatus,
       notify: notifyListeners,
@@ -2297,68 +2298,22 @@ class TimeProvider
 
   void clearAll() => _edit.clearAll();
 
-  String get _historyDateKey =>
-      _editor.lastEditedDateKey ?? _getDateKey(_currentDate);
-  bool get canUndo =>
-      _scheduleMutationBlockedMessage() == null &&
-      _editor.canUndoFor(_historyDateKey);
-  bool get canRedo =>
-      _scheduleMutationBlockedMessage() == null &&
-      _editor.canRedoFor(_historyDateKey);
+  bool get canUndo => _edit.canUndo;
+
+  bool get canRedo => _edit.canRedo;
 
   /// 该日期自上次清空历史以来被编辑过多少次（含撤销 / 重做）。
-  ///
-  /// 提示条撤销靠它确认「栈顶仍然是我删掉的那一次编辑」：删除之后用户
-  /// 又刷了一格或拖了边界，版本就会变，撤销应该拒绝而不是撤掉新编辑。
-  int editVersionOn(String dateKey) => _editor.editVersionOn(dateKey);
+  int editVersionOn(String dateKey) => _edit.editVersionOn(dateKey);
 
   void _saveSnapshot([String? dateKey]) => _edit.saveSnapshotFor(dateKey);
 
   /// 撤销指定日期的最近一次编辑（SnackBar 撤销按钮专用）。
-  ///
-  /// 与 [undo] 的区别：用户点提示条上的「撤销」时，当前编辑焦点可能
-  /// 已经切到别的日期，这里显式定位到删除发生的那一天。返回 false
-  /// 表示撤销已失效：该日期没有可撤销的编辑，或删除之后又发生了新的
-  /// 编辑（[expectedVersion] 不匹配），此时不能把别人的编辑撤掉。
-  bool undoLastChangeOnDate(String dateKey, {int? expectedVersion}) {
-    if (!_allowScheduleMutation()) return false;
-    if (!_editor.canUndoFor(dateKey)) return false;
-    if (expectedVersion != null && editVersionOn(dateKey) != expectedVersion) {
-      return false;
-    }
-    _editor.markLastEdited(dateKey);
-    undo();
-    return true;
-  }
+  bool undoLastChangeOnDate(String dateKey, {int? expectedVersion}) =>
+      _edit.undoLastChangeOnDate(dateKey, expectedVersion: expectedVersion);
 
-  void undo() {
-    if (!_allowScheduleMutation() || !canUndo) return;
-    final dateKey = _historyDateKey;
-    final current = _days.ensure(dateKey);
-    final restored = _editor.undo(dateKey, current);
-    if (restored == null) return;
-    _applyRestoredSlots(dateKey, restored);
-  }
+  void undo() => _edit.undo();
 
-  void redo() {
-    if (!_allowScheduleMutation() || !canRedo) return;
-    final dateKey = _historyDateKey;
-    final current = _days.ensure(dateKey);
-    final restored = _editor.redo(dateKey, current);
-    if (restored == null) return;
-    _applyRestoredSlots(dateKey, restored);
-  }
-
-  /// 把撤销 / 重做算出的槽位表换回存储并走完整生效链路。
-  void _applyRestoredSlots(String dateKey, List<TimeSlot> restored) {
-    _days[dateKey] = restored;
-    _stats.invalidateTargetDate(dateKey);
-    _markSlotsDirty(dateKey);
-    _markPendingSync(dateKey);
-    _scheduleDataSave();
-    notifyListeners();
-    if (dateKey == _getDateKey(_currentDate)) _scheduleCalendarSync();
-  }
+  void redo() => _edit.redo();
 
   void assignCategoryToSlots(Set<int> indices, Category category,
           {String? subLabel, DateTime? date}) =>

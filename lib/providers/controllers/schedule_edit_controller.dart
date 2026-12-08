@@ -225,5 +225,71 @@ class ScheduleEditController {
     );
   }
 
+
+  String get _historyDateKey =>
+      state.editor.lastEditedDateKey ?? dateKeyFor(effects.currentDate());
+
+  bool get canUndo =>
+      effects.mutationBlockedMessage() == null &&
+      state.editor.canUndoFor(_historyDateKey);
+
+  bool get canRedo =>
+      effects.mutationBlockedMessage() == null &&
+      state.editor.canRedoFor(_historyDateKey);
+
+  /// 该日期自上次清空历史以来被编辑过多少次（含撤销 / 重做）。
+  ///
+  /// 提示条撤销靠它确认「栈顶仍然是我删掉的那一次编辑」：删除之后用户
+  /// 又刷了一格或拖了边界，版本就会变，撤销应该拒绝而不是撤掉新编辑。
+  int editVersionOn(String dateKey) => state.editor.editVersionOn(dateKey);
+
+  /// 撤销指定日期的最近一次编辑（SnackBar 撤销按钮专用）。
+  ///
+  /// 与 [undo] 的区别：用户点提示条上的「撤销」时，当前编辑焦点可能
+  /// 已经切到别的日期，这里显式定位到删除发生的那一天。返回 false
+  /// 表示撤销已失效：该日期没有可撤销的编辑，或删除之后又发生了新的
+  /// 编辑（[expectedVersion] 不匹配），此时不能把别人的编辑撤掉。
+  bool undoLastChangeOnDate(String dateKey, {int? expectedVersion}) {
+    if (!effects.allowMutation()) return false;
+    if (!state.editor.canUndoFor(dateKey)) return false;
+    if (expectedVersion != null && editVersionOn(dateKey) != expectedVersion) {
+      return false;
+    }
+    state.editor.markLastEdited(dateKey);
+    undo();
+    return true;
+  }
+
+  void undo() {
+    if (!effects.allowMutation() || !canUndo) return;
+    final dateKey = _historyDateKey;
+    final current = state.days.ensure(dateKey);
+    final restored = state.editor.undo(dateKey, current);
+    if (restored == null) return;
+    _applyRestoredSlots(dateKey, restored);
+  }
+
+  void redo() {
+    if (!effects.allowMutation() || !canRedo) return;
+    final dateKey = _historyDateKey;
+    final current = state.days.ensure(dateKey);
+    final restored = state.editor.redo(dateKey, current);
+    if (restored == null) return;
+    _applyRestoredSlots(dateKey, restored);
+  }
+
+  /// 把撤销 / 重做算出的槽位表换回存储并走完整生效链路。
+  void _applyRestoredSlots(String dateKey, List<TimeSlot> restored) {
+    state.days[dateKey] = restored;
+    effects.invalidateTargetDate(dateKey);
+    effects.markSlotsDirty(dateKey);
+    effects.markPendingSync(dateKey);
+    effects.scheduleDataSave();
+    effects.notify();
+    if (dateKey == dateKeyFor(effects.currentDate())) {
+      effects.scheduleCalendarSync();
+    }
+  }
+
   List<TimeSlot> _generateInitialSlots() => ScheduleDayStore.emptyDay();
 }

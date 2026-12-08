@@ -25,6 +25,7 @@ ScheduleEditController _controller(
         isScheduleReady: () => ready,
         currentDate: () => now ?? DateTime(2026, 1, 2),
         allowMutation: () => allow,
+        mutationBlockedMessage: () => allow ? null : '现在不能改',
         isRemoteViewEnabled: () => remoteView,
         reportScheduleStatus: (message) => log?.add('status:$message'),
         notify: () => log?.add('notify'),
@@ -329,6 +330,135 @@ void main() {
       expect(state.days['2026-01-02']![0].label, '阅读');
     });
 
+
+  group('撤销与重做', () {
+    test('undo 走失效统计、标脏、待同步、保存、通知，且可重做', () {
+      final state = ScheduleDomainState();
+      final log = <String>[];
+      final controller = _controller(state, log: log);
+      _record(state, 5, '工作');
+      controller.toggleSlot(5);
+      log.clear();
+
+      controller.undo();
+
+      expect(log, [
+        'target:2026-01-02',
+        'dirty:2026-01-02',
+        'pending:2026-01-02',
+        'save',
+        'notify',
+        'calendar',
+      ]);
+      expect(state.days['2026-01-02']![5].recorded, isTrue);
+      expect(controller.canRedo, isTrue);
+
+      log.clear();
+      controller.redo();
+      expect(log.where((entry) => entry == 'notify'), hasLength(1));
+      expect(state.days['2026-01-02']![5].recorded, isFalse);
+    });
+
+    test('跨日期撤销定位到最近编辑的那一天', () {
+      final state = ScheduleDomainState();
+      final log = <String>[];
+      final controller = _controller(state, log: log);
+      _record(state, 5, '工作');
+      controller.assignCategoryToSlots({0}, _category('c1'),
+          date: DateTime(2026, 1, 1));
+      log.clear();
+
+      controller.undo();
+
+      expect(log.first, 'target:2026-01-01');
+      expect(state.days['2026-01-01']![0].recorded, isFalse);
+      // 当前日不受影响。
+      expect(state.days['2026-01-02']?[5].recorded, isTrue);
+    });
+
+    test('撤销当前日时才推日历', () {
+      final state = ScheduleDomainState();
+      final log = <String>[];
+      final controller = _controller(state, log: log);
+      _record(state, 5, '工作');
+      controller.toggleSlot(5);
+      log.clear();
+
+      controller.undo();
+      expect(log.last, 'calendar');
+
+      log.clear();
+      controller.assignCategoryToSlots({0}, _category('c1'),
+          date: DateTime(2026, 1, 1));
+      controller.undo();
+      expect(log.contains('calendar'), isFalse);
+    });
+
+    test('expectedVersion 过期时拒绝撤销', () {
+      final state = ScheduleDomainState();
+      final controller = _controller(state);
+      _record(state, 5, '工作');
+      controller.toggleSlot(5);
+
+      expect(
+        controller.undoLastChangeOnDate('2026-01-02', expectedVersion: 99),
+        isFalse,
+      );
+      expect(state.days['2026-01-02']![5].recorded, isFalse);
+
+      expect(
+        controller.undoLastChangeOnDate('2026-01-02', expectedVersion: 1),
+        isTrue,
+      );
+      expect(state.days['2026-01-02']![5].recorded, isTrue);
+    });
+
+    test('canUndo/canRedo 实时读取门禁，不缓存', () {
+      final state = ScheduleDomainState();
+      var blocked = false;
+      final controller = ScheduleEditController(
+        state: state,
+        effects: ScheduleEditEffects(
+          isInitialLoadFinished: () => true,
+          isScheduleReady: () => true,
+          currentDate: () => DateTime(2026, 1, 2),
+          allowMutation: () => !blocked,
+          mutationBlockedMessage: () => blocked ? '现在不能改' : null,
+          isRemoteViewEnabled: () => false,
+          reportScheduleStatus: (_) {},
+          notify: () {},
+          markSlotsDirty: (_) {},
+          invalidateTargetDate: (_) {},
+          markPendingSync: ([_]) {},
+          scheduleDataSave: () {},
+          scheduleCalendarSync: () {},
+          categories: () => const [],
+          voiceFallbackColor: () => const Color(0xFF999999),
+        ),
+      );
+      _record(state, 5, '工作');
+      controller.toggleSlot(5);
+      expect(controller.canUndo, isTrue);
+
+      blocked = true;
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isFalse);
+    });
+
+    test('新编辑清空重做栈', () {
+      final state = ScheduleDomainState();
+      final controller = _controller(state);
+      _record(state, 5, '工作');
+      _record(state, 6, '工作');
+      controller.toggleSlot(5);
+      controller.undo();
+      expect(controller.canRedo, isTrue);
+
+      controller.toggleSlot(6);
+
+      expect(controller.canRedo, isFalse);
+    });
+  });
     test('每类写入各只通知一次', () {
       final state = ScheduleDomainState();
       final log = <String>[];

@@ -12,6 +12,7 @@ class ScheduleEditEffects {
     required this.isScheduleReady,
     required this.currentDate,
     required this.allowMutation,
+    required this.mutationBlockedMessage,
     required this.isRemoteViewEnabled,
     required this.reportScheduleStatus,
     required this.notify,
@@ -35,6 +36,9 @@ class ScheduleEditEffects {
 
   /// 是否允许改日程；被拒绝时门面会顺带播报原因。
   final bool Function() allowMutation;
+
+  /// 只读的阻塞原因；canUndo/canRedo 每次实时读取，不能缓存。
+  final String? Function() mutationBlockedMessage;
 
   /// 远程视图只读；编辑必须静默退出。
   final bool Function() isRemoteViewEnabled;
