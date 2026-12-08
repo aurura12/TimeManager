@@ -45,7 +45,7 @@ import '../services/schedule_check_planner.dart';
 import '../services/schedule_day_pull.dart';
 import '../services/schedule_day_push.dart';
 import '../services/category_id_remap.dart';
-import '../services/category_rename_propagation.dart';
+import '../services/category_reference_service.dart';
 import '../services/schedule_diff_message.dart';
 import '../services/schedule_overwrite_transaction.dart';
 import '../services/local_store.dart';
@@ -1281,6 +1281,7 @@ class TimeProvider
   final ScheduleDomainState _domain = ScheduleDomainState();
 
   late final ScheduleDomainEffects _effects;
+  late final CategoryReferenceService _categoryReferences;
   late final CategoryController _category;
   late final TemplateController _template;
   late final TargetController _target;
@@ -1531,6 +1532,27 @@ class TimeProvider
       isAlive: () => !_isDisposed,
       onChanged: notifyListeners,
     );
+    _categoryReferences = CategoryReferenceService(
+      days: _days,
+      editor: _editor,
+      categories: _categoryState,
+      targets: _targetState,
+      templates: _templateState,
+      deletedRelations: _deletedRelations,
+      effects: CategoryReferenceEffects(
+        markSlotsDirty: _markSlotsDirty,
+        markAllSlotsDirty: _markAllSlotsDirty,
+        invalidateTargetDate: (dateKey) =>
+            _stats.invalidateTargetDate(dateKey),
+        invalidateTargetStats: _invalidateTargetStats,
+        markCategoriesChanged: _markCategoriesChanged,
+        markTargetsPending: _markTargetsGiteePending,
+        markPendingSync: _markPendingSync,
+        invalidateCategoryCaches: _invalidateLabelCategoryIdCache,
+        labelToCategoryIdMap: _labelToCategoryIdMap,
+        save: () => unawaited(_saveData()),
+      ),
+    );
     _effects = ScheduleDomainEffects(
       isAlive: () => !_isDisposed,
       isInitialLoadFinished: () => _isInitialLoadFinished,
@@ -1538,10 +1560,11 @@ class TimeProvider
       mutationBlockedMessage: _scheduleMutationBlockedMessage,
       markCategoriesChanged: _markCategoriesChanged,
       markCategoriesPending: _markCategoriesGiteePending,
-      propagateCategoryRename: _propagateLabelRenames,
-      removeTargetsForCategory: _removeTargetsForCategory,
-      restoreTargetsForCategory: _restoreTargetsForCategory,
-      applySubCategoryMoveReferences: _applySubCategoryMoveReferences,
+      propagateCategoryRename: _categoryReferences.propagateLabelRenames,
+      removeTargetsForCategory: _categoryReferences.removeTargetsForCategory,
+      restoreTargetsForCategory: _categoryReferences.restoreTargetsForCategory,
+      applySubCategoryMoveReferences:
+          _categoryReferences.applySubCategoryMoveReferences,
       markAllSlotsDirty: _markAllSlotsDirty,
       invalidateTargetStats: _invalidateTargetStats,
       markTemplatesChanged: _markTemplatesChanged,
@@ -4828,7 +4851,7 @@ class TimeProvider
       previousCategories,
       normalized.categories,
     );
-    _remapCategoryReferences(idRemap);
+    _categoryReferences.remapCategoryReferences(idRemap);
     final nextById = {
       for (final category in normalized.categories) category.id: category,
     };
@@ -6521,172 +6544,6 @@ class TimeProvider
 
   Map<String, Category> _categoryIdMap() => _category.categoryIdMap();
 
-  void _propagateLabelRenames(String categoryId, Map<String, String> renames) {
-    if (renames.isEmpty) return;
-    for (final dateKey in _days.renameCategoryLabels(categoryId, renames)) {
-      _editor.bumpEditVersion(dateKey);
-      _markSlotsDirty(dateKey);
-      _stats.invalidateTargetDate(dateKey);
-      _markPendingSync(dateKey);
-    }
-
-    final propagation = propagateCategoryRename(
-      categoryId: categoryId,
-      renames: renames,
-      targets: _targets,
-      templates: _templates,
-    );
-    final targetsChanged = propagation.targetsChanged;
-
-    // 日程撤销快照也要用新名称，避免撤销旧编辑时把旧名称带回来。
-    _editor.rewriteSnapshots((slot) {
-      final newLabel = renames[slot.label];
-      if (slot.categoryId == categoryId && newLabel != null) {
-        slot.label = newLabel;
-      }
-    });
-    if (targetsChanged) {
-      _targetsDocUpdatedAt = DateTime.now().millisecondsSinceEpoch;
-      _targetsDirty = true;
-      _markTargetsGiteePending();
-    }
-    _markTemplatesChanged();
-    _stats.invalidateTargetStats();
-    _invalidateLabelCategoryIdCache();
-  }
-
-  List<DeletedTargetSnapshot> _removeTargetsForCategory(
-    String categoryId,
-    int nowMs,
-  ) {
-    final removedTargets = <DeletedTargetSnapshot>[];
-    for (var i = 0; i < _targets.length; i++) {
-      final target = _targets[i];
-      if (target.categoryId != categoryId) continue;
-      removedTargets
-          .add(DeletedTargetSnapshot(target: target, previousIndex: i));
-      _deletedTargets[target.id] = nowMs;
-    }
-    _targets.removeWhere((target) => target.categoryId == categoryId);
-    if (removedTargets.isNotEmpty) {
-      _targetsDocUpdatedAt = nowMs;
-      _targetsDirty = true;
-      _markTargetsGiteePending();
-    }
-    return removedTargets;
-  }
-
-  bool _restoreTargetsForCategory(
-    List<DeletedTargetSnapshot> removedTargets,
-    int nowMs,
-  ) {
-    for (final deleted in removedTargets) {
-      final target = deleted.target;
-      // 用户可能已经重建了同 id 目标，跳过即可，不覆盖新数据。
-      if (_targets.any((t) => t.id == target.id)) continue;
-      _deletedTargets.remove(target.id);
-      // 按删除前的位置放回；快照按原顺序遍历，逐个插入即可还原相对顺序。
-      final index = deleted.previousIndex.clamp(0, _targets.length);
-      _targets.insert(index, target.copyWith(updatedAt: nowMs));
-    }
-    if (removedTargets.isNotEmpty) {
-      _targetsDocUpdatedAt = nowMs;
-      _targetsDirty = true;
-      _markTargetsGiteePending();
-    }
-    return removedTargets.isNotEmpty;
-  }
-
-  void _applySubCategoryMoveReferences(
-    String fromCategoryId,
-    String toCategoryId,
-    String subName,
-    int nowMs,
-  ) {
-    _days.forEach((_, daySlots) {
-      for (final slot in daySlots) {
-        if (slot.categoryId == fromCategoryId && slot.label == subName) {
-          slot.categoryId = toCategoryId;
-        }
-      }
-    });
-
-    var targetsChanged = false;
-    for (int i = 0; i < _targets.length; i++) {
-      final target = _targets[i];
-      if (target.categoryId == fromCategoryId && target.name == subName) {
-        _targets[i] = target.copyWith(
-          categoryId: toCategoryId,
-          updatedAt: nowMs,
-        );
-        targetsChanged = true;
-      }
-    }
-    if (targetsChanged) {
-      _targetsDocUpdatedAt = nowMs;
-      _targetsDirty = true;
-      _markTargetsGiteePending();
-    }
-  }
-
-  void _migrateToCategoryIds({bool persist = true}) {
-    var categoriesChanged = false;
-    _categories = _categories.map((cat) {
-      if (cat.id.isEmpty) {
-        categoriesChanged = true;
-        return cat.copyWith(
-            id: DateTime.now().microsecondsSinceEpoch.toString());
-      }
-      return cat;
-    }).toList();
-
-    // 先让分类获得新 ID，再构建映射表
-    if (categoriesChanged) _invalidateLabelCategoryIdCache();
-    final labelMap = _labelToCategoryIdMap();
-
-    var slotsChanged = false;
-    _days.forEach((_, daySlots) {
-      for (final slot in daySlots) {
-        if (slot.recorded &&
-            (slot.categoryId == null || slot.categoryId!.isEmpty) &&
-            slot.label != null) {
-          final cid = labelMap[slot.label!];
-          if (cid != null) {
-            slot.categoryId = cid;
-            slotsChanged = true;
-          }
-        }
-      }
-    });
-
-    var targetsChanged = false;
-    final targetUpdatedAt = DateTime.now().millisecondsSinceEpoch;
-    for (int i = 0; i < _targets.length; i++) {
-      final target = _targets[i];
-      if (target.categoryId.isEmpty) {
-        final cid = labelMap[target.name];
-        if (cid != null) {
-          _targets[i] = target.copyWith(
-            categoryId: cid,
-            updatedAt: targetUpdatedAt,
-          );
-          targetsChanged = true;
-        }
-      }
-    }
-
-    if (categoriesChanged || slotsChanged || targetsChanged) {
-      if (categoriesChanged) _markCategoriesChanged();
-      if (slotsChanged) _markAllSlotsDirty();
-      if (targetsChanged) {
-        _targetsDocUpdatedAt = targetUpdatedAt;
-        _targetsDirty = true;
-        _markTargetsGiteePending();
-      }
-      if (persist) _saveData();
-    }
-  }
-
   void _markCategoriesChanged() {
     _categoriesDirty = true;
     _categoriesRevision++;
@@ -6706,61 +6563,6 @@ class TimeProvider
     Iterable<Category> right,
   ) =>
       CategoryState.hasNameConflict(left, right);
-
-  bool _remapCategoryExpandStates(Map<String, String> remap) {
-    final next = Map<String, bool>.from(_categoryExpandStates);
-    var changed = false;
-    for (final entry in remap.entries) {
-      final value = _categoryExpandStates[entry.key];
-      if (value == null) continue;
-      if (!next.containsKey(entry.value)) next[entry.value] = value;
-      if (next.remove(entry.key) != null) changed = true;
-    }
-    if (changed) {
-      _categoryExpandStates = next;
-      _categoryExpandDirty = true;
-    }
-    return changed;
-  }
-
-  bool _remapCategoryReferences(
-    Map<String, String> remap, {
-    bool scheduleRemoteSync = true,
-  }) {
-    if (remap.isEmpty) return false;
-    final slotsChanged =
-        _days.remapCategoryIds((id) => remappedCategoryId(id, remap));
-    final targetsChanged = remapCategoryIdsInTargets(_targets, remap);
-    final templatesChanged = remapCategoryIdsInTemplates(_templates, remap);
-    final relationsChanged =
-        remapCategoryIdsInDeletedRelations(_deletedRelations, remap);
-    final expandStatesChanged = _remapCategoryExpandStates(remap);
-
-    if (slotsChanged) _markAllSlotsDirty();
-    if (targetsChanged) {
-      _targetsDocUpdatedAt = DateTime.now().millisecondsSinceEpoch;
-      _targetsDirty = true;
-      if (scheduleRemoteSync) _markTargetsGiteePending();
-    }
-    if (templatesChanged) _markTemplatesChanged();
-    if (relationsChanged) _categoriesDirty = true;
-    if (expandStatesChanged) _categoryExpandDirty = true;
-    if (slotsChanged || targetsChanged) {
-      // 分类归属变化会改变"某目标在某天的完成量"，统计缓存必须整表失效。
-      _stats.invalidateTargetStats();
-    }
-    if (slotsChanged ||
-        targetsChanged ||
-        templatesChanged ||
-        relationsChanged) {
-      _invalidateLabelCategoryIdCache();
-    }
-    return slotsChanged ||
-        targetsChanged ||
-        templatesChanged ||
-        relationsChanged ||
-        expandStatesChanged;
-  }
 
   void _markTemplatesChanged() => _templateState.markChanged();
 
@@ -7070,7 +6872,7 @@ class TimeProvider
       // Legacy backups can contain empty category IDs.  Run the existing
       // migration against the temporary replacement without starting a second
       // asynchronous save; the import save below is the single commit point.
-      _migrateToCategoryIds(persist: false);
+      _categoryReferences.migrateCategoryIds(persist: false);
 
       // 导入是全量操作，设置所有脏标记
       _markCategoriesChanged();
@@ -7256,7 +7058,7 @@ class TimeProvider
       previousCategories,
       _categories,
     );
-    final referencesChanged = _remapCategoryReferences(
+    final referencesChanged = _categoryReferences.remapCategoryReferences(
       categoryIdRemap,
       scheduleRemoteSync: false,
     );
@@ -7270,7 +7072,7 @@ class TimeProvider
       _categoriesDirty = true;
     }
     _invalidateLabelCategoryIdCache();
-    _migrateToCategoryIds();
+    _categoryReferences.migrateCategoryIds();
     if (_category.removeDeletedRelationsForLiveLabels()) {
       _categoriesDirty = true;
     }
