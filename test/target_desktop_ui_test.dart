@@ -8,11 +8,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/category.dart';
 import 'package:time_manager/models/target.dart';
 import 'package:time_manager/providers/time_provider.dart';
+
+import 'support/contract_providers.dart';
 import 'package:time_manager/screens/add_target_screen.dart';
 import 'package:time_manager/screens/target_screen.dart';
 import 'package:time_manager/services/app_identity_service.dart';
@@ -183,9 +184,9 @@ Future<void> _pump(
                       AppText.button.copyWith(fontFamily: 'TargetPreview')))),
         );
   await tester.pumpWidget(
-    ChangeNotifierProvider<TimeProvider>(
-      create: (_) => provider,
-      child: RepaintBoundary(
+    withContracts(
+      provider,
+      RepaintBoundary(
         key: boundaryKey,
         child: MaterialApp(
             debugShowCheckedModeBanner: false, theme: appTheme, home: screen),

@@ -15,6 +15,8 @@ import 'package:time_manager/models/category.dart';
 import 'package:time_manager/models/target.dart';
 import 'package:time_manager/models/target_progress.dart';
 import 'package:time_manager/providers/time_provider.dart';
+
+import 'support/contract_providers.dart';
 import 'package:time_manager/screens/target_detail_screen.dart';
 import 'package:time_manager/screens/target_screen.dart';
 import 'package:time_manager/services/app_identity_service.dart';
@@ -217,9 +219,7 @@ void main() {
                         .textTheme.labelLarge!
                         .copyWith(fontFamily: 'TargetPreview')))),
           );
-    await tester.pumpWidget(ChangeNotifierProvider<TimeProvider>(
-      create: (_) => provider,
-      child: RepaintBoundary(
+    await tester.pumpWidget(withContracts(provider,  RepaintBoundary(
           key: boundary,
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
@@ -292,9 +292,7 @@ void main() {
       final theme = dark
           ? AppTheme.dark(backgroundEnabled: true, surfaceOpacity: .72)
           : AppTheme.light(backgroundEnabled: true, surfaceOpacity: .72);
-      await tester.pumpWidget(ChangeNotifierProvider<TimeProvider>(
-        create: (_) => provider,
-        child: MaterialApp(
+      await tester.pumpWidget(withContracts(provider,  MaterialApp(
           theme: theme,
           builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context)
@@ -382,9 +380,7 @@ void main() {
         additionalTargets: [frequency, point]);
     provider.assignCategoryToSlots(
         {for (var i = 48; i < 60; i++) i, 72, 78}, _category);
-    await tester.pumpWidget(ChangeNotifierProvider<TimeProvider>(
-        create: (_) => provider,
-        child:
+    await tester.pumpWidget(withContracts(provider, 
             MaterialApp(theme: AppTheme.light(), home: const TargetScreen())));
     await tester.pumpAndSettle();
     expect(find.text(desktop ? '目标' : '我的计划'), findsOneWidget);

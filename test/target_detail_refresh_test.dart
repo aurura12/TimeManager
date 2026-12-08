@@ -4,10 +4,11 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/target.dart';
 import 'package:time_manager/providers/time_provider.dart';
+
+import 'support/contract_providers.dart';
 import 'package:time_manager/screens/add_target_screen.dart';
 import 'package:time_manager/screens/target_detail_screen.dart';
 import 'package:time_manager/services/app_identity_service.dart';
@@ -116,8 +117,8 @@ void main() {
       initialTarget: initial,
     );
     await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: provider,
+      contractsFor(
+        provider,
         child: MaterialApp(
           home: TargetDetailScreen(targetId: initial.id),
         ),
@@ -165,8 +166,8 @@ void main() {
       );
       addTearDown(provider.dispose);
       await tester.pumpWidget(
-        ChangeNotifierProvider.value(
-          value: provider,
+        contractsFor(
+          provider,
           child: MaterialApp(
             home: TargetDetailScreen(targetId: target.id),
           ),
@@ -243,8 +244,8 @@ void main() {
       initialTarget: initial,
     );
     await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: provider,
+      contractsFor(
+        provider,
         child: MaterialApp(
           home: AddTargetScreen(target: initial),
         ),
@@ -270,8 +271,8 @@ void main() {
       initialTarget: target,
     );
     await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: provider,
+      contractsFor(
+        provider,
         child: MaterialApp(
           home: Scaffold(
             body: Builder(
@@ -311,8 +312,8 @@ void main() {
       initialTarget: target,
     );
     await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: provider,
+      contractsFor(
+        provider,
         child: MaterialApp(
           home: Scaffold(
             body: Builder(

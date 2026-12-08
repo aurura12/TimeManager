@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/category.dart';
-import '../providers/time_provider.dart';
+import '../models/category_labels.dart';
 import '../services/menu_bar_target_store.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
@@ -105,7 +105,7 @@ class _MenuBarTargetDialState extends State<MenuBarTargetDial> {
     // 没有记住的目标时跳过本机的「临时」：它只用于随手命名，
     // 默认落在真实分类上更安全。全是临时分类时才回 0。
     final fallback = widget.categories.indexWhere(
-      (category) => category.name != TimeProvider.temporaryCategoryName,
+      (category) => category.name != temporaryCategoryName,
     );
     return fallback < 0 ? 0 : fallback;
   }

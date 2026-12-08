@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import '../providers/time_provider.dart';
+import '../contracts/statistics_query.dart';
 
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -66,7 +66,7 @@ class _WordCloudScreenState extends State<WordCloudScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<TimeProvider>();
+    final provider = context.watch<StatisticsQuery>();
     final colorScheme = Theme.of(context).colorScheme;
     final wallpaperTheme = AppWallpaperTheme.of(context);
     final now = DateTime.now();

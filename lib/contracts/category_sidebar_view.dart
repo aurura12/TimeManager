@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show Listenable;
+
 import '../models/category.dart';
 import '../models/schedule_template.dart';
 
@@ -9,12 +11,15 @@ import '../models/schedule_template.dart';
 /// 隐式依赖整个 TimeProvider。
 ///
 /// 由 TimeProvider 实现，HomeScreen 按需传入具体实例。
-abstract interface class CategorySidebarView {
+abstract interface class CategorySidebarView implements Listenable {
   /// 未归档分类，含子事件，已过滤「已删除」聚合项。
   List<Category> get activeCategories;
 
   /// 已归档分类，仅用于显示「已归档 (n)」入口。
   List<Category> get archivedCategories;
+
+  /// 全部分类（含归档），编辑弹窗判断「删除后是否还有同名」时要用。
+  List<Category> get categories;
 
   /// 模板条要展示的模板列表。
   List<ScheduleTemplate> get templates;

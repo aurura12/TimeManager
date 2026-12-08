@@ -132,7 +132,9 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: VoiceScheduleSheet(
-              provider: provider,
+              query: provider,
+              categories: provider,
+              actions: provider,
               baseDate: provider.currentDate,
             ),
           ),

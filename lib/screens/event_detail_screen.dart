@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../models/event_history_item.dart';
-import '../providers/time_provider.dart';
+import '../contracts/event_history_query.dart';
 
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -22,7 +22,7 @@ class EventDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = Provider.of<TimeProvider>(context);
+    final provider = context.watch<EventHistoryQuery>();
     final colorScheme = Theme.of(context).colorScheme;
 
     // 普通详情仍按时间平铺；“已删除”详情额外携带父事件关系。

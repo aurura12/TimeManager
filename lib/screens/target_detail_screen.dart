@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import '../providers/time_provider.dart';
+import '../contracts/target_actions.dart';
+import '../contracts/target_stats_query.dart';
 import '../models/target.dart';
 import '../services/app_identity_service.dart';
 import '../utils/app_snack_bar.dart';
@@ -27,8 +28,8 @@ class _TargetDetailScreenState extends State<TargetDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<TimeProvider>(
-      builder: (context, timeProvider, child) {
+    return Consumer2<TargetStatsQuery, TargetActions>(
+      builder: (context, timeProvider, targetActions, child) {
         final target = timeProvider.targetById(widget.targetId);
         if (target == null) {
           _scheduleDeletedTargetReturn();
@@ -63,7 +64,7 @@ class _TargetDetailScreenState extends State<TargetDetailScreen> {
                   // Provider 通知触发空目标重建后再次 post-frame pop，
                   // 把搜索结果页等上一层也误关闭。
                   _deletionNoticeScheduled = true;
-                  final deleted = timeProvider.deleteTarget(target);
+                  final deleted = targetActions.deleteTarget(target);
                   if (deleted != null) {
                     playHaptic(context, HapticStrength.light);
                     showAppUndoSnackBar(
@@ -71,7 +72,7 @@ class _TargetDetailScreenState extends State<TargetDetailScreen> {
                       message: '已删除目标“${target.name}”',
                       identityToken: AppIdentityService.identityStamp,
                       onUndo: () async {
-                        if (!timeProvider.undoDeleteTarget(target,
+                        if (!targetActions.undoDeleteTarget(target,
                             previousIndex: deleted.previousIndex)) {
                           throw StateError('目标已重建，无法撤销');
                         }

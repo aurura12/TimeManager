@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import '../providers/time_provider.dart';
+import '../contracts/category_actions.dart';
+import '../contracts/category_sidebar_view.dart';
+import '../contracts/target_actions.dart';
 import '../models/category.dart';
 import '../models/target.dart';
 
@@ -16,15 +18,13 @@ import '../utils/platform_features.dart';
 
 /// 桌面端原地编辑，移动端继续使用完整页面。
 Future<Target?> showTargetEditor(BuildContext context, {Target? target}) {
-  final provider = context.read<TimeProvider>();
   if (isDesktopPlatform) {
+    // 弹窗路由挂在根 Navigator 下，根部的契约 Provider 仍然可见，
+    // 不需要为了传状态再包一层门面。
     return showDialog<Target>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => ChangeNotifierProvider<TimeProvider>.value(
-        value: provider,
-        child: AddTargetScreen(target: target, asDialog: true),
-      ),
+      builder: (_) => AddTargetScreen(target: target, asDialog: true),
     );
   }
   return Navigator.of(context).push<Target>(
@@ -116,7 +116,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
         if (t.endTime.isNotEmpty) _endTime = t.endTime;
       }
     } else if (widget.asDialog) {
-      final categories = context.read<TimeProvider>().activeCategories;
+      final categories = context.read<CategorySidebarView>().activeCategories;
       if (categories.isNotEmpty) {
         final category = categories.firstWhere(
           (category) => category.name == _eventName,
@@ -287,7 +287,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
 
   // --- 辅助方法：事件选择弹窗 ---
   void _showEventSelectionDialog() {
-    final provider = Provider.of<TimeProvider>(context, listen: false);
+    final provider = context.read<CategorySidebarView>();
     showDialog(
       context: context,
       builder: (context) {
@@ -398,10 +398,11 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
       _saveError = null;
     });
 
-    final provider = Provider.of<TimeProvider>(context, listen: false);
+    final categoryActions = context.read<CategoryActions>();
+    final targetActions = context.read<TargetActions>();
     final categoryId = _categoryId.isNotEmpty
         ? _categoryId
-        : (provider.resolveCategoryIdForLabel(_eventName) ?? '');
+        : (categoryActions.resolveCategoryIdForLabel(_eventName) ?? '');
     final newTarget = Target(
       id: widget.target?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
       name: _eventName,
@@ -418,7 +419,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
     );
 
     if (widget.target != null) {
-      final saved = await provider.updateTarget(newTarget);
+      final saved = await targetActions.updateTarget(newTarget);
       if (!mounted) return;
       if (!saved) {
         setState(() {
@@ -431,7 +432,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
         return;
       }
     } else {
-      provider.addTarget(newTarget);
+      targetActions.addTarget(newTarget);
     }
 
     if (!mounted) return;
@@ -553,7 +554,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
 
   Widget _buildDesktopFields() {
     final scheme = Theme.of(context).colorScheme;
-    final provider = context.read<TimeProvider>();
+    final provider = context.read<CategorySidebarView>();
     final events = <(String, String), String>{};
     for (final category in provider.activeCategories) {
       events[(category.id, category.name)] = category.name;

@@ -35,6 +35,7 @@ import 'contracts/sync_actions.dart';
 import 'contracts/sync_status_view.dart';
 import 'contracts/target_actions.dart';
 import 'contracts/template_actions.dart';
+import 'providers/adapters/time_provider_search_source.dart';
 import 'providers/time_provider.dart';
 import 'providers/wake_up_provider.dart';
 import 'services/wake_up_sync_dependencies.dart';
@@ -559,26 +560,32 @@ Future<void> _initializeAndRunApplication({
         ListenableProvider<ShellStatusView>(
           create: (context) => context.read<TimeProvider>(),
         ),
-        Provider<ScheduleActions>(
+        InheritedProvider<ScheduleActions>(
           create: (context) => context.read<TimeProvider>(),
         ),
-        Provider<CategoryActions>(
+        InheritedProvider<CategoryActions>(
           create: (context) => context.read<TimeProvider>(),
         ),
-        Provider<TemplateActions>(
+        InheritedProvider<TemplateActions>(
           create: (context) => context.read<TimeProvider>(),
         ),
-        Provider<TargetActions>(
+        InheritedProvider<TargetActions>(
           create: (context) => context.read<TimeProvider>(),
         ),
-        Provider<SyncActions>(
+        InheritedProvider<SyncActions>(
           create: (context) => context.read<TimeProvider>(),
         ),
-        Provider<IdentityActions>(
+        InheritedProvider<IdentityActions>(
           create: (context) => context.read<TimeProvider>(),
         ),
-        Provider<BackupActions>(
+        InheritedProvider<BackupActions>(
           create: (context) => context.read<TimeProvider>(),
+        ),
+        // 搜索页自己构造 UnifiedSearchService，适配器在这里注册一次，
+        // 页面就不用再 import TimeProvider。
+        Provider<TimeProviderSearchSource>(
+          create: (context) =>
+              TimeProviderSearchSource(context.read<TimeProvider>()),
         ),
         // 起床同步不依赖目标页是否打开或显示，隐藏该标签时仍能跨端同步。
         ChangeNotifierProvider<WakeUpProvider>(

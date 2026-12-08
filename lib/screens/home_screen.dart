@@ -789,7 +789,8 @@ class HomeScreenState extends State<HomeScreen> {
                               onOpenArchived: () => Navigator.of(context).push(
                                 MaterialPageRoute(
                                   builder: (context) => ArchivedEventsScreen(
-                                      provider: timeProvider),
+                                      view: timeProvider,
+                                      actions: timeProvider),
                                 ),
                               ),
                               onEnteringAnimationDone: _clearEnteringCategory,
@@ -802,7 +803,9 @@ class HomeScreenState extends State<HomeScreen> {
                                   _onCopyYesterday(timeProvider),
                               onVoiceInput: () => VoiceScheduleSheet.show(
                                 context,
-                                provider: timeProvider,
+                                query: timeProvider,
+                                categories: timeProvider,
+                                actions: timeProvider,
                                 baseDate: timeProvider.currentDate,
                               ),
                             ),
@@ -1153,6 +1156,7 @@ class HomeScreenState extends State<HomeScreen> {
     showCategoryEditDialog(
       context,
       provider,
+      provider,
       index: index,
       existingCategory: existingCat,
       onCategoryCreated: (categoryId) {
@@ -1263,7 +1267,7 @@ class HomeScreenState extends State<HomeScreen> {
       handleCopyYesterday(context, provider);
 
   void _showTemplateManageSheet(TimeProvider provider) =>
-      showTemplateManageSheet(context, provider);
+      showTemplateManageSheet(context, provider, provider);
 
   /// 即时删除分类，提示条提供撤销入口。
   ///

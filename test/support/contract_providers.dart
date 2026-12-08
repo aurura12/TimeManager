@@ -1,0 +1,53 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:time_manager/contracts/backup_actions.dart';
+import 'package:time_manager/contracts/category_actions.dart';
+import 'package:time_manager/contracts/category_sidebar_view.dart';
+import 'package:time_manager/contracts/event_history_query.dart';
+import 'package:time_manager/contracts/identity_actions.dart';
+import 'package:time_manager/contracts/schedule_actions.dart';
+import 'package:time_manager/contracts/schedule_query.dart';
+import 'package:time_manager/contracts/settings_status_view.dart';
+import 'package:time_manager/contracts/shell_status_view.dart';
+import 'package:time_manager/contracts/statistics_query.dart';
+import 'package:time_manager/contracts/sync_actions.dart';
+import 'package:time_manager/contracts/sync_status_view.dart';
+import 'package:time_manager/contracts/target_actions.dart';
+import 'package:time_manager/contracts/target_stats_query.dart';
+import 'package:time_manager/contracts/template_actions.dart';
+import 'package:time_manager/providers/time_provider.dart';
+
+/// 只注册契约、不接管门面生命周期。
+///
+/// 自己调用 provider.dispose 的测试用这个，避免双重释放。
+Widget contractsFor(TimeProvider provider, {required Widget child}) =>
+    MultiProvider(
+      providers: [
+        ListenableProvider<ScheduleQuery>.value(value: provider),
+        ListenableProvider<SyncStatusView>.value(value: provider),
+        ListenableProvider<SettingsStatusView>.value(value: provider),
+        ListenableProvider<StatisticsQuery>.value(value: provider),
+        ListenableProvider<EventHistoryQuery>.value(value: provider),
+        ListenableProvider<ShellStatusView>.value(value: provider),
+        ListenableProvider<TargetStatsQuery>.value(value: provider),
+        ListenableProvider<CategorySidebarView>.value(value: provider),
+        InheritedProvider<ScheduleActions>.value(value: provider),
+        InheritedProvider<CategoryActions>.value(value: provider),
+        InheritedProvider<TemplateActions>.value(value: provider),
+        InheritedProvider<TargetActions>.value(value: provider),
+        InheritedProvider<SyncActions>.value(value: provider),
+        InheritedProvider<IdentityActions>.value(value: provider),
+        InheritedProvider<BackupActions>.value(value: provider),
+      ],
+      child: child,
+    );
+
+/// 生产环境的完整宿主：注册契约，并由 widget 负责释放门面。
+///
+/// lazy: false 保证 create 立即执行，卸载时才会调用 dispose 释放防抖定时器。
+Widget withContracts(TimeProvider provider, Widget child) =>
+    ChangeNotifierProvider<TimeProvider>(
+      lazy: false,
+      create: (_) => provider,
+      child: contractsFor(provider, child: child),
+    );

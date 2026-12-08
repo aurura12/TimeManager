@@ -541,6 +541,7 @@ class TimeProvider
   ///
   /// 只读判断给界面用（禁用入口 + 说明原因），不做副作用；
   /// 真正写入前仍由 [assignCategoryToSlots] 内部再校验一次。
+  @override
   String? get scheduleEditBlockedReason => _scheduleMutationBlockedMessage();
 
   bool _allowScheduleMutation() {
@@ -988,6 +989,7 @@ class TimeProvider
   String get _targetsUserCode => _targetState.userCode;
   set _targetsUserCode(String value) => _targetState.userCode = value;
 
+  @override
   List<Target> get targets => List.unmodifiable(_targets);
 
   /// 按稳定 ID 获取当前目标，供详情页等长生命周期页面实时解析。
@@ -1911,6 +1913,7 @@ class TimeProvider
           {DateTime? now}) =>
       _stats.getTargetAchievementRate(target, start, end, now: now);
 
+  @override
   int getTargetPersistenceDays(Target target) =>
       _stats.getTargetPersistenceDays(target);
 

@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 
 import '../models/global_search_result.dart';
 import '../providers/adapters/time_provider_search_source.dart';
-import '../providers/time_provider.dart';
+import '../contracts/schedule_actions.dart';
+import '../contracts/settings_status_view.dart';
+import '../contracts/target_stats_query.dart';
 import '../services/unified_search_service.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -73,7 +75,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
     _searchService = widget.searchService ??
         UnifiedSearchService(
           localSource:
-              TimeProviderSearchSource(context.read<TimeProvider>()),
+              context.read<TimeProviderSearchSource>(),
         );
     _controller.addListener(_onQueryChanged);
     unawaited(_prepare());
@@ -293,17 +295,17 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
         await _pushLocalDetail(result);
         return;
       case GlobalSearchContentType.timeRecord:
-        final provider = context.read<TimeProvider>();
+        final provider = context.read<ScheduleActions>();
         final date = result.date;
         if (date != null) provider.goToDate(date);
         if (Navigator.of(context).canPop()) Navigator.of(context).pop();
         return;
       case GlobalSearchContentType.category:
-        final provider = context.read<TimeProvider>();
+        final identity = context.read<SettingsStatusView>();
         // 当前身份的分类可以复用现有事件历史详情；另一身份的本地分类不
         // 冒充当前 Provider 数据，改走只读本地详情页。
         if (result.identityKind == null ||
-            result.identityKind == provider.scheduleUser) {
+            result.identityKind == identity.scheduleUser) {
           await Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => EventDetailScreen(
@@ -317,9 +319,9 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
         }
         return;
       case GlobalSearchContentType.target:
-        final provider = context.read<TimeProvider>();
+        final targets = context.read<TargetStatsQuery>();
         if (result.entityId != null &&
-            provider.targetById(result.entityId!) != null) {
+            targets.targetById(result.entityId!) != null) {
           await Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => TargetDetailScreen(targetId: result.entityId!),

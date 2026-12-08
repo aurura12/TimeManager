@@ -2,23 +2,31 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/voice_schedule_draft.dart';
 import '../theme/app_tokens.dart';
-import '../providers/time_provider.dart';
+import '../contracts/category_sidebar_view.dart';
+import '../contracts/schedule_actions.dart';
+import '../contracts/schedule_query.dart';
 import '../services/voice_schedule_parser.dart';
 import '../services/voice_schedule_slot_planner.dart';
 
 class VoiceScheduleSheet extends StatefulWidget {
-  final TimeProvider provider;
+  final ScheduleQuery query;
+  final CategorySidebarView categories;
+  final ScheduleActions actions;
   final DateTime baseDate;
 
   const VoiceScheduleSheet({
     super.key,
-    required this.provider,
+    required this.query,
+    required this.categories,
+    required this.actions,
     required this.baseDate,
   });
 
   static Future<void> show(
     BuildContext context, {
-    required TimeProvider provider,
+    required ScheduleQuery query,
+    required CategorySidebarView categories,
+    required ScheduleActions actions,
     required DateTime baseDate,
   }) {
     return showModalBottomSheet<void>(
@@ -29,7 +37,9 @@ class VoiceScheduleSheet extends StatefulWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       ),
       builder: (_) => VoiceScheduleSheet(
-        provider: provider,
+        query: query,
+        categories: categories,
+        actions: actions,
         baseDate: baseDate,
       ),
     );
@@ -72,7 +82,7 @@ class _VoiceScheduleSheetState extends State<VoiceScheduleSheet> {
     final result = VoiceScheduleParser.parse(
       transcript: text,
       baseDate: widget.baseDate,
-      categories: widget.provider.activeCategories,
+      categories: widget.categories.activeCategories,
     );
     if (!mounted) return;
     setState(() {
@@ -86,7 +96,7 @@ class _VoiceScheduleSheetState extends State<VoiceScheduleSheet> {
     if (draft == null || _isApplying) return;
 
     setState(() => _isApplying = true);
-    final result = widget.provider.applyVoiceSchedule(
+    final result = widget.actions.applyVoiceSchedule(
       draft,
       mode: _conflictMode,
     );
@@ -115,7 +125,7 @@ class _VoiceScheduleSheetState extends State<VoiceScheduleSheet> {
     final plan = draft == null
         ? null
         : VoiceScheduleSlotPlanner.plan(
-            slots: widget.provider.slotsForDate(draft.date),
+            slots: widget.query.slotsForDate(draft.date),
             draft: draft,
             mode: VoiceScheduleConflictMode.fillEmptyOnly,
           );

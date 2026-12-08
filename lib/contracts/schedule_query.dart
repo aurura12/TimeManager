@@ -31,4 +31,7 @@ abstract interface class ScheduleQuery implements Listenable {
 
   /// 当前日期是否可重做。
   bool get canRedo;
+
+  /// 当前为什么不能编辑（同步中/身份切换/覆盖事务）。null 表示可编辑。
+  String? get scheduleEditBlockedReason;
 }

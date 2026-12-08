@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/category.dart';
-import '../../providers/time_provider.dart';
+import '../../contracts/category_actions.dart';
+import '../../contracts/category_sidebar_view.dart';
+import '../../models/category_labels.dart';
 import '../../theme/app_semantic_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
@@ -18,7 +20,8 @@ import 'reorderable_chip_wrap.dart';
 /// - [onArchived]：归档成功，参数是被归档的事件（页面据此退出刷子模式）
 void showCategoryEditDialog(
   BuildContext context,
-  TimeProvider provider, {
+  CategorySidebarView view,
+  CategoryActions actions, {
   int? index,
   Category? existingCategory,
   ValueChanged<String>? onCategoryCreated,
@@ -29,7 +32,7 @@ void showCategoryEditDialog(
   bool isEdit = index != null && existingCategory != null;
   // 保存后靠差集找出这次新建的分类，只给它播一次入场动画。
   final knownCategoryIds =
-      provider.categories.map((category) => category.id).toSet();
+      view.categories.map((category) => category.id).toSet();
 
   String catName = isEdit ? existingCategory.name : '';
   String? saveError;
@@ -99,7 +102,7 @@ void showCategoryEditDialog(
             hostContext: pageContext,
             subCat: subCat,
             currentCategoryId: existingCategory?.id ?? '',
-            allCategories: provider.activeCategories,
+            allCategories: view.activeCategories,
             canMove: isEdit && originalNamesByCurrent[subCat] == subCat,
             onRename: () async {
               final value = await _promptSubCategoryRename(
@@ -125,17 +128,17 @@ void showCategoryEditDialog(
               originalNamesByCurrent.remove(subCat);
             }),
             onMove: (fromCategoryId, toCategoryId, name) {
-              final sourceIndex = provider.categories
+              final sourceIndex = view.categories
                   .indexWhere((category) => category.id == fromCategoryId);
-              final destinationIndex = provider.categories
+              final destinationIndex = view.categories
                   .indexWhere((category) => category.id == toCategoryId);
               if (sourceIndex < 0 ||
                   destinationIndex < 0 ||
-                  provider.categories[sourceIndex].updatedAt !=
+                  view.categories[sourceIndex].updatedAt !=
                       expectedCategory?.updatedAt) {
                 return false;
               }
-              final destination = provider.categories[destinationIndex];
+              final destination = view.categories[destinationIndex];
               if ([
                 ...destination.subCategories,
                 ...destination.hiddenSubCategories
@@ -143,8 +146,8 @@ void showCategoryEditDialog(
                   item.trim().toLowerCase() == name.trim().toLowerCase())) {
                 return false;
               }
-              provider.moveSubCategory(fromCategoryId, toCategoryId, name);
-              final updated = provider.categories[sourceIndex];
+              actions.moveSubCategory(fromCategoryId, toCategoryId, name);
+              final updated = view.categories[sourceIndex];
               if (updated.subCategories.contains(name)) return false;
               setDialogState(() {
                 saveError = null;
@@ -430,7 +433,7 @@ void showCategoryEditDialog(
           ),
           actions: [
             if (archiveTarget != null &&
-                archiveTarget.name != TimeProvider.temporaryCategoryName)
+                archiveTarget.name != temporaryCategoryName)
               TextButton(
                 onPressed: () async {
                   final confirmed = await showDialog<bool>(
@@ -455,7 +458,7 @@ void showCategoryEditDialog(
                     ),
                   );
                   if (confirmed != true || !context.mounted) return;
-                  if (!provider.setCategoryArchived(archiveTarget.id, true)) {
+                  if (!actions.setCategoryArchived(archiveTarget.id, true)) {
                     setDialogState(() => saveError = '归档失败，请稍后重试');
                     return;
                   }
@@ -475,7 +478,7 @@ void showCategoryEditDialog(
             ElevatedButton(
               onPressed: () {
                 final currentIndex = isEdit
-                    ? provider.categories.indexWhere(
+                    ? view.categories.indexWhere(
                         (category) => category.id == existingCategory.id)
                     : -1;
                 final newCat = Category(
@@ -486,7 +489,7 @@ void showCategoryEditDialog(
                   hiddenSubCategories: tempHiddenSubCategories,
                 );
                 final result = isEdit
-                    ? provider.updateCategoryWithResult(
+                    ? actions.updateCategoryWithResult(
                         currentIndex,
                         newCat,
                         expectedCategory: expectedCategory,
@@ -496,14 +499,14 @@ void showCategoryEditDialog(
                               entry.value: entry.key,
                         },
                       )
-                    : provider.addCategoryWithResult(newCat);
+                    : actions.addCategoryWithResult(newCat);
                 if (!result.isSuccess) {
                   setDialogState(
                       () => saveError = result.error ?? '事件保存失败，请稍后重试');
                   return;
                 }
                 if (!isEdit) {
-                  for (final category in provider.categories) {
+                  for (final category in view.categories) {
                     if (knownCategoryIds.contains(category.id)) continue;
                     onCategoryCreated?.call(category.id);
                     break;

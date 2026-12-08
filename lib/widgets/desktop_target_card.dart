@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/target.dart';
-import '../providers/time_provider.dart';
+import '../contracts/target_stats_query.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import 'target_progress_indicator.dart';
@@ -21,7 +21,7 @@ class DesktopTargetCard extends StatelessWidget {
   });
 
   final Target target;
-  final TimeProvider provider;
+  final TargetStatsQuery provider;
   final int index;
   final VoidCallback onOpen;
   final VoidCallback onEdit;

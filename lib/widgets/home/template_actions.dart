@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/schedule_template.dart';
-import '../../providers/time_provider.dart';
+import '../../contracts/category_sidebar_view.dart';
+import '../../contracts/template_actions.dart';
 import '../../services/app_identity_service.dart';
 import '../../theme/app_semantic_colors.dart';
 import '../../theme/app_theme.dart';
@@ -17,18 +18,18 @@ import '../../utils/keyboard_dismiss.dart';
 void handleTemplateTap(
   BuildContext context,
   ScheduleTemplate template,
-  TimeProvider provider,
+  TemplateActions actions,
 ) {
-  if (provider.hasTemplateConflictWithCurrentDay(template.id)) {
-    _showApplyTemplateDialog(context, template, provider);
+  if (actions.hasTemplateConflictWithCurrentDay(template.id)) {
+    _showApplyTemplateDialog(context, template, actions);
   } else {
-    provider.applyTemplate(template.id, ApplyTemplateMode.fillEmptyOnly);
+    actions.applyTemplate(template.id, ApplyTemplateMode.fillEmptyOnly);
   }
 }
 
 /// 复制昨天：昨天没记录直接提示，有冲突先问复制方式。
-void handleCopyYesterday(BuildContext context, TimeProvider provider) {
-  if (!provider.hasYesterdayToCopy) {
+void handleCopyYesterday(BuildContext context, TemplateActions actions) {
+  if (!actions.hasYesterdayToCopy) {
     showAppSnackBar(
       context,
       '昨天没有可复制的记录',
@@ -36,14 +37,14 @@ void handleCopyYesterday(BuildContext context, TimeProvider provider) {
     );
     return;
   }
-  if (provider.hasCopyYesterdayConflict()) {
-    _showCopyYesterdayDialog(context, provider);
+  if (actions.hasCopyYesterdayConflict()) {
+    _showCopyYesterdayDialog(context, actions);
   } else {
-    provider.copyFromYesterday();
+    actions.copyFromYesterday();
   }
 }
 
-void _showCopyYesterdayDialog(BuildContext context, TimeProvider provider) {
+void _showCopyYesterdayDialog(BuildContext context, TemplateActions actions) {
   showDialog(
     context: context,
     builder: (context) => AlertDialog(
@@ -56,14 +57,14 @@ void _showCopyYesterdayDialog(BuildContext context, TimeProvider provider) {
         ),
         TextButton(
           onPressed: () {
-            provider.copyFromYesterday(mode: ApplyTemplateMode.fillEmptyOnly);
+            actions.copyFromYesterday(mode: ApplyTemplateMode.fillEmptyOnly);
             Navigator.pop(context);
           },
           child: const Text('仅填充空白'),
         ),
         ElevatedButton(
           onPressed: () {
-            provider.copyFromYesterday(mode: ApplyTemplateMode.replaceAll);
+            actions.copyFromYesterday(mode: ApplyTemplateMode.replaceAll);
             Navigator.pop(context);
           },
           child: const Text('覆盖全天'),
@@ -76,7 +77,7 @@ void _showCopyYesterdayDialog(BuildContext context, TimeProvider provider) {
 void _showApplyTemplateDialog(
   BuildContext context,
   ScheduleTemplate template,
-  TimeProvider provider,
+  TemplateActions actions,
 ) {
   showDialog(
     context: context,
@@ -90,7 +91,7 @@ void _showApplyTemplateDialog(
         ),
         TextButton(
           onPressed: () {
-            provider.applyTemplate(
+            actions.applyTemplate(
                 template.id, ApplyTemplateMode.fillEmptyOnly);
             Navigator.pop(context);
           },
@@ -98,7 +99,7 @@ void _showApplyTemplateDialog(
         ),
         ElevatedButton(
           onPressed: () {
-            provider.applyTemplate(template.id, ApplyTemplateMode.replaceAll);
+            actions.applyTemplate(template.id, ApplyTemplateMode.replaceAll);
             Navigator.pop(context);
           },
           child: const Text('覆盖全天'),
@@ -109,7 +110,11 @@ void _showApplyTemplateDialog(
 }
 
 /// 模板管理面板：列表 + 重命名 / 删除 / 「从今日保存」。
-void showTemplateManageSheet(BuildContext context, TimeProvider provider) {
+void showTemplateManageSheet(
+  BuildContext context,
+  TemplateActions actions,
+  CategorySidebarView categories,
+) {
   // 面板内的子对话框 pop 后还要弹提示，用页面层 context。
   final pageContext = context;
   showModalBottomSheet(
@@ -122,7 +127,7 @@ void showTemplateManageSheet(BuildContext context, TimeProvider provider) {
       return StatefulBuilder(
         builder: (context, setSheetState) {
           final colorScheme = Theme.of(context).colorScheme;
-          final templates = provider.templates;
+          final templates = categories.templates;
           return SafeArea(
             child: Padding(
               padding: EdgeInsets.only(
@@ -183,7 +188,7 @@ void showTemplateManageSheet(BuildContext context, TimeProvider provider) {
                                     _showRenameTemplateDialog(
                                       pageContext,
                                       t,
-                                      provider,
+                                      actions,
                                       onRenamed: () => setSheetState(() {}),
                                     );
                                   },
@@ -199,7 +204,7 @@ void showTemplateManageSheet(BuildContext context, TimeProvider provider) {
                                     _deleteTemplate(
                                       pageContext,
                                       t,
-                                      provider,
+                                      actions,
                                       onDeleted: () => setSheetState(() {}),
                                     );
                                   },
@@ -223,7 +228,7 @@ void showTemplateManageSheet(BuildContext context, TimeProvider provider) {
                         onPressed: () {
                           _showSaveTemplateDialog(
                             pageContext,
-                            provider,
+                            actions,
                             onSaved: () => setSheetState(() {}),
                           );
                         },
@@ -242,7 +247,7 @@ void showTemplateManageSheet(BuildContext context, TimeProvider provider) {
 
 void _showSaveTemplateDialog(
   BuildContext context,
-  TimeProvider provider, {
+  TemplateActions actions, {
   VoidCallback? onSaved,
 }) {
   final pageContext = context;
@@ -271,7 +276,7 @@ void _showSaveTemplateDialog(
         ElevatedButton(
           onPressed: () {
             final ok =
-                provider.saveTemplateFromCurrentDay(nameController.text);
+                actions.saveTemplateFromCurrentDay(nameController.text);
             Navigator.pop(context);
             if (!ok) {
               // 弹窗已 pop，提示走页面层 context
@@ -294,7 +299,7 @@ void _showSaveTemplateDialog(
 void _showRenameTemplateDialog(
   BuildContext context,
   ScheduleTemplate template,
-  TimeProvider provider, {
+  TemplateActions actions, {
   VoidCallback? onRenamed,
 }) {
   final nameController = TextEditingController(text: template.name);
@@ -318,7 +323,7 @@ void _showRenameTemplateDialog(
         ),
         ElevatedButton(
           onPressed: () {
-            provider.renameTemplate(template.id, nameController.text);
+            actions.renameTemplate(template.id, nameController.text);
             Navigator.pop(context);
             onRenamed?.call();
           },
@@ -333,17 +338,17 @@ void _showRenameTemplateDialog(
 void _deleteTemplate(
   BuildContext context,
   ScheduleTemplate template,
-  TimeProvider provider, {
+  TemplateActions actions, {
   VoidCallback? onDeleted,
 }) {
-  provider.deleteTemplate(template.id);
+  actions.deleteTemplate(template.id);
   onDeleted?.call();
   showAppUndoSnackBar(
     context,
     message: '已删除模板“${template.name}”',
     identityToken: AppIdentityService.identityStamp,
     onUndo: () async {
-      if (!provider.undoDeleteTemplate(template)) {
+      if (!actions.undoDeleteTemplate(template)) {
         throw StateError('模板已被重建，无法撤销');
       }
     },

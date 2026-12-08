@@ -34,4 +34,10 @@ abstract interface class TargetStatsQuery implements Listenable {
 
   /// 目标的历史记录：日期 key → 当天记录值文本，用于详情页趋势。
   Map<String, List<String>> getTargetHistory(Target target);
+
+  /// 当前目标的全部条目（含归档前的展示顺序）。
+  List<Target> get targets;
+
+  /// 目标累计达标天数。
+  int getTargetPersistenceDays(Target target);
 }

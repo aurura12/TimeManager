@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import '../providers/time_provider.dart';
+import '../contracts/target_actions.dart';
+import '../contracts/target_stats_query.dart';
 import '../providers/wake_up_provider.dart';
 import 'target_detail_screen.dart';
 import 'add_target_screen.dart';
@@ -89,12 +90,12 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
             ),
         ],
       ),
-      body: Consumer<TimeProvider>(
-        builder: (context, timeProvider, child) {
+      body: Consumer2<TargetStatsQuery, TargetActions>(
+        builder: (context, query, actions, child) {
           if (desktop) {
-            return _buildDesktopList(context, timeProvider);
+            return _buildDesktopList(context, query, actions);
           }
-          if (timeProvider.targets.isEmpty) {
+          if (query.targets.isEmpty) {
             return ListView(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
               children: [
@@ -116,9 +117,9 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
             padding: const EdgeInsets.symmetric(vertical: 12),
             header: _wakeUpHeader(),
             onReorderItem: (oldIndex, newIndex) {
-              timeProvider.reorderTargets(oldIndex, newIndex);
+              actions.reorderTargets(oldIndex, newIndex);
             },
-            children: timeProvider.targets.map((target) {
+            children: query.targets.map((target) {
               final title = switch (target.type) {
                 TargetType.duration =>
                   '${target.name}${target.compareType}${target.durationHours}小时',
@@ -129,7 +130,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
               };
               final cardColor = context.adaptSemanticColor(target.color);
               final onCardColor = AppSemanticColors.onColor(cardColor);
-              final progress = timeProvider.getTargetProgress(target);
+              final progress = query.getTargetProgress(target);
 
               Widget? topRightWidget;
               if (RegExp(r'^每\d+天$').hasMatch(target.period) &&
@@ -157,7 +158,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
                 // ReorderableListView 要求直接子节点带 Key，包一层后 key 上移。
                 key: ValueKey(target.id),
                 removing: _removingId == target.id,
-                onCollapsed: () => _commitDelete(timeProvider, target),
+                onCollapsed: () => _commitDelete(actions, target),
                 onInterrupted: () {
                   // 退场动画被卸载打断：删除不提交，清掉「待删」标记让行恢复。
                   if (!mounted || _removingId != target.id) return;
@@ -255,7 +256,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
     setState(() => _removingId = target.id);
   }
 
-  void _commitDelete(TimeProvider provider, Target target) {
+  void _commitDelete(TargetActions provider, Target target) {
     if (_removingId != target.id) return;
     setState(() => _removingId = null);
     final snapshot = provider.deleteTarget(target);
@@ -280,7 +281,11 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
         child: WakeUpCard(),
       );
 
-  Widget _buildDesktopList(BuildContext context, TimeProvider provider) {
+  Widget _buildDesktopList(
+    BuildContext context,
+    TargetStatsQuery provider,
+    TargetActions actions,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     if (provider.targets.isEmpty) {
       return Align(
@@ -325,7 +330,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
           padding: const EdgeInsets.all(AppSpacing.lg),
           buildDefaultDragHandles: false,
           itemCount: provider.targets.length,
-          onReorderItem: provider.reorderTargets,
+          onReorderItem: actions.reorderTargets,
           header: Column(children: [
             const WakeUpCard(),
             Padding(
@@ -349,7 +354,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
             return ListItemRemoval(
               key: ValueKey(target.id),
               removing: _removingId == target.id,
-              onCollapsed: () => _commitDelete(provider, target),
+              onCollapsed: () => _commitDelete(actions, target),
               onInterrupted: () {
                 // 退场动画被卸载打断：删除不提交，清掉「待删」标记让行恢复。
                 if (!mounted || _removingId != target.id) return;

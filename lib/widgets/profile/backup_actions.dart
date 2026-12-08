@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../providers/time_provider.dart';
+import '../../contracts/backup_actions.dart';
 import '../../services/data_backup_service.dart';
 import '../../utils/app_snack_bar.dart';
 
 /// 导出备份：选路径写 JSON，成功/失败都用提示条反馈。
-Future<void> exportBackup(BuildContext context, TimeProvider provider) async {
+Future<void> exportBackup(BuildContext context, BackupActions provider) async {
   final result = await DataBackupService.exportToFile(
     exportJson: provider.exportBackupJson,
   );
@@ -23,7 +23,7 @@ Future<void> exportBackup(BuildContext context, TimeProvider provider) async {
 ///
 /// 覆盖范围只限日程相关数据（时间块/分类/目标/模板/同步状态），
 /// 日记、出行、打卡、照片、AI 复盘、日志与应用设置不受影响。
-Future<void> importBackup(BuildContext context, TimeProvider provider) async {
+Future<void> importBackup(BuildContext context, BackupActions provider) async {
   final picked = await DataBackupService.pickBackupFile(
     previewJson: provider.previewBackupJson,
   );

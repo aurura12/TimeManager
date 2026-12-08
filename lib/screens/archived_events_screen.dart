@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../providers/time_provider.dart';
+import '../contracts/category_actions.dart';
+import '../contracts/category_sidebar_view.dart';
 import '../theme/app_tokens.dart';
 import '../utils/app_snack_bar.dart';
 
@@ -9,12 +10,17 @@ import '../utils/app_snack_bar.dart';
 /// 这里只提供恢复，不提供编辑/删除；需要改名或删子事件时先恢复再回首页操作，
 /// 避免在归档状态下改动分类导致归属关系难以核对。
 class ArchivedEventsScreen extends StatelessWidget {
-  const ArchivedEventsScreen({super.key, required this.provider});
+  const ArchivedEventsScreen({
+    super.key,
+    required this.view,
+    required this.actions,
+  });
 
-  final TimeProvider provider;
+  final CategorySidebarView view;
+  final CategoryActions actions;
 
   void _restore(BuildContext context, String categoryId, String name) {
-    if (!provider.setCategoryArchived(categoryId, false)) {
+    if (!actions.setCategoryArchived(categoryId, false)) {
       showAppSnackBar(context, '恢复失败，请稍后重试');
       return;
     }
@@ -27,9 +33,9 @@ class ArchivedEventsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('已归档')),
       body: ListenableBuilder(
-        listenable: provider,
+        listenable: view,
         builder: (context, _) {
-          final categories = provider.archivedCategories;
+          final categories = view.archivedCategories;
           if (categories.isEmpty) {
             return Center(
               child: Text(
