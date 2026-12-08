@@ -2,74 +2,50 @@ import 'dart:async';
 
 import '../models/sync_center_state.dart';
 import '../services/app_log_service.dart';
-import '../services/schedule_check_planner.dart';
-import '../services/schedule_day_merge.dart';
 import '../services/schedule_day_store.dart';
-import '../services/schedule_overwrite.dart';
 import '../services/schedule_sync_dependencies.dart';
-import '../services/schedule_sync_manifest_store.dart';
 import '../services/schedule_sync_reporter.dart';
 import 'gitee_schedule_push_coordinator.dart';
 
-/// 日程批量同步（状态检查 / 全量推送 / 全量拉取）需要的宿主端口。
-class GiteeScheduleBatchEffects {
-  const GiteeScheduleBatchEffects({
+/// 全量推送/拉取需要的宿主端口。
+class BulkSyncEffects {
+  const BulkSyncEffects({
     required this.initialLoadFinished,
     required this.scheduleUserLoadFinished,
     required this.initializationFailed,
-    required this.initializationFailureMessage,
     required this.isDisposed,
     required this.identityMutationInProgress,
     required this.overwriteJournalCleanupPending,
-    required this.overwriteInProgress,
     required this.remoteViewTransitionInProgress,
     required this.remoteViewEnabled,
     required this.hasSelectedScheduleUser,
+    required this.overwriteInProgress,
     required this.hasScheduleModuleSyncInFlight,
-    required this.canContinue,
     required this.scheduleUserCode,
-    required this.googleSyncScope,
-    required this.pendingGiteeDates,
-    required this.pendingUploadCount,
-    required this.isSyncDirty,
-    required this.setSyncDirty,
-    required this.normalizeDateKey,
-    required this.markSlotsDirty,
-    required this.invalidateTargetDate,
-    required this.markFeishuPending,
-    required this.saveData,
-    required this.notify,
     required this.reportSyncBegin,
     required this.reportSyncResult,
+    required this.canContinue,
+    required this.pendingGiteeDates,
+    required this.saveData,
+    required this.pendingUploadCount,
+    required this.notify,
     required this.reportError,
+    required this.normalizeDateKey,
     required this.pullDay,
   });
 
   final bool Function() initialLoadFinished;
   final bool Function() scheduleUserLoadFinished;
   final bool Function() initializationFailed;
-  final String? Function() initializationFailureMessage;
   final bool Function() isDisposed;
   final bool Function() identityMutationInProgress;
   final bool Function() overwriteJournalCleanupPending;
-  final bool Function() overwriteInProgress;
   final bool Function() remoteViewTransitionInProgress;
   final bool Function() remoteViewEnabled;
   final bool Function() hasSelectedScheduleUser;
+  final bool Function() overwriteInProgress;
   final bool Function() hasScheduleModuleSyncInFlight;
-  final bool Function(String userCode) canContinue;
   final String Function() scheduleUserCode;
-  final String Function() googleSyncScope;
-  final Set<String> Function() pendingGiteeDates;
-  final int Function() pendingUploadCount;
-  final bool Function() isSyncDirty;
-  final void Function() setSyncDirty;
-  final String Function(String raw) normalizeDateKey;
-  final void Function(String dateKey) markSlotsDirty;
-  final void Function(String dateKey) invalidateTargetDate;
-  final void Function(String dateKey) markFeishuPending;
-  final Future<bool> Function() saveData;
-  final void Function() notify;
   final void Function(
     SyncModule module, {
     String? message,
@@ -82,8 +58,14 @@ class GiteeScheduleBatchEffects {
     String? scope,
     String source,
   }) reportSyncResult;
+  final bool Function(String userCode) canContinue;
+  final Set<String> Function() pendingGiteeDates;
+  final Future<bool> Function() saveData;
+  final int Function() pendingUploadCount;
+  final void Function() notify;
   final void Function(String message, Object error, [StackTrace? stackTrace])
       reportError;
+  final String Function(String raw) normalizeDateKey;
   final Future<({bool success, bool changed, String? sha})> Function(
     String token,
     String dateKey, {
@@ -91,12 +73,9 @@ class GiteeScheduleBatchEffects {
   }) pullDay;
 }
 
-/// 日程批量同步：状态检查、全量推送、全量拉取。
-///
-/// 推送队列由 [GiteeSchedulePushCoordinator] 持有；本协调器只编排批量流程，
-/// 所有跨关注点能力经 [GiteeScheduleBatchEffects] 注入，不认识 TimeProvider。
-class GiteeScheduleBatchCoordinator {
-  GiteeScheduleBatchCoordinator({
+/// 全量同步：把所有已记录日期推上去，或从远端整体拉回。
+class ScheduleBulkCoordinator {
+  ScheduleBulkCoordinator({
     required this.effects,
     required this.days,
     required this.push,
@@ -105,259 +84,16 @@ class GiteeScheduleBatchCoordinator {
     required this.dependencies,
   });
 
-  final GiteeScheduleBatchEffects effects;
+  final BulkSyncEffects effects;
   final ScheduleDayStore days;
   final GiteeSchedulePushCoordinator push;
   final ScheduleSyncReporter reporter;
   final AppLogService log;
   final ScheduleSyncDependencies dependencies;
 
-  bool syncChecking = false;
   bool allSyncing = false;
   bool allPulling = false;
-  Future<SyncOperationResult>? checkFuture;
 
-  Future<SyncOperationResult> checkScheduleSyncState() {
-    final ongoing = checkFuture;
-    if (ongoing != null) return ongoing;
-    final future = _checkScheduleSyncState();
-    checkFuture = future;
-    future.then<void>(
-      (_) {
-        if (identical(checkFuture, future)) checkFuture = null;
-      },
-      onError: (Object _, StackTrace __) {
-        if (identical(checkFuture, future)) checkFuture = null;
-      },
-    );
-    return future;
-  }
-
-  Future<SyncOperationResult> _checkScheduleSyncState() async {
-    if (!effects.initialLoadFinished() ||
-        !effects.scheduleUserLoadFinished()) {
-      return const SyncOperationResult.offline('本地同步状态仍在准备，请稍后重试');
-    }
-    if (effects.initializationFailed()) {
-      return SyncOperationResult.offline(
-        effects.initializationFailureMessage() ?? '本地数据未准备好，暂时无法检查',
-      );
-    }
-    if (effects.isDisposed()) {
-      return const SyncOperationResult.failed('同步服务已结束，请重新打开应用');
-    }
-    if (effects.remoteViewEnabled()) {
-      return const SyncOperationResult.skipped('远程视图下不检查本地同步状态');
-    }
-    if (!effects.hasSelectedScheduleUser()) {
-      return const SyncOperationResult.offline('请先在“我的”中选择身份后再检查');
-    }
-    if (effects.hasScheduleModuleSyncInFlight()) {
-      return const SyncOperationResult.busy('已有日程同步任务正在进行，请稍后再试');
-    }
-
-    final selectedUserCode = effects.scheduleUserCode();
-    syncChecking = true;
-    effects.notify();
-    try {
-      final token = await dependencies.loadToken();
-      if (!effects.canContinue(selectedUserCode) ||
-          token == null ||
-          token.isEmpty) {
-        return const SyncOperationResult.offline('日程远端未连接，暂时无法检查');
-      }
-
-      final listResult = await dependencies.listPaths(
-        token: token,
-        userCode: selectedUserCode,
-      );
-      if (!effects.canContinue(selectedUserCode)) {
-        return const SyncOperationResult.skipped('日程身份已变化，检查已取消');
-      }
-      if (!listResult.success) {
-        return SyncOperationResult.failed(
-          '日程状态检查失败：${listResult.error ?? '远端日程列表不可用'}',
-          pendingUploadCount: effects.pendingUploadCount(),
-        );
-      }
-
-      final remoteDates = <String>{};
-      final remoteShaByDate = <String, String>{};
-      for (final entry in listResult.pathShaMap.entries) {
-        final dateKey = ScheduleOverwriteSnapshot.dateKeyFromCanonicalPath(
-          entry.key,
-          userCode: selectedUserCode,
-        );
-        if (dateKey == null || entry.value.trim().isEmpty) continue;
-        remoteDates.add(dateKey);
-        remoteShaByDate[dateKey] = entry.value;
-      }
-
-      final localEntriesByDate = days.encodedDays();
-      final previousManifest =
-          await ScheduleSyncManifestStore.load(selectedUserCode);
-      if (!effects.canContinue(selectedUserCode)) {
-        return const SyncOperationResult.skipped('日程身份已变化，检查已取消');
-      }
-
-      final allDates = <String>{
-        ...remoteDates,
-        ...localEntriesByDate.keys,
-        ...effects.pendingGiteeDates(),
-        ...push.pendingDates,
-        ...?previousManifest?.remoteDates,
-        ...?previousManifest?.localFingerprintByDate.keys,
-        ...?previousManifest?.pendingKinds.keys,
-      };
-      final sortedDates = allDates.toList()..sort();
-      final datesToInspect = <String>{};
-      for (final dateKey in sortedDates) {
-        if (scheduleCheckNeedsInspection(
-          dateKey: dateKey,
-          previousManifest: previousManifest,
-          remoteDates: remoteDates,
-          remoteShaByDate: remoteShaByDate,
-          localEntriesByDate: localEntriesByDate,
-        )) {
-          datesToInspect.add(dateKey);
-        }
-      }
-
-      final revisionsAtStart = <String, int>{
-        for (final dateKey in datesToInspect)
-          dateKey: push.revisions[dateKey] ?? 0,
-      };
-      final inspectList = datesToInspect.toList()..sort();
-      final inspection = await inspectScheduleDates(
-        dateKeys: inspectList,
-        localEntriesByDate: localEntriesByDate,
-        canContinue: () => effects.canContinue(selectedUserCode),
-        checkDate: (dateKey, localEntries) => checkScheduleDate(
-          dependencies: dependencies,
-          token: token,
-          userCode: selectedUserCode,
-          dateKey: dateKey,
-          remoteDates: remoteDates,
-          remoteShaByDate: remoteShaByDate,
-          localEntries: localEntries,
-        ),
-      );
-      if (inspection.cancelled) {
-        return const SyncOperationResult.skipped('日程身份已变化，检查已取消');
-      }
-      final inspected = inspection.results;
-
-      // 分支判断都在计划器里，这里只执行副作用。
-      final plan = planScheduleCheckOutcome(
-        inspectOrder: inspectList,
-        inspected: inspected,
-        previousPendingKinds: previousManifest?.pendingKinds ?? const {},
-        knownDates: allDates,
-        revisionsAtStart: revisionsAtStart,
-        currentRevisions: push.revisions,
-        // 检查过程中如果用户编辑了新日期，不能让本次检查覆盖它的缓存事实。
-        stillPendingDates: <String>{
-          ...effects.pendingGiteeDates(),
-          ...push.pendingDates,
-        },
-        remoteShaByDate: remoteShaByDate,
-        remoteDates: remoteDates,
-      );
-      final pendingKinds = plan.pendingKinds;
-      final localChanged = plan.localChanged;
-      final failedDetails = plan.failures;
-      remoteShaByDate
-        ..clear()
-        ..addAll(plan.remoteShaByDate);
-
-      for (final dateKey in plan.pendingUploadDates) {
-        push.markPendingWithoutScheduling(dateKey);
-      }
-      for (final apply in plan.applyEntries) {
-        final daySlots = days.ensure(apply.dateKey);
-        ScheduleDayStore.applyEntries(daySlots, apply.entries);
-        effects.markSlotsDirty(apply.dateKey);
-        effects.invalidateTargetDate(apply.dateKey);
-        effects.markFeishuPending(apply.dateKey);
-      }
-      for (final dateKey in plan.clearPendingDates) {
-        push.clearPendingWithoutScheduling(
-          dateKey,
-          userCode: selectedUserCode,
-        );
-      }
-
-      if (localChanged) effects.setSyncDirty();
-      if (localChanged || effects.isSyncDirty()) {
-        final saved = await effects.saveData();
-        if (!effects.canContinue(selectedUserCode) || !saved) {
-          return const SyncOperationResult.failed('日程状态检查后的本地保存失败');
-        }
-        effects.notify();
-      }
-
-      final finalLocalEntriesByDate = days.encodedDays();
-      final finalDates = <String>{
-        ...allDates,
-        ...finalLocalEntriesByDate.keys,
-        ...pendingKinds.keys,
-      };
-      final localFingerprintByDate = <String, String>{
-        for (final dateKey in finalDates)
-          dateKey: scheduleEntriesFingerprint(
-            finalLocalEntriesByDate[dateKey] ?? const [],
-          ),
-      };
-      final manifestSaved = await ScheduleSyncManifestStore.save(
-        selectedUserCode,
-        ScheduleSyncManifest(
-          remoteDates: remoteDates,
-          remoteShaByDate: remoteShaByDate,
-          localFingerprintByDate: localFingerprintByDate,
-          pendingKinds: pendingKinds,
-        ),
-      );
-      if (!manifestSaved) {
-        log.warning(
-          '日程状态检查基线保存失败，下次将重新检查变化日期',
-          source: 'schedule_sync',
-        );
-      }
-
-      final pendingUploadCount =
-          pendingKinds.values.where((kind) => kind == 'upload').length;
-      if (failedDetails.isNotEmpty) {
-        return SyncOperationResult.failed(
-          '日程状态检查失败：${failedDetails.length} 天无法确认',
-          pendingUploadCount: pendingUploadCount,
-          details: failedDetails.take(10).toList(growable: false),
-        );
-      }
-      if (pendingUploadCount > 0) {
-        final pendingDates = pendingKinds.entries
-            .where((entry) => entry.value == 'upload')
-            .map((entry) => entry.key)
-            .take(10)
-            .toList(growable: false);
-        return SyncOperationResult.pending(
-          '发现 $pendingUploadCount 天本地日程待同步',
-          pendingUploadCount: pendingUploadCount,
-          details: pendingDates,
-        );
-      }
-      return const SyncOperationResult.success(
-        message: '已确认本地与远端日程一致',
-      );
-    } catch (error, stackTrace) {
-      effects.reportError('日程状态检查失败', error, stackTrace);
-      return SyncOperationResult.failed('日程状态检查失败：$error');
-    } finally {
-      syncChecking = false;
-      effects.notify();
-    }
-  }
-
-  /// 全量同步所有日期的日程到 Gitee
   Future<SyncOperationResult?> syncAllSchedulesToGitee() async {
     if (!effects.initialLoadFinished() ||
         !effects.scheduleUserLoadFinished() ||

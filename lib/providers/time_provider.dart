@@ -62,7 +62,8 @@ import 'identity_coordinator.dart';
 import 'sync_coordinator.dart';
 import 'google_calendar_sync_coordinator.dart';
 import 'gitee_schedule_push_coordinator.dart';
-import 'gitee_schedule_batch_coordinator.dart';
+import 'schedule_bulk_coordinator.dart';
+import 'schedule_sync_state_checker.dart';
 import 'gitee_schedule_overwrite_coordinator.dart';
 import 'remote_view_cache.dart';
 import 'remote_view_toggle_coordinator.dart';
@@ -681,13 +682,13 @@ class TimeProvider
   Future<void> syncAll() => _syncCoordinator.syncAll();
 
   Future<SyncOperationResult> checkScheduleSyncState() =>
-      _giteeBatch.checkScheduleSyncState();
+      _syncStateChecker.checkScheduleSyncState();
 
   Future<SyncOperationResult?> syncAllSchedulesToGitee() =>
-      _giteeBatch.syncAllSchedulesToGitee();
+      _bulkSync.syncAllSchedulesToGitee();
 
   Future<void> pullAllSchedulesFromGitee() =>
-      _giteeBatch.pullAllSchedulesFromGitee();
+      _bulkSync.pullAllSchedulesFromGitee();
 
   @override
   Future<void> toggleRemoteScheduleView() =>
@@ -1409,7 +1410,8 @@ class TimeProvider
 
   /// Gitee 日程推送队列由协调器持有，门面保留同名桥接给检查/拉取侧与身份切换。
   late final GiteeSchedulePushCoordinator _giteePush;
-  late final GiteeScheduleBatchCoordinator _giteeBatch;
+  late final ScheduleSyncStateChecker _syncStateChecker;
+  late final ScheduleBulkCoordinator _bulkSync;
   late final GiteeScheduleOverwriteCoordinator _giteeOverwrite;
   late final RemoteViewToggleCoordinator _remoteViewToggle;
   late final RemoteViewCache _remoteViewCache;
@@ -1422,8 +1424,8 @@ class TimeProvider
   set _scheduleGiteeTimer(Timer? value) => _giteePush.timer = value;
   bool get _scheduleGiteeSyncing => _giteePush.syncing;
   Timer? get _scheduleAutoRefreshTimer => _autoRefresh.autoRefreshTimer;
-  bool get _scheduleSyncChecking => _giteeBatch.syncChecking;
-  set _scheduleSyncChecking(bool value) => _giteeBatch.syncChecking = value;
+  bool get _scheduleSyncChecking => _syncStateChecker.syncChecking;
+  set _scheduleSyncChecking(bool value) => _syncStateChecker.syncChecking = value;
 
   /// App 是否处于前台。切后台后禁止再创建任何轮询/重试定时器——
   /// 初始化或身份切换的异步流程可能在切后台之后才跑完，不能让它把定时器装回来。
@@ -1485,8 +1487,8 @@ class TimeProvider
   /// 检查不会调用 push 接口；远端优先的旧条目只会安全地写回本地，避免
   /// 同步中心打开时制造提交。
 
-  bool get _allScheduleSyncing => _giteeBatch.allSyncing;
-  bool get _allSchedulePulling => _giteeBatch.allPulling;
+  bool get _allScheduleSyncing => _bulkSync.allSyncing;
+  bool get _allSchedulePulling => _bulkSync.allPulling;
 
   // --- 目标 / 分类同步：门面只保留委托，实现在 ScheduleCatalogSyncCoordinator ---
   void _markTargetsGiteePending() => _targetSync.markTargetsPending();

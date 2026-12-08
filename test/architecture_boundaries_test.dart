@@ -366,23 +366,35 @@ void main() {
     );
   });
 
-  test('Gitee 日程批量同步由协调器持有，门面只转发', () {
+  test('批量同步拆成状态检查与全量同步，门面只转发', () {
     final facade = File('lib/providers/time_provider.dart').readAsStringSync();
     expect(
       facade,
       isNot(contains('Future<SyncOperationResult> _checkScheduleSyncState() async {')),
-      reason: '状态检查与全量同步流程应留在 GiteeScheduleBatchCoordinator',
+      reason: '状态检查应留在 ScheduleSyncStateChecker',
     );
-    expect(facade, contains('GiteeScheduleBatchCoordinator'));
+    expect(facade, contains('ScheduleSyncStateChecker'));
+    expect(facade, contains('ScheduleBulkCoordinator'));
 
-    final coordinator = File(
-      'lib/providers/gitee_schedule_batch_coordinator.dart',
-    ).readAsStringSync();
-    expect(coordinator, contains('pullAllSchedulesFromGitee'));
+    final checker =
+        File('lib/providers/schedule_sync_state_checker.dart').readAsStringSync();
+    final bulk =
+        File('lib/providers/schedule_bulk_coordinator.dart').readAsStringSync();
+    expect(checker, contains('checkScheduleSyncState'));
+    expect(checker, isNot(contains('pullAllSchedulesFromGitee')));
+    expect(bulk, contains('pullAllSchedulesFromGitee'));
+    expect(bulk, contains('syncAllSchedulesToGitee'));
+    for (final source in [checker, bulk]) {
+      expect(
+        source,
+        isNot(contains('time_provider.dart')),
+        reason: '协调器不得反向依赖门面',
+      );
+    }
     expect(
-      coordinator,
-      isNot(contains('time_provider.dart')),
-      reason: '协调器不得反向依赖门面',
+      File('lib/providers/gitee_schedule_batch_coordinator.dart').existsSync(),
+      isFalse,
+      reason: '旧的批量同步合并文件已被状态检查与全量同步取代',
     );
   });
 
