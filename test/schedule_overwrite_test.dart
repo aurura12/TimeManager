@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/contracts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:time_manager/models/category.dart';
@@ -2325,6 +2327,22 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider),
+          ListenableProvider<SyncStatusView>.value(value: provider),
+          ListenableProvider<SettingsStatusView>.value(value: provider),
+          ListenableProvider<StatisticsQuery>.value(value: provider),
+          ListenableProvider<EventHistoryQuery>.value(value: provider),
+          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<TargetStatsQuery>.value(value: provider),
+          ListenableProvider<CategorySidebarView>.value(value: provider),
+          InheritedProvider<ScheduleActions>.value(value: provider),
+          InheritedProvider<CategoryActions>.value(value: provider),
+          InheritedProvider<TemplateActions>.value(value: provider),
+          InheritedProvider<TargetActions>.value(value: provider),
+          InheritedProvider<SyncActions>.value(value: provider),
+          InheritedProvider<IdentityActions>.value(value: provider),
+          InheritedProvider<BackupActions>.value(value: provider),
+          Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
         ],
@@ -2359,6 +2377,22 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider),
+          ListenableProvider<SyncStatusView>.value(value: provider),
+          ListenableProvider<SettingsStatusView>.value(value: provider),
+          ListenableProvider<StatisticsQuery>.value(value: provider),
+          ListenableProvider<EventHistoryQuery>.value(value: provider),
+          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<TargetStatsQuery>.value(value: provider),
+          ListenableProvider<CategorySidebarView>.value(value: provider),
+          InheritedProvider<ScheduleActions>.value(value: provider),
+          InheritedProvider<CategoryActions>.value(value: provider),
+          InheritedProvider<TemplateActions>.value(value: provider),
+          InheritedProvider<TargetActions>.value(value: provider),
+          InheritedProvider<SyncActions>.value(value: provider),
+          InheritedProvider<IdentityActions>.value(value: provider),
+          InheritedProvider<BackupActions>.value(value: provider),
+          Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
         ],

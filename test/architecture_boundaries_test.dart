@@ -605,4 +605,26 @@ void main() {
     }
   });
 
+  test('界面层不再 import 门面', () {
+    final violations = <String>[];
+    for (final root in ['lib/screens', 'lib/widgets']) {
+      for (final file in Directory(root).listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) continue;
+        for (final line in file.readAsLinesSync()) {
+          final trimmed = line.trimLeft();
+          if (!trimmed.startsWith('import ')) continue;
+          if (trimmed.contains('providers/time_provider.dart') ||
+              trimmed.contains('package:time_manager/providers/time_provider.dart')) {
+            violations.add('${file.path}: $trimmed');
+          }
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '界面层只能依赖 contracts 下的窄接口，不能直接拿门面：\n${violations.join('\n')}',
+    );
+  });
+
 }

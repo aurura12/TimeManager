@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/contracts.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
@@ -14,7 +16,6 @@ import 'package:time_manager/models/check_in_document.dart';
 import 'package:time_manager/models/check_in_goal.dart';
 import 'package:time_manager/providers/desktop_layout_provider.dart';
 import 'package:time_manager/providers/haptics_provider.dart';
-import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/screens/home_screen.dart';
 import 'package:time_manager/services/check_in_location_service.dart';
@@ -145,6 +146,23 @@ Future<_HomeHarness> _pumpHome(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
         ListenableProvider<ScheduleQuery>.value(value: provider),
+        ListenableProvider<SyncStatusView>.value(value: provider),
+        ListenableProvider<SettingsStatusView>.value(value: provider),
+        ListenableProvider<StatisticsQuery>.value(value: provider),
+        ListenableProvider<EventHistoryQuery>.value(value: provider),
+        ListenableProvider<ShellStatusView>.value(value: provider),
+        ListenableProvider<TargetStatsQuery>.value(value: provider),
+        ListenableProvider<CategorySidebarView>.value(value: provider),
+        InheritedProvider<ScheduleActions>.value(value: provider),
+        InheritedProvider<CategoryActions>.value(value: provider),
+        InheritedProvider<TemplateActions>.value(value: provider),
+        InheritedProvider<TargetActions>.value(value: provider),
+        InheritedProvider<SyncActions>.value(value: provider),
+        InheritedProvider<IdentityActions>.value(value: provider),
+        InheritedProvider<BackupActions>.value(value: provider),
+        Provider<TimeProviderSearchSource>.value(
+          value: TimeProviderSearchSource(provider),
+        ),
         ChangeNotifierProvider(create: (_) => DesktopLayoutProvider()),
         if (withHapticsProvider)
           ChangeNotifierProvider<HapticsProvider?>.value(value: hapticsProvider),

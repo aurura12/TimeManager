@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/contracts.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -108,6 +110,24 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider<TimeProvider>(create: (_) => TimeProvider()),
+          ListenableProvider<ScheduleQuery>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<SyncStatusView>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<SettingsStatusView>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<StatisticsQuery>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<EventHistoryQuery>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<ShellStatusView>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<TargetStatsQuery>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<CategorySidebarView>(create: (c) => c.read<TimeProvider>()),
+          InheritedProvider<ScheduleActions>(create: (c) => c.read<TimeProvider>()),
+          InheritedProvider<CategoryActions>(create: (c) => c.read<TimeProvider>()),
+          InheritedProvider<TemplateActions>(create: (c) => c.read<TimeProvider>()),
+          InheritedProvider<TargetActions>(create: (c) => c.read<TimeProvider>()),
+          InheritedProvider<SyncActions>(create: (c) => c.read<TimeProvider>()),
+          InheritedProvider<IdentityActions>(create: (c) => c.read<TimeProvider>()),
+          InheritedProvider<BackupActions>(create: (c) => c.read<TimeProvider>()),
+          Provider<TimeProviderSearchSource>(
+            create: (c) => TimeProviderSearchSource(c.read<TimeProvider>()),
+          ),
           ChangeNotifierProvider<ThemeModeProvider>(
             create: (_) => ThemeModeProvider(),
           ),

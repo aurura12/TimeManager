@@ -12,7 +12,11 @@ import '../models/event_label_style.dart';
 import 'package:provider/provider.dart';
 import '../providers/theme_mode_provider.dart';
 import '../providers/background_image_provider.dart';
-import '../providers/time_provider.dart';
+import '../contracts/backup_actions.dart';
+import '../contracts/identity_actions.dart';
+import '../contracts/settings_status_view.dart';
+import '../contracts/sync_actions.dart';
+import '../contracts/sync_status_view.dart';
 import '../providers/main_tab_provider.dart';
 import '../providers/event_label_style_provider.dart';
 import '../providers/now_marker_provider.dart';
@@ -63,6 +67,23 @@ enum _ProfileDrawerSection {
   const _ProfileDrawerSection(this.title);
 
   final String title;
+}
+
+/// 设置抽屉需要的契约集合：身份与同步状态、同步动作、身份动作、备份动作。
+class _DrawerPorts {
+  const _DrawerPorts({
+    required this.status,
+    required this.sync,
+    required this.syncActions,
+    required this.identity,
+    required this.backup,
+  });
+
+  final SettingsStatusView status;
+  final SyncStatusView sync;
+  final SyncActions syncActions;
+  final IdentityActions identity;
+  final BackupActions backup;
 }
 
 class ProfileSettingsDrawer extends StatefulWidget {
@@ -192,7 +213,13 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<TimeProvider>();
+    final provider = _DrawerPorts(
+      status: context.watch<SettingsStatusView>(),
+      sync: context.watch<SyncStatusView>(),
+      syncActions: context.read<SyncActions>(),
+      identity: context.read<IdentityActions>(),
+      backup: context.read<BackupActions>(),
+    );
     context.watch<BackgroundImageProvider>();
     final themeModeProvider = context.watch<ThemeModeProvider>();
     final colorScheme = Theme.of(context).colorScheme;
@@ -229,7 +256,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   Widget _buildSettingsList(
     BuildContext context,
-    TimeProvider provider,
+    _DrawerPorts provider,
     ThemeModeProvider themeModeProvider,
     bool isAndroid,
     bool isDesktop,
@@ -259,8 +286,8 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
             .where((state) => state.hasIssue || state.hasPending)
             .length;
     final syncSubtitle = syncCenter == null
-        ? (provider.hasPendingSync
-            ? '有 ${provider.pendingSyncDates.length} 天待同步'
+        ? (provider.status.hasPendingSync
+            ? '有 ${provider.status.pendingSyncDates.length} 天待同步'
             : '查看各模块同步状态')
         : syncIssueCount > 0
             ? '有 $syncIssueCount 个模块待处理'
@@ -357,17 +384,17 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   Widget _buildIdentityHeader(
     BuildContext context,
-    TimeProvider provider,
+    _DrawerPorts provider,
     bool isDesktop,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
-    final googleMode = !isDesktop && provider.isGoogleIdentityMode;
+    final googleMode = !isDesktop && provider.status.isGoogleIdentityMode;
     final googleUser = googleMode ? AppIdentityService.googleUser : null;
-    final selected = provider.hasSelectedScheduleUser;
+    final selected = provider.status.hasSelectedScheduleUser;
     final label = googleMode
         ? googleUser?.label ?? '连接 Google 日历'
         : selected
-            ? (provider.scheduleUser == DiaryKind.g ? '乖乖' : '晶晶')
+            ? (provider.status.scheduleUser == DiaryKind.g ? '乖乖' : '晶晶')
             : '选择用户身份';
     final subtitle = _identitySwitching
         ? '正在切换身份…'
@@ -536,14 +563,20 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     BuildContext context,
     _ProfileDrawerSection section,
   ) {
-    final provider = context.read<TimeProvider>();
+    final provider = _DrawerPorts(
+      status: context.read<SettingsStatusView>(),
+      sync: context.read<SyncStatusView>(),
+      syncActions: context.read<SyncActions>(),
+      identity: context.read<IdentityActions>(),
+      backup: context.read<BackupActions>(),
+    );
     final themeModeProvider = context.read<ThemeModeProvider>();
     final backgroundImage = context.read<BackgroundImageProvider>();
     final isDesktop = widget.desktopPlatformOverride ?? isDesktopPlatform;
     final isIOS = widget.iosPlatformOverride ?? Platform.isIOS;
     return switch (section) {
       _ProfileDrawerSection.account => [
-          if (isDesktop || provider.isManualIdentityMode)
+          if (isDesktop || provider.status.isManualIdentityMode)
             _buildManualIdentitySection(context, provider, title: '用户身份')
           else
             _buildLoginSection(
@@ -684,7 +717,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
               final rootContext =
                   Navigator.of(context, rootNavigator: true).context;
               _closeDrawer();
-              await exportBackup(rootContext, provider);
+              await exportBackup(rootContext, provider.backup);
             },
           ),
           ListTile(
@@ -696,7 +729,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
               final rootContext =
                   Navigator.of(context, rootNavigator: true).context;
               _closeDrawer();
-              await importBackup(rootContext, provider);
+              await importBackup(rootContext, provider.backup);
             },
           ),
         ],
@@ -1342,7 +1375,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     }
   }
 
-  Widget _buildRemoteSyncSection(BuildContext context, TimeProvider provider) {
+  Widget _buildRemoteSyncSection(BuildContext context, _DrawerPorts provider) {
     return Column(
       children: [
         SwitchListTile(
@@ -1351,11 +1384,11 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
           subtitle: Text(
             _identitySwitching
                 ? '正在连接 Google...'
-                : provider.googleCalendarSyncEnabled
+                : provider.status.googleCalendarSyncEnabled
                     ? '已开启'
                     : '已关闭（手动选择用户）',
           ),
-          value: provider.googleCalendarSyncEnabled,
+          value: provider.status.googleCalendarSyncEnabled,
           onChanged: _identitySwitching
               ? null
               : (value) => _handleGoogleSyncToggle(context, provider, value),
@@ -1366,11 +1399,11 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   Future<void> _handleGoogleSyncToggle(
     BuildContext context,
-    TimeProvider provider,
+    _DrawerPorts provider,
     bool enabled,
   ) async {
     setState(() => _identitySwitching = true);
-    final ok = await provider.setGoogleCalendarSyncEnabled(enabled);
+    final ok = await provider.syncActions.setGoogleCalendarSyncEnabled(enabled);
     if (!context.mounted) return;
     setState(() => _identitySwitching = false);
     unawaited(_loadDiaryReminderStatus());
@@ -1387,11 +1420,11 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   Widget _buildManualIdentitySection(
     BuildContext context,
-    TimeProvider provider, {
+    _DrawerPorts provider, {
     required String title,
   }) {
     final selected =
-        provider.hasSelectedScheduleUser ? provider.scheduleUser : null;
+        provider.status.hasSelectedScheduleUser ? provider.status.scheduleUser : null;
     return Column(
       children: [
         ListTile(
@@ -1441,7 +1474,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
   /// 移动端本地数据是按身份分片的，切换只是换一整套自己的数据，不会串；
   /// 文案不能说"与现有记录合并"，否则是错的。
   Future<void> _selectIdentity(
-    TimeProvider provider, {
+    _DrawerPorts provider, {
     required DiaryKind? previous,
     required DiaryKind kind,
   }) async {
@@ -1480,7 +1513,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     try {
       // 桌面端切换前可能要先等旧身份的补推跑完，必须 await 并在期间禁用选择，
       // 否则用户能在这段时间里再点另一个身份，两个切换流程会交错。
-      await provider.setScheduleUser(kind);
+      await provider.identity.setScheduleUser(kind);
     } finally {
       if (mounted) {
         setState(() {
@@ -1500,7 +1533,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
   Widget _buildLoginSection(
     BuildContext context,
     GoogleCalendarUser? googleUser,
-    TimeProvider provider,
+    _DrawerPorts provider,
   ) {
     if (googleUser != null) {
       final surface = AppSurfaces.of(context).card;
@@ -1670,7 +1703,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
   }
 
   Future<void> _connectGoogle(
-      BuildContext context, TimeProvider provider) async {
+      BuildContext context, _DrawerPorts provider) async {
     if (!GoogleCalendarService.isConfigured) {
       if (!context.mounted) return;
       showAppSnackBar(
@@ -1679,10 +1712,10 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
       );
       return;
     }
-    final ok = await provider.setGoogleCalendarSyncEnabled(true);
+    final ok = await provider.syncActions.setGoogleCalendarSyncEnabled(true);
     if (!context.mounted) return;
     if (ok) {
-      provider.synchronizeCalendar();
+      provider.syncActions.synchronizeCalendar();
       widget.onChanged();
       _closeDrawer();
     } else {
@@ -1694,4 +1727,3 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
   }
 
 }
-

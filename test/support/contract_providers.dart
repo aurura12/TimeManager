@@ -15,6 +15,7 @@ import 'package:time_manager/contracts/sync_status_view.dart';
 import 'package:time_manager/contracts/target_actions.dart';
 import 'package:time_manager/contracts/target_stats_query.dart';
 import 'package:time_manager/contracts/template_actions.dart';
+import 'package:time_manager/providers/adapters/time_provider_search_source.dart';
 import 'package:time_manager/providers/time_provider.dart';
 
 /// 只注册契约、不接管门面生命周期。
@@ -38,6 +39,9 @@ Widget contractsFor(TimeProvider provider, {required Widget child}) =>
         InheritedProvider<SyncActions>.value(value: provider),
         InheritedProvider<IdentityActions>.value(value: provider),
         InheritedProvider<BackupActions>.value(value: provider),
+      Provider<TimeProviderSearchSource>.value(
+        value: TimeProviderSearchSource(provider),
+      ),
       ],
       child: child,
     );
