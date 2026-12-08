@@ -25,4 +25,10 @@ abstract interface class ScheduleQuery implements Listenable {
 
   /// 分类列表，用于把槽位上的分类 id 映射成显示名。
   List<Category> get categories;
+
+  /// 当前日期是否可撤销；顶栏按钮只用这两位，不再读编辑快照。
+  bool get canUndo;
+
+  /// 当前日期是否可重做。
+  bool get canRedo;
 }

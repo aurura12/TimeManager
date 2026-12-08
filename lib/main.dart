@@ -22,7 +22,19 @@ import 'package:time_manager/theme/app_scroll_behavior.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'models/time_block_reminder.dart';
 import 'providers/adapters/sync_center_provider_adapter.dart';
+import 'contracts/backup_actions.dart';
+import 'contracts/category_actions.dart';
+import 'contracts/event_history_query.dart';
+import 'contracts/identity_actions.dart';
+import 'contracts/schedule_actions.dart';
 import 'contracts/schedule_query.dart';
+import 'contracts/settings_status_view.dart';
+import 'contracts/shell_status_view.dart';
+import 'contracts/statistics_query.dart';
+import 'contracts/sync_actions.dart';
+import 'contracts/sync_status_view.dart';
+import 'contracts/target_actions.dart';
+import 'contracts/template_actions.dart';
 import 'providers/time_provider.dart';
 import 'providers/wake_up_provider.dart';
 import 'services/wake_up_sync_dependencies.dart';
@@ -528,6 +540,44 @@ Future<void> _initializeAndRunApplication({
         // 时间块网格只需要读取槽位与分类，注册成独立窄接口，
         // 组件不再持有整个 TimeProvider。
         ListenableProvider<ScheduleQuery>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        // 其余读视图与动作面都指向同一个实例：组件只声明自己需要的切片，
+        // 既不会被整页通知牵连，也拿不到别的模块的写能力。
+        ListenableProvider<SyncStatusView>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        ListenableProvider<SettingsStatusView>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        ListenableProvider<StatisticsQuery>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        ListenableProvider<EventHistoryQuery>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        ListenableProvider<ShellStatusView>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        Provider<ScheduleActions>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        Provider<CategoryActions>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        Provider<TemplateActions>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        Provider<TargetActions>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        Provider<SyncActions>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        Provider<IdentityActions>(
+          create: (context) => context.read<TimeProvider>(),
+        ),
+        Provider<BackupActions>(
           create: (context) => context.read<TimeProvider>(),
         ),
         // 起床同步不依赖目标页是否打开或显示，隐藏该标签时仍能跨端同步。

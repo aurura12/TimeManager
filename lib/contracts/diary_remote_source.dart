@@ -1,4 +1,4 @@
-import '../services/diary_gitee_service.dart';
+import '../models/diary_remote_results.dart';
 
 /// 远端日记仓库的只读端口：列清单 + 拉取单篇。
 ///

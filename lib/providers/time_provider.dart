@@ -69,9 +69,21 @@ import '../models/deleted_snapshots.dart';
 export '../models/category_mutation_result.dart';
 export '../models/deleted_snapshots.dart';
 
-import '../contracts/schedule_query.dart';
+import '../contracts/backup_actions.dart';
+import '../contracts/category_actions.dart';
 import '../contracts/category_sidebar_view.dart';
+import '../contracts/event_history_query.dart';
+import '../contracts/identity_actions.dart';
+import '../contracts/schedule_actions.dart';
+import '../contracts/schedule_query.dart';
+import '../contracts/settings_status_view.dart';
+import '../contracts/shell_status_view.dart';
+import '../contracts/statistics_query.dart';
+import '../contracts/sync_actions.dart';
+import '../contracts/sync_status_view.dart';
+import '../contracts/target_actions.dart';
 import '../contracts/target_stats_query.dart';
+import '../contracts/template_actions.dart';
 import '../models/daily_statistics.dart';
 import '../models/event_history_item.dart';
 import '../services/schedule_statistics_service.dart';
@@ -325,7 +337,22 @@ class _BackupImportSnapshot {
 
 class TimeProvider
     with ChangeNotifier
-    implements ScheduleQuery, TargetStatsQuery, CategorySidebarView {
+    implements
+        ScheduleQuery,
+        TargetStatsQuery,
+        CategorySidebarView,
+        SyncStatusView,
+        SettingsStatusView,
+        StatisticsQuery,
+        EventHistoryQuery,
+        ShellStatusView,
+        ScheduleActions,
+        CategoryActions,
+        TemplateActions,
+        TargetActions,
+        SyncActions,
+        IdentityActions,
+        BackupActions {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -609,14 +636,18 @@ class TimeProvider
       _identity.googleSyncEnabled = value;
   bool get _supportsGoogleCalendarSync => _identity.supportsGoogleSync;
   bool get _isGoogleCalendarSignedIn => _identity.isGoogleSignedIn;
+  @override
   bool get googleCalendarSyncEnabled => _identity.canSyncToGoogle;
   bool get isWindows => isDesktopPlatform;
+  @override
   bool get hasSelectedScheduleUser => _identity.hasSelectedUser;
   AppIdentityMode get _identityMode => _identity.mode;
   String? get _localIdentityCode => _identity.localCode;
 
   AppIdentityMode get identityMode => _identity.mode;
+  @override
   bool get isManualIdentityMode => _identity.isManualMode;
+  @override
   bool get isGoogleIdentityMode => _identity.isGoogleMode;
   bool get hasAppIdentity => AppIdentityService.hasIdentity;
   bool get _usesMobileIdentityFlow => _identity.usesMobileFlow;
@@ -631,10 +662,13 @@ class TimeProvider
   /// keeps its established global preference names for backwards compatibility.
   String _identityDataKey(String baseKey) => _identity.identityDataKey(baseKey);
 
+  @override
   Future<void> setScheduleUser(DiaryKind kind) => _identity.setScheduleUser(kind);
 
+  @override
   Future<void> onAppBackgrounded() => _syncCoordinator.onAppBackgrounded();
 
+  @override
   Future<void> onAppResumed() => _syncCoordinator.onAppResumed();
 
   Future<SyncOperationResult> syncModuleForCenter(SyncModule module) =>
@@ -651,6 +685,7 @@ class TimeProvider
   Future<void> pullAllSchedulesFromGitee() =>
       _giteeBatch.pullAllSchedulesFromGitee();
 
+  @override
   Future<void> toggleRemoteScheduleView() =>
       _remoteView.toggleRemoteScheduleView();
 
@@ -703,6 +738,7 @@ class TimeProvider
 
   void _scheduleCalendarSync() => _googleSync.scheduleCalendarSync();
 
+  @override
   Future<SyncOperationResult?> synchronizeCalendar({bool delay = false}) =>
       _googleSync.synchronizeCalendar(delay: delay);
 
@@ -740,6 +776,7 @@ class TimeProvider
   Future<void> syncScheduleToGitee({String? dateKey}) =>
       _giteePush.syncScheduleToGitee(dateKey: dateKey);
 
+  @override
   Future<bool> setGoogleCalendarSyncEnabled(bool enabled) =>
       _identity.setGoogleCalendarSyncEnabled(enabled);
 
@@ -812,9 +849,11 @@ class TimeProvider
   /// 是否正在查看对方日程（合并了远端数据）
   bool get _remoteViewEnabled => _remoteView.enabled;
   set _remoteViewEnabled(bool value) => _remoteView.enabled = value;
+  @override
   bool get isRemoteViewEnabled => _remoteViewEnabled;
 
   /// 时间块提醒的数据源是否可用：身份数据已加载，且没有处在「查看对方日程」。
+  @override
   bool get isTimeBlockReminderSourceReady =>
       _isScheduleIdentityReady && !_remoteViewEnabled;
   Map<String, String> get _remoteViewBackup => _remoteView.backup;
@@ -837,10 +876,12 @@ class TimeProvider
   final int _remoteViewCacheMaxDays;
 
   /// 当前日程用户身份，从本地持久化存储加载（与打卡一致）
+  @override
   DiaryKind get scheduleUser => _identity.user;
   set _scheduleUser(DiaryKind value) => _identity.user = value;
   DiaryKind get _scheduleUser => _identity.user;
 
+  @override
   String get scheduleUserCode => scheduleUser.code;
 
 
@@ -861,9 +902,11 @@ class TimeProvider
   PendingSyncState get _pendingSyncState => _domain.pending;
   Set<String> get pendingGiteeSyncDates => _pendingSyncState.giteeDates;
   Set<String> get pendingGoogleSyncDates => _pendingSyncState.googleDates;
+  @override
   Set<String> get pendingSyncDates => _pendingSyncState.visibleDates(
         googleEnabled: googleCalendarSyncEnabled,
       );
+  @override
   bool get hasPendingSync => pendingSyncDates.isNotEmpty;
   bool get hasPendingSyncForCurrentDate =>
       pendingSyncDates.contains(_getDateKey(_currentDate));
@@ -902,7 +945,9 @@ class TimeProvider
   bool get _scheduleUserLoadFinished => _identity.scheduleUserLoadFinished;
   final Completer<void> _initialLoadCompleter = Completer<void>();
   final Completer<void> _syncReadyCompleter = Completer<void>();
+  @override
   bool get isInitialLoadFinished => _isInitialLoadFinished;
+  @override
   bool get isSyncStateReady =>
       _isInitialLoadFinished &&
       _scheduleUserLoadFinished &&
@@ -915,14 +960,18 @@ class TimeProvider
 
   bool _initializationFailed = false;
   String? _initializationFailureMessage;
+  @override
   bool get hasInitializationFailure => _initializationFailed;
+  @override
   String? get initializationFailureMessage => _initializationFailureMessage;
 
   /// 最近一次落盘是否失败（只在会有界面反馈的状态下置位，见
   /// [_shouldReportLocalSaveFailure]）。失败时脏标记仍然保留，下一次编辑会重试；
   /// 但用户如果就此退出，最后几次修改会丢，所以要主动提示。
   /// 状态本身由保存协调器持有，门面只转发给横幅。
+  @override
   bool get hasLocalSaveFailure => _saveCoordinator.hasFailure;
+  @override
   String? get localSaveFailureMessage => _saveCoordinator.failureMessage;
 
   /// 用户在 App 内删除的 Google 日历导入（按日期），不再自动拉回
@@ -994,6 +1043,7 @@ class TimeProvider
   /// 同步过程对外的状态与进度播报。
   late final ScheduleSyncReporter _reporter;
 
+  @override
   Stream<String> get syncStatusStream => _reporter.statusStream;
 
   StreamSubscription<void>? _googleAuthSubscription;
@@ -1199,6 +1249,7 @@ class TimeProvider
 
   /// 对外暴露的日期 key（与内部撤销栈 / 同步分片使用同一格式），
   /// 供 UI 在删除后构造按日期撤销的闭包。
+  @override
   String dateKeyFor(DateTime date) => _edit.dateKeyFor(date);
 
   /// 将日期 key 规范化为 yyyy-MM-dd 格式。
@@ -1226,6 +1277,7 @@ class TimeProvider
     _pullOwnScheduleOnDateChange();
   }
 
+  @override
   void goToDate(DateTime date) {
     if (!_allowScheduleNavigation()) return;
     _currentDate = DateTime(date.year, date.month, date.day);
@@ -1253,37 +1305,47 @@ class TimeProvider
   Future<bool> refreshSchedulesFromRemoteInBackground() =>
       _foreground.refreshSchedulesFromRemote();
 
+  @override
   void toggleSlot(int index) => _edit.toggleSlot(index);
 
   void clearAll() => _edit.clearAll();
 
+  @override
   bool get canUndo => _edit.canUndo;
 
+  @override
   bool get canRedo => _edit.canRedo;
 
   /// 该日期自上次清空历史以来被编辑过多少次（含撤销 / 重做）。
+  @override
   int editVersionOn(String dateKey) => _edit.editVersionOn(dateKey);
 
   void _saveSnapshot([String? dateKey]) => _edit.saveSnapshotFor(dateKey);
 
   /// 撤销指定日期的最近一次编辑（SnackBar 撤销按钮专用）。
+  @override
   bool undoLastChangeOnDate(String dateKey, {int? expectedVersion}) =>
       _edit.undoLastChangeOnDate(dateKey, expectedVersion: expectedVersion);
 
+  @override
   void undo() => _edit.undo();
 
+  @override
   void redo() => _edit.redo();
 
+  @override
   void assignCategoryToSlots(Set<int> indices, Category category,
           {String? subLabel, DateTime? date}) =>
       _edit.assignCategoryToSlots(indices, category,
           subLabel: subLabel, date: date);
 
   /// 把已记录时间块的起点或终点拖到新的槽位，从而拉长 / 缩短这个块。
+  @override
   bool resizeTimeBlock(TimeSlotResizeRequest request) =>
       _edit.resizeTimeBlock(request);
 
   /// 应用语音解析出的日程草稿。
+  @override
   VoiceScheduleApplyResult applyVoiceSchedule(
     VoiceScheduleDraft draft, {
     VoiceScheduleConflictMode mode = VoiceScheduleConflictMode.fillEmptyOnly,
@@ -1298,21 +1360,26 @@ class TimeProvider
 
   bool get feishuAutoSyncEnabled => _feishu.autoSyncEnabled;
 
+  @override
   Future<void> setFeishuAutoSyncEnabled(bool enabled) =>
       _feishu.setEnabled(enabled);
 
   /// 设置页从同步仓库拉回授权后调用。
+  @override
   Future<void> refreshFeishuAutoSyncFromStore() => _feishu.refreshFromStore();
 
   /// 重新授权成功后调用：解除停推，把磁盘上留着的待推日期重新排上。
+  @override
   Future<void> resumeFeishuSyncAfterAuth() => _feishu.resumeAfterAuth();
 
   void _markFeishuPendingAfterRemoteApply(String dateKey) =>
       _feishu.markPendingAfterRemoteApply(dateKey);
 
+  @override
   Future<FeishuSyncSummary?> syncFeishuRecentDays({int days = 7}) =>
       _feishu.syncRecentDays(days: days);
 
+  @override
   Future<FeishuSyncSummary?> syncFeishuAllRecordedDays() =>
       _feishu.syncAllRecordedDays();
 
@@ -1368,6 +1435,7 @@ class TimeProvider
   int get _googleCalendarPullsInProgress => _googleSync.pullsInProgress;
   Set<String> get _pendingScheduleGiteeDateKeys => _giteePush.pendingDates;
   Map<String, int> get _scheduleGiteeDateRevisions => _giteePush.revisions;
+  @override
   ScheduleSyncProgress? get scheduleSyncProgress => _reporter.progress;
   bool get hasPendingScheduleGiteeUpload => _giteePush.hasPendingUpload;
 
@@ -1485,6 +1553,7 @@ class TimeProvider
   // 移除指定时间块的事件
   /// 返回是否真的清掉了一格：只读 / 被阻塞 / 空格位都返回 false，
   /// 供 UI 判断要不要给删除反馈。
+  @override
   bool removeEventFromSlot(int index, {DateTime? date}) {
     if (!_allowScheduleMutation() || _remoteViewEnabled) return false;
     final targetDate = date ?? _currentDate;
@@ -1548,28 +1617,37 @@ class TimeProvider
     _scheduleCalendarSync();
   }
 
+  @override
   bool saveTemplateFromCurrentDay(String name) =>
       _template.saveTemplateFromCurrentDay(name);
 
+  @override
   bool hasTemplateConflictWithCurrentDay(String id) =>
       _template.hasTemplateConflictWithCurrentDay(id);
 
+  @override
   void applyTemplate(String id, ApplyTemplateMode mode) =>
       _template.applyTemplate(id, mode);
 
+  @override
   bool get hasYesterdayToCopy => _template.hasYesterdayToCopy;
 
+  @override
   bool hasCopyYesterdayConflict() => _template.hasCopyYesterdayConflict();
 
+  @override
   bool copyFromYesterday(
           {ApplyTemplateMode mode = ApplyTemplateMode.fillEmptyOnly}) =>
       _template.copyFromYesterday(mode: mode);
 
+  @override
   void renameTemplate(String id, String newName) =>
       _template.renameTemplate(id, newName);
 
+  @override
   void deleteTemplate(String id) => _template.deleteTemplate(id);
 
+  @override
   bool undoDeleteTemplate(ScheduleTemplate template) =>
       _template.undoDeleteTemplate(template);
 
@@ -1587,6 +1665,7 @@ class TimeProvider
       _category.categoryValidationError(category, editingIndex: editingIndex);
 
   /// 返回分类新增的明确结果。
+  @override
   CategoryMutationResult addCategoryWithResult(Category category) =>
       _category.addCategoryWithResult(category);
 
@@ -1594,6 +1673,7 @@ class TimeProvider
   bool addCategory(Category category) => _category.addCategory(category);
 
   /// 返回分类编辑的明确结果。
+  @override
   CategoryMutationResult updateCategoryWithResult(
     int index,
     Category newCategory, {
@@ -1642,6 +1722,7 @@ class TimeProvider
   }
 
   /// 根据显示名称解析所属分类 ID（主分类名或子分类名）
+  @override
   String? resolveCategoryIdForLabel(String label) =>
       _category.resolveCategoryIdForLabel(label);
 
@@ -1660,9 +1741,11 @@ class TimeProvider
 
   /// 已删除事件关系（只本地持久化 + 进备份，不写远端分类文档）。
   @visibleForTesting
+  @override
   List<DeletedEventRelation> get deletedEventRelations =>
       List.unmodifiable(_domain.deletedRelations);
 
+  @override
   bool isDeletedEventName(String eventName) =>
       _category.isDeletedEventName(eventName);
 
@@ -1692,6 +1775,7 @@ class TimeProvider
       _persistence.saveForRemoteViewTransition(epoch);
   bool _shouldReportLocalSaveFailure() =>
       _persistence.shouldReportLocalSaveFailure();
+  @override
   Future<bool> retryLocalSave() => _persistence.save();
   Future<bool> _saveData({
     ScheduleSaveSnapshot? snapshot,
@@ -1723,11 +1807,14 @@ class TimeProvider
 
   Map<String, dynamic> toBackupMap() => _backup.buildBackupMap();
 
+  @override
   String exportBackupJson() => _backup.exportBackupJson();
 
+  @override
   BackupPreview? previewBackupJson(String jsonStr) =>
       _backup.previewBackupJson(jsonStr);
 
+  @override
   Future<void> importBackupJson(String jsonStr) =>
       _backup.importBackupJson(jsonStr);
 
@@ -1741,6 +1828,7 @@ class TimeProvider
   Future<void> _loadData() => _persistence.load();
 
   /// 移动子分类到另一个分类
+  @override
   void moveSubCategory(
     String fromCategoryId,
     String toCategoryId,
@@ -1757,31 +1845,39 @@ class TimeProvider
   /// 归档只改分类标记：子事件跟随父事件一起从首页收起，但分类仍留在
   /// [_categories] 里参与归属解析和统计，所以历史记录不会落进「临时」。
   /// 不写删除墓碑、不删删除关系、不联动打卡目标。
+  @override
   bool setCategoryArchived(String categoryId, bool archived) =>
       _category.setCategoryArchived(categoryId, archived);
 
   /// 删除分类并返回撤销快照：被阻塞、索引无效或保留分类时返回 null。
+  @override
   DeletedCategorySnapshot? deleteCategory(int index) =>
       _category.deleteCategory(index);
 
   /// 恢复刚删除的分类及其级联删除的目标（提示条撤销专用）。
+  @override
   bool undoDeleteCategory(DeletedCategorySnapshot snapshot) =>
       _category.undoDeleteCategory(snapshot);
 
+  @override
   void addTarget(Target target, {int? index}) =>
       _target.addTarget(target, index: index);
 
   /// 更新目标并等待本地保存完成；失败时回滚内存并返回 false。
+  @override
   Future<bool> updateTarget(Target newTarget) => _target.updateTarget(newTarget);
 
   /// 删除目标并返回撤销快照（含删除前的位置）。
+  @override
   DeletedTargetSnapshot? deleteTarget(Target target) =>
       _target.deleteTarget(target);
 
   /// 恢复刚删除的目标（提示条撤销专用）。
+  @override
   bool undoDeleteTarget(Target target, {int? previousIndex}) =>
       _target.undoDeleteTarget(target, previousIndex: previousIndex);
 
+  @override
   void reorderTargets(int oldIndex, int newIndex) =>
       _target.reorderTargets(oldIndex, newIndex);
 
@@ -1818,15 +1914,18 @@ class TimeProvider
   int getTargetPersistenceDays(Target target) =>
       _stats.getTargetPersistenceDays(target);
 
+  @override
   Map<String, List<String>> getTargetHistory(Target target) =>
       _stats.getTargetHistory(target);
 
   double calculateTargetProgress(Target target) =>
       _stats.calculateTargetProgress(target);
 
+  @override
   List<DailyStatistics> getDailyStatistics(DateTime start, DateTime end) =>
       _stats.getDailyStatistics(start, end);
 
+  @override
   DateTime? get earliestRecordedDay => _stats.earliestRecordedDay;
 
   @visibleForTesting
@@ -1835,9 +1934,11 @@ class TimeProvider
   ) =>
       ScheduleDayStore.earliestRecordedDayIn(dailySlots);
 
+  @override
   Map<String, double> getStatistics(DateTime start, DateTime end) =>
       _stats.getStatistics(start, end);
 
+  @override
   Map<String, double> getParentStatistics(DateTime start, DateTime end,
           {bool includeDeleted = true}) =>
       _stats.getParentStatistics(start, end, includeDeleted: includeDeleted);
@@ -1845,15 +1946,18 @@ class TimeProvider
   Set<String> getTemporaryLabels([DateTime? start, DateTime? end]) =>
       _stats.getTemporaryLabels(start, end);
 
+  @override
   Map<String, double> getStatisticsWithTemporaryGrouped(
           DateTime start, DateTime end,
           {bool groupDeleted = true, bool includeDeleted = true}) =>
       _stats.getStatisticsWithTemporaryGrouped(start, end,
           groupDeleted: groupDeleted, includeDeleted: includeDeleted);
 
+  @override
   Map<String, int> getEventOccurrenceCounts(DateTime start, DateTime end) =>
       _stats.getEventOccurrenceCounts(start, end);
 
+  @override
   Map<String, List<EventHistoryItem>> getEventHistory(
           String eventName, int tabIndex,
           {bool groupDeleted = true, bool includeDeleted = true}) =>

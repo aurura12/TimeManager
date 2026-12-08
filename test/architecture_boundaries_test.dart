@@ -162,7 +162,9 @@ void main() {
 
   test('TimeProvider 实现 ScheduleQuery 窄接口', () {
     final source = File('lib/providers/time_provider.dart').readAsStringSync();
-    expect(source.contains('implements ScheduleQuery'), isTrue);
+    expect(source.contains('implements'), isTrue);
+    // implements 列表已多行展开，按名字出现判断即可。
+    expect(RegExp(r'implements[\s\S]*?ScheduleQuery').hasMatch(source), isTrue);
   });
 
   test('域 controller 不得依赖门面、页面或组件', () {
@@ -542,4 +544,65 @@ void main() {
       reason: '门面不得再对编辑 controller 转发通知，否则同一编辑会通知两次',
     );
   });
+  test('契约层只依赖 foundation 与 models', () {
+    final violations = <String>[];
+    for (final file in Directory('lib/contracts').listSync().whereType<File>()) {
+      if (!file.path.endsWith('.dart')) continue;
+      for (final line in file.readAsLinesSync()) {
+        final trimmed = line.trimLeft();
+        if (!trimmed.startsWith('import ') && !trimmed.startsWith('export ')) {
+          continue;
+        }
+        if (trimmed.contains('package:flutter/foundation.dart')) continue;
+        if (trimmed.contains("'../models/")) continue;
+        violations.add('${file.path}: $trimmed');
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '契约层只允许依赖 foundation 与 models：\n${violations.join('\n')}',
+    );
+  });
+
+  test('读视图不出现 setter', () {
+    final violations = <String>[];
+    for (final file in Directory('lib/contracts').listSync().whereType<File>()) {
+      final name = file.path.split('/').last;
+      if (!name.endsWith('_view.dart') && !name.endsWith('_query.dart')) {
+        continue;
+      }
+      for (final line in file.readAsLinesSync()) {
+        if (RegExp(r'^\s+set\s+[A-Za-z_]').hasMatch(line)) {
+          violations.add('${file.path}: ${line.trim()}');
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '读视图必须只读，写入口请放进 *_actions.dart：\n${violations.join('\n')}',
+    );
+  });
+
+  test('读视图成员不超过 12 个', () {
+    for (final file in Directory('lib/contracts').listSync().whereType<File>()) {
+      final name = file.path.split('/').last;
+      if (!name.endsWith('_view.dart') && !name.endsWith('_query.dart')) {
+        continue;
+      }
+      final members = file
+          .readAsLinesSync()
+          .where((line) =>
+              RegExp(r'^  [A-Za-z_].*;\s*$').hasMatch(line) &&
+              !line.trimLeft().startsWith('//'))
+          .length;
+      expect(
+        members,
+        lessThanOrEqualTo(12),
+        reason: '$name 有 $members 个成员，超过 12 个就是新的上帝接口',
+      );
+    }
+  });
+
 }

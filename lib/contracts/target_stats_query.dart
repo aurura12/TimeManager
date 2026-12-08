@@ -31,4 +31,7 @@ abstract interface class TargetStatsQuery implements Listenable {
   /// 目标在 [start, end] 区间内的达标率（0–1）。
   double getTargetAchievementRate(Target target, DateTime start, DateTime end,
       {DateTime? now});
+
+  /// 目标的历史记录：日期 key → 当天记录值文本，用于详情页趋势。
+  Map<String, List<String>> getTargetHistory(Target target);
 }
