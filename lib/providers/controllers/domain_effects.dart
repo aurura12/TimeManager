@@ -1,4 +1,6 @@
 import '../../models/deleted_snapshots.dart';
+import '../../models/schedule_template.dart';
+import '../../models/time_slot.dart';
 
 /// 域 controller 需要的跨域副作用与门禁。
 ///
@@ -17,6 +19,10 @@ class ScheduleDomainEffects {
     required this.applySubCategoryMoveReferences,
     required this.markAllSlotsDirty,
     required this.invalidateTargetStats,
+    required this.markTemplatesChanged,
+    required this.currentDate,
+    required this.currentSlots,
+    required this.applySlotEntries,
     required this.scheduleSave,
   });
 
@@ -63,6 +69,19 @@ class ScheduleDomainEffects {
 
   /// 目标统计缓存整体失效。
   final void Function() invalidateTargetStats;
+
+  /// 模板域变脏（脏标记 + 版本号）。
+  final void Function() markTemplatesChanged;
+
+  /// 当前查看的日期。
+  final DateTime Function() currentDate;
+
+  /// 当前日期的槽位（未就绪时由状态层按既有三态返回）。
+  final List<TimeSlot> Function() currentSlots;
+
+  /// 把模板/昨天的条目落到当日槽位（跨域写，含撤销快照与日历同步）。
+  final void Function(List<TemplateSlot> entries, ApplyTemplateMode mode)
+      applySlotEntries;
 
   /// 立即落盘（内部会串行化并合并等待中的编辑）。
   final void Function() scheduleSave;

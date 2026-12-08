@@ -4,6 +4,7 @@ import 'package:time_manager/models/category.dart';
 import 'package:time_manager/models/category_mutation_result.dart';
 import 'package:time_manager/models/deleted_snapshots.dart';
 import 'package:time_manager/models/target.dart';
+import 'package:time_manager/models/time_slot.dart';
 import 'package:time_manager/providers/controllers/category_controller.dart';
 import 'package:time_manager/providers/controllers/domain_effects.dart';
 import 'package:time_manager/providers/controllers/domain_state.dart';
@@ -42,6 +43,10 @@ ScheduleDomainEffects _effects(
       },
       markAllSlotsDirty: () => log.add('markAllSlotsDirty'),
       invalidateTargetStats: () => log.add('invalidateTargetStats'),
+      markTemplatesChanged: () {},
+      currentDate: () => DateTime(2026, 1, 1),
+      currentSlots: () => <TimeSlot>[],
+      applySlotEntries: (_, __) {},
       scheduleSave: () => log.add('save'),
     );
 

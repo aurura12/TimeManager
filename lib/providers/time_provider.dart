@@ -72,6 +72,7 @@ import '../utils/schedule_date_key.dart';
 import 'controllers/domain_state.dart';
 import 'controllers/domain_effects.dart';
 import 'controllers/category_controller.dart';
+import 'controllers/template_controller.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -1283,6 +1284,7 @@ class TimeProvider
 
   late final ScheduleDomainEffects _effects;
   late final CategoryController _category;
+  late final TemplateController _template;
 
   PendingSyncState get _pendingSyncState => _domain.pending;
   Set<String> get pendingGiteeSyncDates => _pendingSyncState.giteeDates;
@@ -1488,6 +1490,7 @@ class TimeProvider
     _googleAuthSubscription?.cancel();
     _reporter.dispose();
     _category.dispose();
+    _template.dispose();
     _clearRemoteViewCache();
     super.dispose();
   }
@@ -1574,11 +1577,17 @@ class TimeProvider
       applySubCategoryMoveReferences: _applySubCategoryMoveReferences,
       markAllSlotsDirty: _markAllSlotsDirty,
       invalidateTargetStats: _invalidateTargetStats,
+      markTemplatesChanged: _markTemplatesChanged,
+      currentDate: () => _currentDate,
+      currentSlots: () => slots,
+      applySlotEntries: _applySlotEntries,
       scheduleSave: () => _saveData(),
     );
     _category = CategoryController(state: _domain, effects: _effects);
+    _template = TemplateController(state: _domain, effects: _effects);
     // 过渡期：任何域变化仍要让旧的 TimeProvider 监听者重建。
     _category.addListener(notifyListeners);
+    _template.addListener(notifyListeners);
     _overwriteJournal = ScheduleOverwriteTransaction(
       openStore: _store,
       journalKey: _scheduleOverwriteJournalKey,
@@ -6582,95 +6591,7 @@ class TimeProvider
 
   // --- 日程模板 ---
 
-  List<TemplateSlot> _recordedSlotsFromDay(List<TimeSlot> slotList,
-      {bool excludeCalendar = false}) {
-    return ScheduleDayStore.encodeDay(slotList,
-            excludeCalendar: excludeCalendar)
-        .map((m) => TemplateSlot(
-              index: _parseInt(m['i']) ?? 0,
-              label: m['l'] as String? ?? '',
-              categoryId: m['cid'] as String?,
-              colorArgb: _parseInt(m['c']),
-            ))
-        .where((s) => s.label.isNotEmpty)
-        .toList();
-  }
-
-  /// 从当日记录保存模板；无记录时返回 false
-  bool saveTemplateFromCurrentDay(String name) {
-    if (!_allowScheduleMutation()) return false;
-
-    // 「哪些槽位算已记录」属于日程域，取好后作为数据传进来；
-    // 名称校验与空模板判定在状态类里。
-    final template = _templateState.addFromEntries(
-      name: name,
-      entries: _recordedSlotsFromDay(slots),
-    );
-    if (template == null) return false;
-
-    _markTemplatesChanged(); // 标记模板为脏
-    _saveData();
-    notifyListeners();
-    return true;
-  }
-
-  /// 模板格与当日已记录格在相同索引上内容不一致时视为冲突
-  bool hasTemplateConflictWithCurrentDay(String id) {
-    final template = _templateState.byId(id);
-    if (template == null) return false;
-    return _templateState.conflictsWithDay(template, slots);
-  }
-
-  void applyTemplate(String id, ApplyTemplateMode mode) {
-    final template = _templateState.byId(id);
-    if (template == null || template.slots.isEmpty) return;
-
-    _applySlotEntries(template.slots, mode);
-  }
-
-  DateTime get _yesterdayDate => _currentDate.subtract(const Duration(days: 1));
-
-  List<TimeSlot>? get _yesterdaySlots {
-    final key = _getDateKey(_yesterdayDate);
-    return _days[key];
-  }
-
-  /// 昨天是否有可复制的用户记录（不含日历导入）
-  bool get hasYesterdayToCopy {
-    final daySlots = _yesterdaySlots;
-    if (daySlots == null) return false;
-    return daySlots.any((s) => s.recorded && !s.isFromCalendar);
-  }
-
-  List<TemplateSlot> _yesterdayCopyEntries() {
-    final daySlots = _yesterdaySlots;
-    if (daySlots == null) return [];
-    return _recordedSlotsFromDay(daySlots, excludeCalendar: true);
-  }
-
-  /// 复制昨天安排是否与当天已有记录冲突
-  bool hasCopyYesterdayConflict() {
-    final entries = _yesterdayCopyEntries();
-    if (entries.isEmpty) return false;
-    final daySlots = slots;
-    for (final entry in entries) {
-      if (entry.index < 0 || entry.index >= daySlots.length) continue;
-      final slot = daySlots[entry.index];
-      if (!slot.recorded) continue;
-      if (!templateEntryMatchesSlot(slot, entry)) return true;
-    }
-    return false;
-  }
-
-  /// 将昨天安排复制到当前日；无可复制内容时返回 false
-  bool copyFromYesterday(
-      {ApplyTemplateMode mode = ApplyTemplateMode.fillEmptyOnly}) {
-    final entries = _yesterdayCopyEntries();
-    if (entries.isEmpty) return false;
-    _applySlotEntries(entries, mode);
-    return true;
-  }
-
+  /// 模板条目落到当日槽位（跨域写：撤销快照、脏标记、日历同步都在这里）。
   void _applySlotEntries(List<TemplateSlot> entries, ApplyTemplateMode mode) {
     if (!_allowScheduleMutation() || _remoteViewEnabled) return;
     _saveSnapshot();
@@ -6699,35 +6620,30 @@ class TimeProvider
     _scheduleCalendarSync();
   }
 
-  void renameTemplate(String id, String newName) {
-    if (!_allowScheduleMutation()) return;
-    if (!_templateState.rename(id, newName)) return;
-    _markTemplatesChanged(); // 标记模板为脏
-    _saveData();
-    notifyListeners();
-  }
+  bool saveTemplateFromCurrentDay(String name) =>
+      _template.saveTemplateFromCurrentDay(name);
 
-  void deleteTemplate(String id) {
-    if (!_allowScheduleMutation()) return;
-    // 找不到也算一次变更：标脏与落盘行为保持不变。
-    _templateState.remove(id);
-    _markTemplatesChanged(); // 标记模板为脏
-    _saveData();
-    notifyListeners();
-  }
+  bool hasTemplateConflictWithCurrentDay(String id) =>
+      _template.hasTemplateConflictWithCurrentDay(id);
 
-  /// 恢复刚删除的模板（提示条撤销专用）。
-  ///
-  /// 模板是纯本机数据（不进远端文档布局），恢复只需放回列表。
-  /// 同 id 已被用户重建时拒绝，返回 false 表示撤销已失效。
-  bool undoDeleteTemplate(ScheduleTemplate template) {
-    if (!_allowScheduleMutation()) return false;
-    if (!_templateState.restore(template)) return false;
-    _markTemplatesChanged();
-    _saveData();
-    notifyListeners();
-    return true;
-  }
+  void applyTemplate(String id, ApplyTemplateMode mode) =>
+      _template.applyTemplate(id, mode);
+
+  bool get hasYesterdayToCopy => _template.hasYesterdayToCopy;
+
+  bool hasCopyYesterdayConflict() => _template.hasCopyYesterdayConflict();
+
+  bool copyFromYesterday(
+          {ApplyTemplateMode mode = ApplyTemplateMode.fillEmptyOnly}) =>
+      _template.copyFromYesterday(mode: mode);
+
+  void renameTemplate(String id, String newName) =>
+      _template.renameTemplate(id, newName);
+
+  void deleteTemplate(String id) => _template.deleteTemplate(id);
+
+  bool undoDeleteTemplate(ScheduleTemplate template) =>
+      _template.undoDeleteTemplate(template);
 
   // --- 分类管理方法 (从 HomeScreen 移入) ---
 
