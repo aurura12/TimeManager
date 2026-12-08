@@ -40,6 +40,7 @@ import '../services/pending_google_day_sync.dart';
 import '../models/parsed_backup.dart';
 import '../services/app_log_service.dart';
 import '../services/backup_codec.dart';
+import '../services/backup_parser.dart';
 import '../services/schedule_check_planner.dart';
 import '../services/schedule_day_pull.dart';
 import '../services/schedule_day_push.dart';
@@ -6693,8 +6694,6 @@ class TimeProvider
   bool isDeletedEventName(String eventName) =>
       _category.isDeletedEventName(eventName);
 
-  static String _categoryLabelKey(String value) => categoryLabelKey(value);
-
   bool _hasCategoryNameConflict(
     Iterable<Category> left,
     Iterable<Category> right,
@@ -7171,212 +7170,12 @@ class TimeProvider
     }
   }
 
-  ParsedBackup _parseBackupRoot(String jsonStr) {
-    final byteLength = utf8.encode(jsonStr).length;
-    if (byteLength > backupMaxFileBytes) {
-      throw FormatException(
-        '备份文件过大（${(byteLength / (1024 * 1024)).toStringAsFixed(1)} MB），'
-        '上限为 ${backupMaxFileBytes ~/ (1024 * 1024)} MB',
+  ParsedBackup _parseBackupRoot(String jsonStr) => BackupParser.parse(
+        jsonStr,
+        desktop: isDesktopPlatform,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+        fallbackColor: AppSemanticColors.neutral,
       );
-    }
-
-    dynamic decoded;
-    try {
-      decoded = json.decode(jsonStr);
-    } on FormatException {
-      throw const FormatException('备份文件不是有效的 JSON');
-    }
-    validateBackupTree(decoded, '根节点', 0);
-    final data = backupMap(decoded, '根节点');
-
-    final version = data['version'];
-    if (version != null) {
-      if (!isBackupWholeNumber(version)) {
-        invalidBackup('.version', '必须是整数');
-      }
-      final versionNumber = backupInt(version);
-      if (versionNumber == null) invalidBackup('.version', '格式无效');
-      if (versionNumber > backupVersion) {
-        throw FormatException('备份版本过新（v$versionNumber），请先升级 App');
-      }
-    }
-    final exportedAt = data['exportedAt'];
-    if (exportedAt != null && exportedAt is! String) {
-      invalidBackup('.exportedAt', '必须是字符串');
-    }
-
-    final rawCategories = backupList(data, 'categories', '.categories');
-    final rawDailySlots = backupMap(data['dailySlots'], '.dailySlots');
-    checkBackupCount(rawCategories.length, maxBackupEntityCount, '.categories');
-    checkBackupCount(rawDailySlots.length, maxBackupDays, '.dailySlots');
-
-    final parsedCategories = <Category>[];
-    for (var i = 0; i < rawCategories.length; i++) {
-      final path = '.categories[$i]';
-      final map = backupMap(rawCategories[i], path);
-      validateCategoryMap(map, path);
-      try {
-        parsedCategories.add(Category.fromJson(map));
-      } catch (_) {
-        invalidBackup(path, '内容无效');
-      }
-    }
-    final rawParsedCategories = List<Category>.from(parsedCategories);
-    final normalizedCategories =
-        normalizeCategoriesForStorage(rawParsedCategories);
-    final canonicalCategories = List<Category>.from(
-      normalizedCategories.categories,
-    );
-    if (!canonicalCategories.any(
-      (category) =>
-          _categoryLabelKey(category.name) ==
-          _categoryLabelKey(temporaryCategoryName),
-    )) {
-      canonicalCategories.add(Category(
-        name: temporaryCategoryName,
-        color: AppSemanticColors.neutral,
-        updatedAt: DateTime.now().millisecondsSinceEpoch,
-      ));
-    }
-    final categoryIdRemap = buildCategoryIdRemap(
-      rawParsedCategories,
-      canonicalCategories,
-    );
-
-    final rawDeletedRelations =
-        backupList(data, 'deletedRelations', '.deletedRelations');
-    checkBackupCount(
-      rawDeletedRelations.length,
-      maxBackupEntityCount,
-      '.deletedRelations',
-    );
-    final parsedDeletedRelations = <DeletedEventRelation>[];
-    for (var i = 0; i < rawDeletedRelations.length; i++) {
-      final path = '.deletedRelations[$i]';
-      final map = backupMap(rawDeletedRelations[i], path);
-      validateDeletedRelationMap(map, path);
-      try {
-        parsedDeletedRelations.add(DeletedEventRelation.fromJson(map));
-      } catch (_) {
-        invalidBackup(path, '内容无效');
-      }
-    }
-
-    final rawTargets = backupList(data, 'targets', '.targets');
-    checkBackupCount(rawTargets.length, maxBackupEntityCount, '.targets');
-    final parsedTargets = <Target>[];
-    for (var i = 0; i < rawTargets.length; i++) {
-      final path = '.targets[$i]';
-      final map = backupMap(rawTargets[i], path);
-      validateTargetMap(map, path);
-      try {
-        parsedTargets.add(Target.fromJson(map));
-      } catch (_) {
-        invalidBackup(path, '内容无效');
-      }
-    }
-
-    validateDailySlots(rawDailySlots, '.dailySlots');
-    final parsedDailySlots = <String, List<TimeSlot>>{};
-    ScheduleDayStore.decodeInto(
-      parsedDailySlots,
-      rawDailySlots,
-      strict: true,
-    );
-
-    final rawTemplates =
-        backupList(data, 'scheduleTemplates', '.scheduleTemplates');
-    checkBackupCount(
-      rawTemplates.length,
-      maxBackupEntityCount,
-      '.scheduleTemplates',
-    );
-    final parsedTemplates = <ScheduleTemplate>[];
-    for (var i = 0; i < rawTemplates.length; i++) {
-      final path = '.scheduleTemplates[$i]';
-      final map = backupMap(rawTemplates[i], path);
-      validateTemplateMap(map, path);
-      try {
-        parsedTemplates.add(ScheduleTemplate.fromJson(map));
-      } catch (_) {
-        invalidBackup(path, '内容无效');
-      }
-    }
-
-    final parsedIgnored = <String, Set<String>>{};
-    final rawIgnored = data['ignoredCalendarImports'];
-    if (rawIgnored != null) {
-      final ignored = backupMap(rawIgnored, '.ignoredCalendarImports');
-      checkBackupCount(
-        ignored.length,
-        maxBackupDays,
-        '.ignoredCalendarImports',
-      );
-      for (final entry in ignored.entries) {
-        final path = '.ignoredCalendarImports.${entry.key}';
-        final dateKey = validateBackupDateKey(entry.key, path);
-        if (entry.value is! List) invalidBackup(path, '必须是字符串数组');
-        final ids = entry.value as List;
-        checkBackupCount(ids.length, maxBackupCollectionEntries, path);
-        final parsedIds = <String>{};
-        for (var i = 0; i < ids.length; i++) {
-          if (ids[i] is! String) {
-            invalidBackup('$path[$i]', '必须是字符串');
-          }
-          parsedIds.add(ids[i] as String);
-        }
-        parsedIgnored.putIfAbsent(dateKey, () => <String>{}).addAll(parsedIds);
-      }
-    }
-
-    final parsedPending = parseBackupDateList(
-      data,
-      'pendingSyncDates',
-      '.pendingSyncDates',
-    );
-    final parsedGiteePending = parseBackupDateList(
-      data,
-      'pendingGiteeSyncDates',
-      '.pendingGiteeSyncDates',
-    );
-    final parsedGooglePending = parseBackupDateList(
-      data,
-      'pendingGoogleSyncDates',
-      '.pendingGoogleSyncDates',
-    );
-
-    remapCategoryIdsInSlots(parsedDailySlots, categoryIdRemap);
-    remapCategoryIdsInTargets(parsedTargets, categoryIdRemap);
-    remapCategoryIdsInTemplates(parsedTemplates, categoryIdRemap);
-    remapCategoryIdsInDeletedRelations(
-      parsedDeletedRelations,
-      categoryIdRemap,
-    );
-    final hasSplitPendingState = data['pendingGiteeSyncDates'] is List ||
-        data['pendingGoogleSyncDates'] is List;
-    final legacyPendingState = PendingSyncState.fromLegacy(
-      parsedPending,
-      desktop: isDesktopPlatform,
-    );
-
-    return ParsedBackup(
-      exportedAt: exportedAt as String?,
-      rawCategoryCount: rawCategories.length,
-      categories: canonicalCategories,
-      deletedRelations: parsedDeletedRelations,
-      targets: parsedTargets,
-      dailySlots: parsedDailySlots,
-      templates: parsedTemplates,
-      ignoredCalendarImports: parsedIgnored,
-      pendingGiteeOwners: parseBackupGiteeOwners(data),
-      pendingGiteeDates: hasSplitPendingState
-          ? parsedGiteePending
-          : legacyPendingState.giteeDates,
-      pendingGoogleDates: hasSplitPendingState
-          ? parsedGooglePending
-          : legacyPendingState.googleDates,
-    );
-  }
 
   void _applyParsedBackup(ParsedBackup backup) {
     _categories = List<Category>.from(backup.categories);
