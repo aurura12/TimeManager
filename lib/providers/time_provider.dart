@@ -63,9 +63,6 @@ import '../models/google_calendar_user.dart';
 import '../services/app_user_identity_store.dart';
 import '../services/app_identity_service.dart';
 import '../services/sync_status_coordinator.dart';
-import '../services/schedule_search_service.dart';
-import '../services/target_history_service.dart';
-import '../services/target_stats_service.dart';
 import '../utils/schedule_view_dates.dart';
 import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
@@ -74,6 +71,7 @@ import 'controllers/domain_effects.dart';
 import 'controllers/category_controller.dart';
 import 'controllers/template_controller.dart';
 import 'controllers/target_controller.dart';
+import 'controllers/statistics_controller.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -85,7 +83,6 @@ import '../contracts/category_sidebar_view.dart';
 import '../contracts/target_stats_query.dart';
 import '../models/daily_statistics.dart';
 import '../models/event_history_item.dart';
-import '../services/event_history_service.dart';
 import '../services/schedule_statistics_service.dart';
 import '../theme/app_semantic_colors.dart';
 
@@ -235,7 +232,7 @@ class _BackupImportSnapshot {
       calendarDirty: provider._calendarDirty,
       syncDirty: provider._syncDirty,
       categoryExpandDirty: provider._categoryExpandDirty,
-      statisticsCache: provider._statistics.capture(),
+      statisticsCache: provider._stats.captureStatisticsCache(),
       categoriesUserCode: provider._categoriesUserCode,
       targetsUserCode: provider._targetsUserCode,
       hadCategoriesGiteeTimer: provider._categoriesGiteeTimer != null,
@@ -289,7 +286,7 @@ class _BackupImportSnapshot {
     provider._calendarDirty = calendarDirty;
     provider._syncDirty = syncDirty;
     provider._categoryExpandDirty = categoryExpandDirty;
-    provider._statistics.restore(statisticsCache);
+    provider._stats.restoreStatisticsCache(statisticsCache);
     provider._categoriesUserCode = categoriesUserCode;
     provider._targetsUserCode = targetsUserCode;
     provider._invalidateLabelCategoryIdCache();
@@ -1288,6 +1285,7 @@ class TimeProvider
   late final TemplateController _template;
   late final TargetController _target;
 
+
   PendingSyncState get _pendingSyncState => _domain.pending;
   Set<String> get pendingGiteeSyncDates => _pendingSyncState.giteeDates;
   Set<String> get pendingGoogleSyncDates => _pendingSyncState.googleDates;
@@ -1432,44 +1430,11 @@ class TimeProvider
   bool get _syncDirty => _saveTracker.syncDirty;
   set _syncDirty(bool value) => _saveTracker.syncDirty = value;
 
-  // --- 目标统计 ---
-  late final TargetStatsService _targetStats = TargetStatsService(
-    slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
-    recordedDateKeys: () => _days.dateKeys,
-    slotMatchesTarget: slotMatchesTarget,
-  );
+  // --- 目标统计 / 统计 / 搜索 ---
+  late final StatisticsController _stats;
 
   @override
-  int get targetStatsRevision => _targetStats.revision;
-
-  late final TargetHistoryService _targetHistory = TargetHistoryService(
-    slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
-    recordedDateKeys: () => _days.dateKeys,
-    slotMatchesTarget: slotMatchesTarget,
-  );
-
-  late final ScheduleSearchService _search = ScheduleSearchService(
-    slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
-    recordedDateKeys: () => _days.dateKeys,
-    findCategoryById: findCategoryById,
-  );
-
-  // --- 统计 ---
-  late final ScheduleStatisticsService _statistics = ScheduleStatisticsService(
-    slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
-    recordedDateKeys: () => _days.dateKeys,
-    categories: () => _categories,
-    deletedRelations: () => _effectiveDeletedRelations(),
-  );
-
-  late final EventHistoryService _eventHistory = EventHistoryService(
-    slotsOnDate: (dateKey) => _days[dateKey] ?? const <TimeSlot>[],
-    dateKeys: () => _days.dateKeys,
-    categories: () => _categories,
-    deletedRelations: () => _effectiveDeletedRelations(),
-    isDeletedEventName: isDeletedEventName,
-  );
-
+  int get targetStatsRevision => _stats.targetStatsRevision;
 
   /// 同步过程对外的状态与进度播报。
   late final ScheduleSyncReporter _reporter;
@@ -1587,11 +1552,17 @@ class TimeProvider
       markTargetsPending: _markTargetsGiteePending,
       saveNow: _saveData,
       reportError: _recordAppError,
+      findCategoryById: (id) => _category.findCategoryById(id),
+      effectiveDeletedRelations: () => _category.effectiveDeletedRelations(),
+      isDeletedEventName: (eventName) =>
+          _category.isDeletedEventName(eventName),
+      slotMatchesTarget: slotMatchesTarget,
       scheduleSave: () => _saveData(),
     );
     _category = CategoryController(state: _domain, effects: _effects);
     _template = TemplateController(state: _domain, effects: _effects);
     _target = TargetController(state: _domain, effects: _effects);
+    _stats = StatisticsController(state: _domain, effects: _effects);
     // 过渡期：任何域变化仍要让旧的 TimeProvider 监听者重建。
     _category.addListener(notifyListeners);
     _template.addListener(notifyListeners);
@@ -2331,7 +2302,7 @@ class TimeProvider
     );
     if (outcome != ScheduleToggleOutcome.changed) return;
     _markSlotsDirty(dateKey);
-    _targetStats.invalidateDate(dateKey);
+    _stats.invalidateTargetDate(dateKey);
     _markPendingSync(dateKey);
     _scheduleDataSave();
     notifyListeners();
@@ -2346,7 +2317,7 @@ class TimeProvider
     // 日历块不写墓碑（其显示由 Google pull + 忽略列表管理）
     _editor.clearRecorded(daySlots, now: DateTime.now());
     _markSlotsDirty(dateKey);
-    _targetStats.invalidateDate(dateKey);
+    _stats.invalidateTargetDate(dateKey);
     _markPendingSync();
     _scheduleDataSave();
     notifyListeners();
@@ -2414,7 +2385,7 @@ class TimeProvider
   /// 把撤销 / 重做算出的槽位表换回存储并走完整生效链路。
   void _applyRestoredSlots(String dateKey, List<TimeSlot> restored) {
     _days[dateKey] = restored;
-    _targetStats.invalidateDate(dateKey);
+    _stats.invalidateTargetDate(dateKey);
     _markSlotsDirty(dateKey);
     _markPendingSync(dateKey);
     _scheduleDataSave();
@@ -2445,7 +2416,7 @@ class TimeProvider
       now: DateTime.now(),
     );
     _markSlotsDirty(dateKey);
-    _targetStats.invalidateDate(dateKey);
+    _stats.invalidateTargetDate(dateKey);
     // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
     if (date == null || dateKey == _getDateKey(_currentDate)) {
       _markPendingSync();
@@ -2476,7 +2447,7 @@ class TimeProvider
     _editor.applyResize(daySlots, request, plan, now: DateTime.now());
 
     _markSlotsDirty(dateKey);
-    _targetStats.invalidateDate(dateKey);
+    _stats.invalidateTargetDate(dateKey);
     if (dateKey == _getDateKey(_currentDate)) {
       _markPendingSync();
       _scheduleCalendarSync();
@@ -2638,7 +2609,7 @@ class TimeProvider
   /// 统计结果以 `目标id_日期` 为缓存键，目标结构一变，此前缓存的所有日期都
   /// 不再可靠，因此这里必须整体失效（只改某天的时间块走 invalidateDate 即可）。
   void _invalidateTargetStats() {
-    _targetStats.invalidate();
+    _stats.invalidateTargetStats();
   }
 
   Timer? _scheduleGiteeTimer;
@@ -2943,7 +2914,7 @@ class TimeProvider
         final daySlots = _days.ensure(apply.dateKey);
         ScheduleDayStore.applyEntries(daySlots, apply.entries);
         _markSlotsDirty(apply.dateKey);
-        _targetStats.invalidateDate(apply.dateKey);
+        _stats.invalidateTargetDate(apply.dateKey);
         _markFeishuPendingAfterRemoteApply(apply.dateKey);
       }
       for (final dateKey in plan.clearPendingDates) {
@@ -3329,7 +3300,7 @@ class TimeProvider
         // 远端有本地缺失的新内容：仍同步回本地。
         ScheduleDayStore.applyEntries(slots, finalEntries);
         _markSlotsDirty(dateKey);
-        _targetStats.invalidateDate(dateKey);
+        _stats.invalidateTargetDate(dateKey);
         final saved = await _saveData();
         if (!_canContinueScheduleSync(userCode) || !saved) return false;
         notifyListeners();
@@ -3400,7 +3371,7 @@ class TimeProvider
     );
     ScheduleDayStore.applyEntries(slots, finalEntries);
     _markSlotsDirty(dateKey);
-    _targetStats.invalidateDate(dateKey);
+    _stats.invalidateTargetDate(dateKey);
     final saved = await _saveData();
     if (!_canContinueScheduleSync(userCode) || !saved) return false;
     notifyListeners();
@@ -4098,7 +4069,7 @@ class TimeProvider
       _slotsDirty.clear();
       _slotsRevision++;
       _syncDirty = false;
-      _targetStats.invalidate();
+      _stats.invalidateTargetStats();
       _invalidateStatisticsCache();
       notifyListeners();
       // 覆盖后本地 == 远端，重建同步基线，免得下一轮轮询又把这些天重新下载一遍。
@@ -4244,7 +4215,7 @@ class TimeProvider
       return (success: true, changed: false, sha: result.sha);
     }
     _markSlotsDirty(dateKey);
-    _targetStats.invalidateDate(dateKey);
+    _stats.invalidateTargetDate(dateKey);
     _markFeishuPendingAfterRemoteApply(dateKey);
     _appLogService.info(
       '日程拉取成功：$dateKey（远端 ${result.remoteEntryCount} 条，合并后 ${result.mergedEntries.length} 条）',
@@ -6350,7 +6321,7 @@ class TimeProvider
     } else {
       _editor.clearSlotAt(daySlots, index, markDeleted: true);
       _markSlotsDirty(dateKey);
-      _targetStats.invalidateDate(dateKey);
+      _stats.invalidateTargetDate(dateKey);
       // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
       if (date == null || dateKey == _getDateKey(_currentDate)) {
         _markPendingSync();
@@ -6402,7 +6373,7 @@ class TimeProvider
 
     _markSlotsDirty(dateKey); // 标记当前日期为脏
     _calendarDirty = true; // 忽略列表也变了
-    _targetStats.invalidateDate(dateKey); // 失效该日期的缓存
+    _stats.invalidateTargetDate(dateKey); // 失效该日期的缓存
     if (!_isDisposed) {
       notifyListeners();
     }
@@ -6577,7 +6548,7 @@ class TimeProvider
         isIgnored: (block) => _isCalendarBlockIgnored(dateKey, block),
       );
       _markSlotsDirty(dateKey);
-      _targetStats.invalidateDate(dateKey); // 失效该日期的缓存
+      _stats.invalidateTargetDate(dateKey); // 失效该日期的缓存
       final saved = await _saveData();
       if (_isDisposed ||
           _initializationFailed ||
@@ -6621,7 +6592,7 @@ class TimeProvider
     );
 
     _markSlotsDirty(dateKey);
-    _targetStats.invalidateDate(dateKey);
+    _stats.invalidateTargetDate(dateKey);
     _markPendingSync();
     _scheduleDataSave();
     notifyListeners();
@@ -6737,7 +6708,7 @@ class TimeProvider
     for (final dateKey in _days.renameCategoryLabels(categoryId, renames)) {
       _editor.bumpEditVersion(dateKey);
       _markSlotsDirty(dateKey);
-      _targetStats.invalidateDate(dateKey);
+      _stats.invalidateTargetDate(dateKey);
       _markPendingSync(dateKey);
     }
 
@@ -6762,7 +6733,7 @@ class TimeProvider
       _markTargetsGiteePending();
     }
     _markTemplatesChanged();
-    _targetStats.invalidate();
+    _stats.invalidateTargetStats();
     _invalidateLabelCategoryIdCache();
   }
 
@@ -6909,9 +6880,6 @@ class TimeProvider
   List<DeletedEventRelation> get deletedEventRelations =>
       List.unmodifiable(_domain.deletedRelations);
 
-  List<DeletedEventRelation> _effectiveDeletedRelations() =>
-      _category.effectiveDeletedRelations();
-
   bool isDeletedEventName(String eventName) =>
       _category.isDeletedEventName(eventName);
 
@@ -6963,7 +6931,7 @@ class TimeProvider
     if (expandStatesChanged) _categoryExpandDirty = true;
     if (slotsChanged || targetsChanged) {
       // 分类归属变化会改变"某目标在某天的完成量"，统计缓存必须整表失效。
-      _targetStats.invalidate();
+      _stats.invalidateTargetStats();
     }
     if (slotsChanged ||
         targetsChanged ||
@@ -6995,7 +6963,7 @@ class TimeProvider
   // --- 数据持久化逻辑 ---
 
   void _invalidateStatisticsCache({String? dateKey}) {
-    _statistics.invalidate(dateKey: dateKey);
+    _stats.invalidateStatistics(dateKey: dateKey);
   }
 
   void _scheduleDataSave() {
@@ -7378,7 +7346,7 @@ class TimeProvider
       _markTemplatesChanged();
       _calendarDirty = true;
       _syncDirty = true;
-      _targetStats.invalidate();
+      _stats.invalidateTargetStats();
       final saved = await _saveData();
       if (!saved) {
         throw StateError('备份导入保存失败，已保留原有数据');
@@ -7822,56 +7790,49 @@ class TimeProvider
   void reorderTargets(int oldIndex, int newIndex) =>
       _target.reorderTargets(oldIndex, newIndex);
 
-  /// 时长以小时计，次数按连续的匹配时间块计；缓存随日期编辑失效。
+  /// 目标进度/历史、统计、事件历史与搜索全部委托只读控制器。
   @override
   double getTargetValueOnDate(Target target, DateTime date) =>
-      _targetStats.valueOnDate(target, date);
+      _stats.getTargetValueOnDate(target, date);
 
   int? getTargetFirstMinute(Target target, DateTime date) =>
-      _targetStats.firstMinute(target, date);
+      _stats.getTargetFirstMinute(target, date);
 
   /// 时间点使用有效区间内的首次记录，兼容旧版少于/超过条件。
   TimePointStatus getTimePointStatus(Target target, DateTime date) =>
-      _targetStats.timePointStatus(target, date);
+      _stats.getTimePointStatus(target, date);
 
   /// 卡片与日期明细共用完整周期的进度。
   @override
   TargetProgress getTargetProgress(Target target,
           {DateTime? date, DateTime? now}) =>
-      _targetStats.progress(target, date: date, now: now);
+      _stats.getTargetProgress(target, date: date, now: now);
 
   /// 多日目标的日期格只显示当天记录；每日目标才显示当天的达标状态。
   @override
   TargetProgress getTargetDayProgress(Target target, DateTime date,
           {DateTime? now}) =>
-      _targetStats.dayProgress(target, date, now: now);
+      _stats.getTargetDayProgress(target, date, now: now);
 
   /// 已记录周期中的达标率；等于/少于目标只统计已经结束的周期。
   @override
   double getTargetAchievementRate(Target target, DateTime start, DateTime end,
           {DateTime? now}) =>
-      _targetStats.achievementRate(target, start, end, now: now);
+      _stats.getTargetAchievementRate(target, start, end, now: now);
 
   int getTargetPersistenceDays(Target target) =>
-      _targetStats.persistenceDays(target);
+      _stats.getTargetPersistenceDays(target);
 
-  // 获取目标的历史记录，合并连续时间块
   Map<String, List<String>> getTargetHistory(Target target) =>
-      _targetHistory.build(target);
+      _stats.getTargetHistory(target);
 
-  // 兼容旧调用方，所有端的数值与状态统一走相同周期解析。
   double calculateTargetProgress(Target target) =>
-      _targetStats.progress(target).value;
+      _stats.calculateTargetProgress(target);
 
-  /// 按日期升序返回每日总时长与不同事件数，供趋势图复用独立缓存。
   List<DailyStatistics> getDailyStatistics(DateTime start, DateTime end) =>
-      _statistics.daily(start, end);
+      _stats.getDailyStatistics(start, end);
 
-  /// 最早有「已记录且带事件名」槽位的自然日；没有任何记录时返回 null。
-  ///
-  /// 「总览」统计用它做区间起点，避免把某个年份写死成全部历史。
-  /// 口径与 [_addDayStatistics] 一致：删除墓碑（recorded=false）和空白天不算。
-  DateTime? get earliestRecordedDay => _days.earliestRecordedDay();
+  DateTime? get earliestRecordedDay => _stats.earliestRecordedDay;
 
   @visibleForTesting
   static DateTime? earliestRecordedDayOf(
@@ -7880,29 +7841,28 @@ class TimeProvider
       ScheduleDayStore.earliestRecordedDayIn(dailySlots);
 
   Map<String, double> getStatistics(DateTime start, DateTime end) =>
-      _statistics.totals(start, end);
+      _stats.getStatistics(start, end);
 
   Map<String, double> getParentStatistics(DateTime start, DateTime end,
           {bool includeDeleted = true}) =>
-      _statistics.parentTotals(start, end, includeDeleted: includeDeleted);
+      _stats.getParentStatistics(start, end, includeDeleted: includeDeleted);
 
   Set<String> getTemporaryLabels([DateTime? start, DateTime? end]) =>
-      _statistics.temporaryLabels(start, end);
+      _stats.getTemporaryLabels(start, end);
 
   Map<String, double> getStatisticsWithTemporaryGrouped(
           DateTime start, DateTime end,
           {bool groupDeleted = true, bool includeDeleted = true}) =>
-      _statistics.totalsWithTemporaryGrouped(start, end,
+      _stats.getStatisticsWithTemporaryGrouped(start, end,
           groupDeleted: groupDeleted, includeDeleted: includeDeleted);
 
-  /// 统计每个事件在日期范围内出现的连续块次数（用于词云权重）
   Map<String, int> getEventOccurrenceCounts(DateTime start, DateTime end) =>
-      _statistics.occurrenceCounts(start, end);
+      _stats.getEventOccurrenceCounts(start, end);
 
   Map<String, List<EventHistoryItem>> getEventHistory(
           String eventName, int tabIndex,
           {bool groupDeleted = true, bool includeDeleted = true}) =>
-      _eventHistory.build(
+      _stats.getEventHistory(
         eventName,
         tabIndex,
         groupDeleted: groupDeleted,
@@ -7911,31 +7871,14 @@ class TimeProvider
 
   Category? findCategoryById(String? id) => _category.findCategoryById(id);
 
-  /// 可搜索的事件名称：分类、子分类及历史记录中出现过的 label
-  List<String> getSearchableLabels() {
-    final labels = <String>{};
-    for (final cat in _categories) {
-      labels.add(cat.name);
-      labels.addAll(cat.subCategories);
-    }
-    for (final daySlots in _days.days) {
-      for (final slot in daySlots) {
-        if (slot.recorded && slot.label != null && slot.label!.isNotEmpty) {
-          labels.add(slot.label!);
-        }
-      }
-    }
-    final list = labels.toList()..sort();
-    return list;
-  }
+  List<String> getSearchableLabels() => _stats.getSearchableLabels();
 
-  /// 按关键词搜索历史记录，结果按日期倒序
   List<SearchRecordGroup> searchRecords(
     String query, {
     DateTime? startDate,
     DateTime? endDate,
   }) =>
-      _search.searchRecords(
+      _stats.searchRecords(
         query,
         startDate: startDate,
         endDate: endDate,

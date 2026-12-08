@@ -45,6 +45,10 @@ ScheduleDomainEffects _effects(
         log.add('apply:${entries.length}:${mode.name}');
         applyEntries?.call(entries, mode);
       },
+      findCategoryById: (_) => null,
+      effectiveDeletedRelations: () => const [],
+      isDeletedEventName: (_) => false,
+      slotMatchesTarget: (_, __) => false,
       markTargetsPending: () {},
       saveNow: () async => true,
       reportError: (_, __, ___) {},

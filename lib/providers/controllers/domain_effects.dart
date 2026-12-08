@@ -1,5 +1,8 @@
+import '../../models/category.dart';
+import '../../models/deleted_event_relation.dart';
 import '../../models/deleted_snapshots.dart';
 import '../../models/schedule_template.dart';
+import '../../models/target.dart';
 import '../../models/time_slot.dart';
 
 /// 域 controller 需要的跨域副作用与门禁。
@@ -24,6 +27,10 @@ class ScheduleDomainEffects {
     required this.currentSlots,
     required this.applySlotEntries,
     required this.markTargetsPending,
+    required this.findCategoryById,
+    required this.effectiveDeletedRelations,
+    required this.isDeletedEventName,
+    required this.slotMatchesTarget,
     required this.saveNow,
     required this.reportError,
     required this.scheduleSave,
@@ -88,6 +95,18 @@ class ScheduleDomainEffects {
 
   /// 目标需要推到 Gitee。
   final void Function() markTargetsPending;
+
+  /// 只读：按 id 找分类。
+  final Category? Function(String? id) findCategoryById;
+
+  /// 只读：当前仍然生效的删除关系。
+  final List<DeletedEventRelation> Function() effectiveDeletedRelations;
+
+  /// 只读：事件名是否已被删除。
+  final bool Function(String eventName) isDeletedEventName;
+
+  /// 只读：时间块是否计入某个目标。
+  final bool Function(TimeSlot slot, Target target) slotMatchesTarget;
 
   /// 立即落盘并等待结果；失败时调用方负责回滚。
   final Future<bool> Function() saveNow;
