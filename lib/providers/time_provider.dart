@@ -53,7 +53,6 @@ import '../services/schedule_loader.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
 import '../services/schedule_sync_reporter.dart';
-import '../services/schedule_sync_baseline.dart';
 import '../models/diary_kind.dart';
 import '../services/app_identity_service.dart';
 import '../services/sync_status_coordinator.dart';
@@ -73,6 +72,7 @@ import 'sync_coordinator.dart';
 import 'google_calendar_sync_coordinator.dart';
 import 'gitee_schedule_push_coordinator.dart';
 import 'gitee_schedule_batch_coordinator.dart';
+import 'gitee_schedule_overwrite_coordinator.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -419,7 +419,7 @@ class TimeProvider
   final void Function(String key)? _scheduleSnapshotWriteObserver;
   final void Function(String phase)? _scheduleSnapshotJournalPhaseObserver;
   final Future<bool> Function()? _scheduleSnapshotJournalRemoveOverride;
-  String? _lastScheduleOverwriteFailure;
+  String? get _lastScheduleOverwriteFailure => _giteeOverwrite.lastFailure;
   String? get lastScheduleOverwriteFailure => _lastScheduleOverwriteFailure;
   /// 覆盖日志的清理欠账由事务服务持有，Provider 只沿用原有字段名读写。
   bool get _scheduleOverwriteJournalCleanupPending =>
@@ -696,6 +696,9 @@ class TimeProvider
   Future<void> pullAllSchedulesFromGitee() =>
       _giteeBatch.pullAllSchedulesFromGitee();
 
+  Future<bool> overwriteAllSchedulesFromGitee() =>
+      _giteeOverwrite.overwriteAllSchedulesFromGitee();
+
   bool get canSyncToCalendar => _googleSync.canSyncToCalendar;
 
   void _scheduleCalendarSync() => _googleSync.scheduleCalendarSync();
@@ -815,7 +818,9 @@ class TimeProvider
   bool get isTimeBlockReminderSourceReady =>
       _isScheduleIdentityReady && !_remoteViewEnabled;
   final Map<String, String> _remoteViewBackup = {}; // dateKey → 本地 JSON 快照
-  int _schedulePullRevision = 0;
+  int get _schedulePullRevision => _giteeOverwrite.pullRevision;
+  set _schedulePullRevision(int value) =>
+      _giteeOverwrite.pullRevision = value;
   // Remote view has asynchronous save/pull phases. Claim this lock before
   // the first await so overwrite cannot pass its entry check while a toggle
   // is paused and later clear/restore the schedule behind the overwrite.
@@ -1522,6 +1527,83 @@ class TimeProvider
             (snapshot as _BackupImportSnapshot).restore(this),
       ),
     );
+    _giteeOverwrite = GiteeScheduleOverwriteCoordinator(
+      effects: GiteeScheduleOverwriteEffects(
+        isDisposed: () => _isDisposed,
+        initialLoadFinished: () => _isInitialLoadFinished,
+        scheduleUserLoadFinished: () => _scheduleUserLoadFinished,
+        initializationFailed: () => _initializationFailed,
+        initializationFailureMessage: () => _initializationFailureMessage,
+        overwriteJournalCleanupPending: () =>
+            _scheduleOverwriteJournalCleanupPending,
+        remoteViewEnabled: () => _remoteViewEnabled,
+        remoteViewTransitionInProgress: () =>
+            _remoteViewTransitionInProgress,
+        hasSelectedScheduleUser: () => _hasSelectedScheduleUser,
+        identityMutationInProgress: () => _scheduleIdentityMutationInProgress,
+        isScheduleIdentityReady: () => _isScheduleIdentityReady,
+        scheduleGiteeSyncing: () => _scheduleGiteeSyncing,
+        scheduleSyncChecking: () => _scheduleSyncChecking,
+        allScheduleSyncing: () => _allScheduleSyncing,
+        allSchedulePulling: () => _allSchedulePulling,
+        googleSyncing: () => _isSyncing,
+        googlePullsInProgress: () => _googleCalendarPullsInProgress,
+        scheduleUserCode: () => _scheduleUser.code,
+        slotsRevision: () => _slotsRevision,
+        setSlotsRevision: (value) => _slotsRevision = value,
+        setOverwriteCleanupInProgress: (value) =>
+            _scheduleOverwriteCleanupInProgress = value,
+        incrementGoogleSyncGeneration: () => _googleSyncGeneration++,
+        cancelGiteeTimer: () {
+          _scheduleGiteeTimer?.cancel();
+          _scheduleGiteeTimer = null;
+        },
+        cancelGoogleDebounce: () {
+          _debounceTimer?.cancel();
+          _debounceTimer = null;
+        },
+        saveWithSnapshot: (
+          dailySlots,
+          giteePendingDates,
+          googlePendingDates,
+          isStillValid,
+        ) =>
+            _saveData(
+          snapshot: _ScheduleSaveSnapshot(
+            dailySlots: dailySlots,
+            giteePendingDates: giteePendingDates,
+            googlePendingDates: googlePendingDates,
+            isStillValid: isStillValid,
+          ),
+        ),
+        saveData: _saveData,
+        cancelSaveDebounce: _saveCoordinator.cancelDebounce,
+        markSaveDeferred: _saveCoordinator.markDeferred,
+        consumeSaveDeferred: _saveCoordinator.consumeDeferred,
+        clearPendingState: () {
+          _editor.clearHistory();
+          _pendingSyncState.replace();
+          _pendingGiteeOwnerByDate.clear();
+          _pendingScheduleGiteeDateKeys.clear();
+          _scheduleGiteeDateRevisions.clear();
+          _allSlotsDirty = false;
+          _slotsDirty.clear();
+          _syncDirty = false;
+        },
+        clearStatsCache: () {
+          _stats.invalidateTargetStats();
+          _invalidateStatisticsCache();
+        },
+        journalPhaseObserver: _scheduleSnapshotJournalPhaseObserver,
+        reportError: _recordAppError,
+        notify: notifyListeners,
+      ),
+      days: _days,
+      reporter: _reporter,
+      log: _appLogService,
+      dependencies: _scheduleSyncDependencies,
+      journal: _overwriteJournal,
+    );
     _lastKnownToday = localDayOf(_currentDate);
     _feishuQueue = FeishuSyncQueue(
       pusher: _feishuSyncService,
@@ -2183,6 +2265,7 @@ class TimeProvider
   /// Gitee 日程推送队列由协调器持有，门面保留同名桥接给检查/拉取侧与身份切换。
   late final GiteeSchedulePushCoordinator _giteePush;
   late final GiteeScheduleBatchCoordinator _giteeBatch;
+  late final GiteeScheduleOverwriteCoordinator _giteeOverwrite;
   Timer? get _scheduleGiteeTimer => _giteePush.timer;
   set _scheduleGiteeTimer(Timer? value) => _giteePush.timer = value;
   bool get _scheduleGiteeSyncing => _giteePush.syncing;
@@ -2208,8 +2291,12 @@ class TimeProvider
   /// 没有记录的日期（旧版本数据、备份导入、迁移残留）视为"归属未知"，
   /// 一律不自动补推（fail-closed）。
   Map<String, Set<String>> get _pendingGiteeOwnerByDate => _giteePush.owners;
-  bool _scheduleOverwriteInProgress = false;
-  int _scheduleMergePullsInProgress = 0;
+  bool get _scheduleOverwriteInProgress =>
+      _giteeOverwrite.overwriteInProgress;
+  int get _scheduleMergePullsInProgress =>
+      _giteeOverwrite.mergePullsInProgress;
+  set _scheduleMergePullsInProgress(int value) =>
+      _giteeOverwrite.mergePullsInProgress = value;
   int get _googleCalendarPullsInProgress => _googleSync.pullsInProgress;
   Set<String> get _pendingScheduleGiteeDateKeys => _giteePush.pendingDates;
   Map<String, int> get _scheduleGiteeDateRevisions => _giteePush.revisions;
@@ -2283,351 +2370,6 @@ class TimeProvider
 
   /// 全量同步所有日期的日程到 Gitee
 
-  Future<bool> overwriteAllSchedulesFromGitee() async {
-    if (_isDisposed) return false;
-    _lastScheduleOverwriteFailure = null;
-    if (!_isInitialLoadFinished) {
-      return _rejectScheduleOverwrite('覆盖拉取未开始：本地日程仍在加载');
-    }
-    if (!_scheduleUserLoadFinished) {
-      return _rejectScheduleOverwrite('覆盖拉取未开始：日程身份仍在加载');
-    }
-    if (_initializationFailed) {
-      return _rejectScheduleOverwrite(
-        _initializationFailureMessage ?? '覆盖拉取未开始：本地日程恢复失败',
-      );
-    }
-    if (_scheduleOverwriteJournalCleanupPending) {
-      return _rejectScheduleOverwrite('覆盖拉取未开始：上一次提交清理尚未完成');
-    }
-    if (_remoteViewEnabled) {
-      return _rejectScheduleOverwrite('覆盖拉取未开始：当前正在查看对方日程');
-    }
-    if (_remoteViewTransitionInProgress) {
-      return _rejectScheduleOverwrite('覆盖拉取未开始：远程视图切换进行中');
-    }
-    if (!_hasSelectedScheduleUser) {
-      return _rejectScheduleOverwrite('覆盖拉取未开始：请先选择身份');
-    }
-    if (_scheduleIdentityMutationInProgress) {
-      return _rejectScheduleOverwrite('覆盖拉取未开始：身份切换进行中');
-    }
-    if (_scheduleOverwriteInProgress ||
-        _scheduleGiteeSyncing ||
-        _scheduleSyncChecking ||
-        _allScheduleSyncing ||
-        _allSchedulePulling ||
-        _isSyncing ||
-        _scheduleMergePullsInProgress > 0 ||
-        _googleCalendarPullsInProgress > 0) {
-      return _rejectScheduleOverwrite('覆盖拉取未开始：已有日程同步任务');
-    }
-
-    final selectedUserCode = _scheduleUser.code;
-    _scheduleOverwriteInProgress = true;
-    // 覆盖成功后时间块已落盘；失败时仍须保存覆盖前尚未落盘的编辑。
-    if (_saveCoordinator.cancelDebounce()) {
-      _saveCoordinator.markDeferred();
-    }
-    _appLogService.info(
-      '覆盖拉取开始（身份 $selectedUserCode）',
-      source: 'schedule_sync',
-    );
-    _reporter.startProgress('覆盖拉取：准备读取远端文件');
-    _googleSyncGeneration++;
-    _scheduleGiteeTimer?.cancel();
-    _scheduleGiteeTimer = null;
-    _debounceTimer?.cancel();
-    _debounceTimer = null;
-    final startSlotsRevision = _slotsRevision;
-
-    bool overwriteIsStillValid() =>
-        _isScheduleIdentityReady &&
-        !_initializationFailed &&
-        !_scheduleOverwriteJournalCleanupPending &&
-        !_scheduleIdentityMutationInProgress &&
-        !_remoteViewTransitionInProgress &&
-        _hasSelectedScheduleUser &&
-        _scheduleUser.code == selectedUserCode;
-    var succeeded = false;
-
-    try {
-      _reporter.addScheduleStatus('覆盖拉取中...');
-      final token = await _scheduleSyncDependencies.loadToken();
-      if (!overwriteIsStillValid() || token == null || token.isEmpty) {
-        _lastScheduleOverwriteFailure = '覆盖拉取未开始或失败，请稍后重试';
-        _appLogService.warning('覆盖拉取失败：未配置同步 Token', source: 'schedule_sync');
-        _reporter.failProgress('覆盖拉取失败：未配置同步 Token');
-        return false;
-      }
-
-      _reporter.setProgress(
-        message: '覆盖拉取：正在读取远端文件列表',
-        completed: 0,
-        total: 0,
-      );
-      final listResult = await _scheduleSyncDependencies.listPaths(
-        token: token,
-        userCode: selectedUserCode,
-      );
-      if (!overwriteIsStillValid() || !listResult.success) {
-        final message = listResult.error ?? '读取远端日程列表失败';
-        _appLogService.warning('覆盖拉取失败：$message', source: 'schedule_sync');
-        _reporter.failProgress('覆盖拉取失败：$message');
-        return false;
-      }
-
-      final canonicalPaths = listResult.pathShaMap.keys.where((path) {
-        return ScheduleOverwriteSnapshot.isCanonicalSchedulePath(
-          path,
-          userCode: selectedUserCode,
-        );
-      }).toList()
-        ..sort();
-
-      _appLogService.info(
-        '覆盖拉取远端文件列表完成：${canonicalPaths.length} 个文件',
-        source: 'schedule_sync',
-      );
-      _reporter.setProgress(
-        message: '覆盖拉取：准备拉取 ${canonicalPaths.length} 天日程',
-        completed: 0,
-        total: canonicalPaths.length,
-      );
-
-      final contentsByPath = <String, String>{};
-      for (var index = 0; index < canonicalPaths.length; index++) {
-        final path = canonicalPaths[index];
-        final dateKey = ScheduleOverwriteSnapshot.dateKeyFromCanonicalPath(
-          path,
-          userCode: selectedUserCode,
-        );
-        if (dateKey == null) continue;
-        if (!overwriteIsStillValid()) return false;
-        _reporter.setProgress(
-          message: '覆盖拉取：正在拉取日程 ${index + 1}/${canonicalPaths.length}',
-          completed: index,
-          total: canonicalPaths.length,
-        );
-        final pullResult = await _scheduleSyncDependencies.pullDay(
-          token: token,
-          dateKey: dateKey,
-          userCode: selectedUserCode,
-        );
-        if (!overwriteIsStillValid() ||
-            !pullResult.success ||
-            pullResult.content == null ||
-            pullResult.content!.trim().isEmpty ||
-            pullResult.sha == null ||
-            pullResult.sha != listResult.pathShaMap[path]) {
-          final reason = pullResult.error ??
-              (pullResult.sha != listResult.pathShaMap[path]
-                  ? '远端文件版本发生变化'
-                  : '远端文件内容无效');
-          _appLogService.warning(
-            '覆盖拉取失败：$dateKey，$reason',
-            source: 'schedule_sync',
-          );
-          _reporter.failProgress(
-            '覆盖拉取失败：第 ${index + 1}/${canonicalPaths.length} 天，$reason',
-            completed: index,
-            total: canonicalPaths.length,
-          );
-          return false;
-        }
-        contentsByPath[path] = pullResult.content!;
-        _appLogService.info(
-          '覆盖拉取远端日程成功：$dateKey（${index + 1}/${canonicalPaths.length}）',
-          source: 'schedule_sync',
-        );
-        _reporter.setProgress(
-          message: '覆盖拉取：已拉取日程 ${index + 1}/${canonicalPaths.length}',
-          completed: index + 1,
-          total: canonicalPaths.length,
-        );
-      }
-
-      _reporter.setProgress(
-        message: '覆盖拉取：正在校验远端日程快照',
-        completed: canonicalPaths.length,
-        total: canonicalPaths.length,
-      );
-      final snapshot = ScheduleOverwriteSnapshot.fromRemoteFiles(
-        userCode: selectedUserCode,
-        contentsByPath: contentsByPath,
-      );
-      if (!snapshot.isValid) {
-        _appLogService.warning('覆盖拉取失败：远端日程快照校验失败', source: 'schedule_sync');
-        _reporter.failProgress(
-          '覆盖拉取失败：远端日程快照校验失败',
-          completed: canonicalPaths.length,
-          total: canonicalPaths.length,
-        );
-        return false;
-      }
-
-      if (!overwriteIsStillValid() || _slotsRevision != startSlotsRevision) {
-        return false;
-      }
-
-      final nextDailySlots = <String, List<TimeSlot>>{};
-      for (final entry in snapshot.entriesByDate.entries) {
-        final daySlots = _generateInitialSlots();
-        ScheduleDayStore.applyEntries(daySlots, entry.value);
-        nextDailySlots[entry.key] = daySlots;
-      }
-
-      _reporter.setProgress(
-        message: '覆盖拉取：正在保存到本地',
-        completed: canonicalPaths.length,
-        total: canonicalPaths.length,
-      );
-      // 持久化先于内存提交。SharedPreferences 的 set* 会返回 false，
-      // 因此这里失败时尚未碰触 slots、撤销栈或待同步状态。
-      final persisted = await _saveData(
-        snapshot: _ScheduleSaveSnapshot(
-          dailySlots: nextDailySlots,
-          giteePendingDates: const {},
-          googlePendingDates: const {},
-          isStillValid: () =>
-              overwriteIsStillValid() && _slotsRevision == startSlotsRevision,
-        ),
-      );
-      // _saveData may have waited behind an earlier save.  The state that
-      // made this snapshot valid must therefore be checked again after its
-      // final asynchronous write and before changing provider memory.
-      if (!persisted ||
-          !overwriteIsStillValid() ||
-          _slotsRevision != startSlotsRevision) {
-        if (persisted) await _overwriteJournal.rollbackCommitted();
-        _reporter.failProgress(
-          '覆盖拉取失败：本地保存未完成',
-          completed: canonicalPaths.length,
-          total: canonicalPaths.length,
-        );
-        return false;
-      }
-
-      // The committed journal is still present.  Give the final identity /
-      // revision guard one last observable phase before publishing memory and
-      // allowing cleanup.  A test can inject a real identity or edit here;
-      // production has no await between this guard and memory publication.
-      try {
-        _scheduleSnapshotJournalPhaseObserver?.call('before_remove');
-      } catch (e, stackTrace) {
-        debugPrint('覆盖快照提交阶段失败: $e');
-        _recordAppError('覆盖快照提交阶段失败', e, stackTrace);
-        await _overwriteJournal.rollbackCommitted();
-        return false;
-      }
-      if (!overwriteIsStillValid() || _slotsRevision != startSlotsRevision) {
-        await _overwriteJournal.rollbackCommitted();
-        return false;
-      }
-
-      // Cleanup is part of the overwrite transaction.  Set its lock before
-      // publishing memory so synchronous listeners cannot start a mutation
-      // between the commit and journal removal.
-      _scheduleOverwriteCleanupInProgress = true;
-      _days.replaceAll(nextDailySlots);
-      _editor.clearHistory();
-      _pendingSyncState.replace();
-      _pendingGiteeOwnerByDate.clear();
-      _pendingScheduleGiteeDateKeys.clear();
-      _scheduleGiteeDateRevisions.clear();
-      // 快照已一次性持久化；状态保持为干净，避免后续保存覆写它。
-      _allSlotsDirty = false;
-      _slotsDirty.clear();
-      _slotsRevision++;
-      _syncDirty = false;
-      _stats.invalidateTargetStats();
-      _invalidateStatisticsCache();
-      notifyListeners();
-      // 覆盖后本地 == 远端，重建同步基线，免得下一轮轮询又把这些天重新下载一遍。
-      await rebuildScheduleBaselineAfterOverwrite(
-        userCode: selectedUserCode,
-        pathShaMap: listResult.pathShaMap,
-        localEntriesByDate: _days.encodedDays(),
-      );
-      if (_isDisposed) return false;
-      // Removal is cleanup only. If the platform reports a failed/ambiguous
-      // remove, _finalize... deliberately retains the committed journal; the
-      // next startup will verify the new snapshot and retry cleanup instead of
-      // rolling it back.
-      final committedSlotsRevision = _slotsRevision;
-      bool finalized;
-      try {
-        finalized = await _overwriteJournal.finalize(
-          isStillValid: () =>
-              overwriteIsStillValid() &&
-              _slotsRevision == committedSlotsRevision,
-        );
-      } finally {
-        _scheduleOverwriteCleanupInProgress = false;
-      }
-      if (_isDisposed) return false;
-      if (!finalized) {
-        _lastScheduleOverwriteFailure = _scheduleOverwriteJournalCleanupPending
-            ? '覆盖拉取已写入，但提交日志清理未完成，请稍后重试'
-            : '覆盖拉取提交后状态发生变化，请重新确认';
-        _reporter.failProgress(
-          _lastScheduleOverwriteFailure!,
-          completed: canonicalPaths.length,
-          total: canonicalPaths.length,
-        );
-        return false;
-      }
-      succeeded = true;
-      _reporter.addScheduleStatus('覆盖拉取完成');
-      _appLogService.info(
-        '覆盖拉取完成：${canonicalPaths.length}/${canonicalPaths.length} 天',
-        source: 'schedule_sync',
-      );
-      _reporter.finishProgress(
-        '覆盖拉取完成',
-        completed: canonicalPaths.length,
-        total: canonicalPaths.length,
-      );
-      return true;
-    } catch (e, stackTrace) {
-      debugPrint('覆盖拉取失败: $e');
-      _reporter.failProgress('覆盖拉取失败：$e');
-      _recordAppError('覆盖拉取失败', e, stackTrace);
-      _lastScheduleOverwriteFailure = '覆盖拉取未开始或失败，请稍后重试';
-      return false;
-    } finally {
-      if (_scheduleOverwriteInProgress) {
-        _scheduleOverwriteInProgress = false;
-        _scheduleOverwriteCleanupInProgress = false;
-        final shouldFlush = _saveCoordinator.consumeDeferred();
-        if (!_isDisposed && shouldFlush && !_initializationFailed) {
-          unawaited(_saveData());
-        }
-      }
-      if (!_isDisposed && !succeeded) {
-        _lastScheduleOverwriteFailure ??= '覆盖拉取未开始或失败，请稍后重试';
-        if (!_reporter.isProgressRunning) {
-          _reporter.failProgress(_lastScheduleOverwriteFailure!);
-        }
-        _reporter.addScheduleStatus('覆盖拉取失败');
-      }
-      if (!_isDisposed) _reporter.addScheduleStatus('');
-    }
-  }
-
-  Future<bool> _rejectScheduleOverwrite(String message) async {
-    if (_isDisposed) return false;
-    _lastScheduleOverwriteFailure = message;
-    _appLogService.warning(message, source: 'schedule_sync');
-    _reporter.addScheduleStatus(message);
-    _reporter.addStatus(message);
-    final current = _reporter.progress;
-    if (current == null || current.isFinished || current.isError) {
-      _reporter.failProgress(message);
-    }
-    _reporter.addScheduleStatus('');
-    return false;
-  }
 
   /// 拉取单日日程并与本地双向合并，返回是否成功。
   /// 拉取单日正文并双向合并。
