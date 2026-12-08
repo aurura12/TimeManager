@@ -10,6 +10,7 @@ import '../models/diary_kind.dart';
 import '../models/diary_search_result.dart';
 import '../models/remote_sync_platform.dart';
 import '../models/sync_center_state.dart';
+import '../providers/controllers/diary_draft_controller.dart';
 import '../services/diary_gitee_service.dart';
 import '../services/diary_local_store.dart';
 import '../services/diary_sync_service.dart';
@@ -66,7 +67,7 @@ class DiaryScreen extends StatefulWidget {
 }
 
 class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
-  final TextEditingController _bodyController = TextEditingController();
+  final DiaryDraftController _draft = DiaryDraftController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   DiaryKind _kind = DiaryKind.g;
@@ -74,12 +75,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   /// 设置中选定的当前身份，用于同步保护和只读提示
   DiaryKind? _selectedIdentityKind;
   DateTime _selectedDate = DateTime.now();
-  DateTime? _startedAt;
   String? _token;
   bool _loading = true;
   bool _processing = false;
-  bool _suppressBodyListener = false;
-  Timer? _saveDebounce;
   bool _shortcutDateChanging = false;
 
   /// 自动上传排期：停止输入后触发，任何一次新编辑都会重新计时。
@@ -163,7 +161,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     if (_shortcutDateChanging || _loading || _processing) return;
     setState(() => _shortcutDateChanging = true);
     try {
-      _saveDebounce?.cancel();
+      _draft.cancelPendingSave();
       await _switchContext(date: date);
     } on Object {
       _showMessage('切换日记日期失败，请重试');
@@ -193,7 +191,6 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   bool _lastContextPathAmbiguous = false;
   int _contextRequestId = 0;
   bool _dirtySinceContextLoaded = false;
-  bool _localSaveFailed = false;
 
   /// 按日期记录「远端已更新 + 本地未上传」的冲突，只存内存。
   final Map<String, DiaryConflictEntry> _conflicts = {};
@@ -304,7 +301,8 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     _autoSync = widget.autoSyncService ?? DiaryAutoSyncService();
     _syncService = widget.syncService ?? DiarySyncService();
     _statusCoordinator = context.read<SyncStatusCoordinator?>();
-    _bodyController.addListener(_onBodyChanged);
+    _draft.onEdited = _handleDraftEdited;
+    _draft.addListener(_handleDraftChanged);
     _identitySubscription = AppIdentityService.changes.listen((_) {
       if (!mounted) return;
       setState(() => _selectedIdentityKind = AppIdentityService.personKind);
@@ -316,14 +314,13 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   void dispose() {
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
-    _saveDebounce?.cancel();
+    _draft.cancelPendingSave();
     _autoPushDebounce?.cancel();
     _autoPushDebounce = null;
     // 离开页面时把最后一次编辑落盘并补推一次；本地草稿即使推送失败也不会丢。
-    unawaited(_saveDraftNow().then((_) => _flushAutoPush()));
+    unawaited(_draft.saveNow().then((_) => _flushAutoPush()));
     _identitySubscription.cancel();
-    _bodyController.removeListener(_onBodyChanged);
-    _bodyController.dispose();
+    _draft.dispose();
     super.dispose();
   }
 
@@ -335,11 +332,10 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!isAppBackgroundedLifecycleState(state)) return;
     if (!_dirtySinceContextLoaded) return;
-    _saveDebounce?.cancel();
-    _saveDebounce = null;
+    _draft.cancelPendingSave();
     _autoPushDebounce?.cancel();
     _autoPushDebounce = null;
-    unawaited(_saveDraftNow().then((_) => _flushAutoPush()));
+    unawaited(_draft.saveNow().then((_) => _flushAutoPush()));
   }
 
   Future<void> _loadInitial() async {
@@ -538,14 +534,11 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   }
 
   Future<bool> _loadDraftForCurrentContext() async {
-    final body = await DiaryLocalStore.loadDraftBody(_kind, _selectedDate);
-    final startedAt =
-        await DiaryLocalStore.loadDraftStartedAt(_kind, _selectedDate);
     final baseline = await DiaryLocalStore.loadRemoteBaseline(
       _kind,
       _selectedDate,
     );
-    final pending = await DiaryLocalStore.isDraftPending(_kind, _selectedDate);
+    final pending = await _draft.loadDraft(kind: _kind, date: _selectedDate);
     final baselineKey = _contextKey(_kind, _selectedDate);
     if (baseline == null) {
       _diaryRemoteBaselines.remove(baselineKey);
@@ -556,54 +549,20 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         notFound: baseline.notFound,
       );
     }
-    _suppressBodyListener = true;
-    _bodyController.text = body ?? '';
-    _suppressBodyListener = false;
-    _startedAt = startedAt;
     return pending;
   }
 
-  /// 落盘成功返回 true；失败时界面显示「本地保存失败」，切日期也会被拦下。
-  Future<bool> _saveDraftNow() async {
-    final bodySaved = await DiaryLocalStore.saveDraftBody(
-      _kind,
-      _selectedDate,
-      _bodyController.text,
-    );
-    var startedSaved = true;
-    if (_startedAt != null) {
-      startedSaved = await DiaryLocalStore.saveDraftStartedAt(
-          _kind, _selectedDate, _startedAt!);
-    }
-    final saved = bodySaved && startedSaved;
-    // 正文清空后没有可上传内容；pending 标记留着会让自动推送每次回前台都
-    // 空跑一次同步，并顺带刷新整份日记索引。
-    if (bodySaved && _bodyController.text.trim().isEmpty) {
-      await DiaryLocalStore.clearDraftPending(_kind, _selectedDate);
-    }
-    if (_localSaveFailed != !saved) {
-      if (mounted) {
-        setState(() => _localSaveFailed = !saved);
-      } else {
-        _localSaveFailed = !saved;
-      }
-    }
-    return saved;
-  }
-
-  void _onBodyChanged() {
-    if (_suppressBodyListener) return;
-    _startedAt ??= DateTime.now();
+  /// 用户改了正文：置脏、计数、上报待上传、排自动推送。
+  /// 落盘由 [DiaryDraftController] 的防抖负责，这里不再排定时器。
+  void _handleDraftEdited() {
     _dirtySinceContextLoaded = true;
     _editRevision++;
-    unawaited(DiaryLocalStore.markDraftPending(_kind, _selectedDate));
     _markDiaryPending();
-    _saveDebounce?.cancel();
-    _saveDebounce = Timer(const Duration(milliseconds: 350), () {
-      _saveDraftNow();
-      if (mounted) setState(() {});
-    });
     _scheduleAutoPush();
+  }
+
+  void _handleDraftChanged() {
+    if (mounted) setState(() {});
   }
 
   void _insertCurrentTime() {
@@ -611,16 +570,16 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     final timeStr =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
-    final text = _bodyController.text;
-    final selection = _bodyController.selection;
+    final text = _draft.body.text;
+    final selection = _draft.body.selection;
     final offset = selection.isValid ? selection.start : text.length;
 
     final before = text.substring(0, offset);
     final after = text.substring(offset);
     final insertStr = before.isEmpty ? timeStr : '\n$timeStr';
 
-    _bodyController.text = '$before$insertStr\n$after';
-    _bodyController.selection =
+    _draft.body.text = '$before$insertStr\n$after';
+    _draft.body.selection =
         TextSelection.collapsed(offset: offset + insertStr.length + 1);
   }
 
@@ -629,7 +588,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     DateTime? date,
   }) async {
     // 保存失败时不能切换：切走会把编辑框内容换成另一天的草稿，未落盘的文字就丢了。
-    if (!await _saveDraftNow()) {
+    if (!await _draft.saveNow()) {
       _showMessage('本地保存失败，暂时无法切换日记，请检查存储空间');
       return;
     }
@@ -689,7 +648,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       // 会判成冲突，页面不给入口就永远处理不掉。
       final baseline = _diaryRemoteBaselines[contextKey];
       final remoteMatchesLocal = normalizeDiaryBody(result.content!) ==
-          normalizeDiaryBody(_bodyController.text);
+          normalizeDiaryBody(_draft.body.text);
       final remoteChanged = !remoteMatchesLocal &&
           (baseline == null ||
               baseline.notFound ||
@@ -738,12 +697,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     if (_dirtySinceContextLoaded) return;
     final body = _extractBodyFromMarkdown(raw);
     final startedAt = _parseStartedAtFromMarkdown(raw);
-    _suppressBodyListener = true;
-    _bodyController.text = body;
-    _suppressBodyListener = false;
-    _startedAt = startedAt ?? DateTime.now();
+    _draft.replaceBody(body, startedAt: startedAt ?? DateTime.now());
     _contextRemotePathOverrides[_contextKey(_kind, _selectedDate)] = remotePath;
-    await _saveDraftNow();
+    await _draft.saveNow();
     await DiaryLocalStore.clearDraftPending(_kind, _selectedDate);
     if (!mounted || requestId != _contextRequestId) return;
     setState(() {});
@@ -862,11 +818,8 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     _contextRequestId++;
     _dirtySinceContextLoaded = false;
 
-    _suppressBodyListener = true;
-    _bodyController.text = body;
-    _suppressBodyListener = false;
-    _startedAt = startedAt ?? DateTime.now();
-    await _saveDraftNow();
+    _draft.replaceBody(body, startedAt: startedAt ?? DateTime.now());
+    await _draft.saveNow();
     await DiaryLocalStore.clearDraftPending(_kind, _selectedDate);
     if (!mounted) return;
     setState(() {});
@@ -921,12 +874,11 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     setState(() => _processing = true);
     try {
       // 文件树也会替换编辑器，必须和切日期一样先确认当前草稿落盘。
-      if (!await _saveDraftNow()) {
+      if (!await _draft.saveNow()) {
         _showMessage('本地保存失败，暂时无法切换日记，请检查存储空间');
         return;
       }
-      _saveDebounce?.cancel();
-      _saveDebounce = null;
+      _draft.cancelPendingSave();
       if (!mounted) return;
       await _loadRemoteFileToEditor(path);
     } finally {
@@ -1056,15 +1008,12 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   }) async {
     final body = _extractBodyFromMarkdown(raw);
     final startedAt = _parseStartedAtFromMarkdown(raw);
-    _suppressBodyListener = true;
-    _bodyController.text = body;
-    _suppressBodyListener = false;
-    _startedAt = startedAt ?? DateTime.now();
+    _draft.replaceBody(body, startedAt: startedAt ?? DateTime.now());
     _rememberRemoteDiaryPathSha(path, sha);
     _setCurrentDiaryBaseline(path: path, sha: sha, notFound: false);
     _dirtySinceContextLoaded = false;
     _conflicts.remove(_contextKey(_kind, _selectedDate));
-    await _saveDraftNow();
+    await _draft.saveNow();
     await DiaryLocalStore.clearDraftPending(_kind, _selectedDate);
     // 刷新搜索缓存并落盘，避免重启后读到旧内容。
     await DiarySearchService.updateCache(_kind.code, _selectedDate, raw);
@@ -1085,10 +1034,10 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       return;
     }
 
-    _saveDebounce?.cancel();
+    _draft.cancelPendingSave();
     _autoPushDebounce?.cancel();
     _autoPushDebounce = null;
-    if (!await _saveDraftNow()) {
+    if (!await _draft.saveNow()) {
       _showMessage('本地保存失败，暂时无法处理冲突');
       return;
     }
@@ -1117,7 +1066,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
           builder: (_) => DiaryConflictScreen(
             kind: _kind,
             date: _selectedDate,
-            localBody: _bodyController.text,
+            localBody: _draft.body.text,
             remoteBody: remoteBody,
             remoteSha: remoteSha,
           ),
@@ -1165,20 +1114,18 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         kind: _kind,
         date: _selectedDate,
         path: entry.remotePath,
-        body: _bodyController.text,
+        body: _draft.body.text,
       );
       _afterOverwrite(result, contextKey: contextKey);
       return;
     }
 
     if (decision is DiaryUseMerged) {
-      _suppressBodyListener = true;
-      _bodyController.text = decision.body;
-      _suppressBodyListener = false;
+      _draft.replaceBody(decision.body);
       _dirtySinceContextLoaded = true;
       _editRevision++;
       await DiaryLocalStore.markDraftPending(_kind, _selectedDate);
-      if (!await _saveDraftNow()) {
+      if (!await _draft.saveNow()) {
         _showMessage('合并结果保存失败，请检查存储空间');
         return;
       }
@@ -1231,9 +1178,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   String get _diaryStatusText {
     if (_processing) return '正在同步…';
     if (_isReadOnlyContext) return '只读查看模式';
-    if (_localSaveFailed) return '本地保存失败，请重试';
+    if (_draft.saveFailed) return '本地保存失败，请重试';
     if (_currentConflict != null) return '远端已被其他设备更新';
-    if (_bodyController.text.trim().isEmpty) return '今天还没有内容';
+    if (_draft.body.text.trim().isEmpty) return '今天还没有内容';
     if ((_token ?? '').trim().isEmpty) return '仅保存在本机';
     if (_dirtySinceContextLoaded) return '本地有未同步修改';
     return '草稿已保存，可同步';
@@ -1242,9 +1189,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   IconData get _diaryStatusIcon {
     if (_processing) return Icons.sync;
     if (_isReadOnlyContext) return Icons.visibility_outlined;
-    if (_localSaveFailed) return Icons.error_outline;
+    if (_draft.saveFailed) return Icons.error_outline;
     if (_currentConflict != null) return Icons.sync_problem;
-    if (_bodyController.text.trim().isEmpty) return Icons.edit_note_outlined;
+    if (_draft.body.text.trim().isEmpty) return Icons.edit_note_outlined;
     if ((_token ?? '').trim().isEmpty) return Icons.save_outlined;
     if (_dirtySinceContextLoaded) return Icons.edit_note_outlined;
     return Icons.cloud_done_outlined;
@@ -1263,7 +1210,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         ? '可刷新远端内容；切换回自己的分区后才能提交'
         : _currentConflict != null
             ? '本地修改仍保留；可继续编辑，或改用远端内容'
-            : _localSaveFailed
+            : _draft.saveFailed
                 ? '内容仍在编辑框里，确认存储空间后继续输入会自动重试'
                 : '输入内容会自动保存到本机';
     return Container(
@@ -1278,7 +1225,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
           Icon(
             _diaryStatusIcon,
             size: 18,
-            color: _localSaveFailed || _currentConflict != null
+            color: _draft.saveFailed || _currentConflict != null
                 ? colorScheme.error
                 : colorScheme.primary,
           ),
@@ -1523,7 +1470,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
                         key: _editorAreaKey,
                         children: [
                           TextField(
-                            controller: _bodyController,
+                            controller: _draft.body,
                             maxLines: null,
                             expands: true,
                             onTapOutside: dismissKeyboardOnTapOutside,
