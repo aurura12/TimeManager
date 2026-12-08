@@ -1,0 +1,763 @@
+part of 'time_provider.dart';
+
+/// TimeProvider 的组合根。
+///
+/// 门面只负责对外 API 与持有状态；所有协调器、控制器、服务的构造顺序
+/// 和端口接线集中在这里。新增或调整接线只动本文件，不再回到门面主文件。
+void _assembleTimeProvider(TimeProvider self) {
+  self._reporter = ScheduleSyncReporter(
+    isAlive: () => !self._isDisposed,
+    onChanged: self.notifyListeners,
+  );
+  self._giteePush = GiteeSchedulePushCoordinator(
+    effects: GiteeSchedulePushEffects(
+      isScheduleReady: () => self._isScheduleReady,
+      initialLoadFinished: () => self._isInitialLoadFinished,
+      scheduleUserLoadFinished: () => self._scheduleUserLoadFinished,
+      initializationFailed: () => self._initializationFailed,
+      isDisposed: () => self._isDisposed,
+      identityMutationInProgress: () => self._scheduleIdentityMutationInProgress,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      overwriteInProgress: () => self._scheduleOverwriteInProgress,
+      overwriteCleanupInProgress: () => self._scheduleOverwriteCleanupInProgress,
+      remoteViewTransitionInProgress: () =>
+          self._remoteViewTransitionInProgress,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      isAppForeground: () => self._isAppForeground,
+      syncBlocked: () => self._isAnyScheduleSyncBlocked,
+      canContinue: self._canContinueScheduleSync,
+      currentDateKey: () => self._getDateKey(self._currentDate),
+      scheduleUserCode: () => self._scheduleUser.code,
+      pendingGiteeDates: () => self.pendingGiteeSyncDates,
+      markGiteePending: self._pendingSyncState.markGitee,
+      clearGiteePending: self._pendingSyncState.clearGitee,
+      setSyncDirty: () => self._syncDirty = true,
+      setBackgroundFlushOwed: (value) => self._backgroundFlushOwed = value,
+      reportPending: self._reportSyncPending,
+      markSlotsDirty: self._markSlotsDirty,
+      invalidateTargetDate: (dateKey) =>
+          self._stats.invalidateTargetDate(dateKey),
+      saveData: self._saveData,
+      notify: self.notifyListeners,
+      reportSyncBegin: self._reportSyncBegin,
+      reportSyncResult: self._reportSyncResult,
+      reportError: self._recordAppError,
+      debounce: self._scheduleGiteeDebounce,
+    ),
+    days: self._days,
+    reporter: self._reporter,
+    dependencies: self._scheduleSyncDependencies,
+    log: self._appLogService,
+  );
+  self._giteeBatch = GiteeScheduleBatchCoordinator(
+    effects: GiteeScheduleBatchEffects(
+      initialLoadFinished: () => self._isInitialLoadFinished,
+      scheduleUserLoadFinished: () => self._scheduleUserLoadFinished,
+      initializationFailed: () => self._initializationFailed,
+      initializationFailureMessage: () => self._initializationFailureMessage,
+      isDisposed: () => self._isDisposed,
+      identityMutationInProgress: () => self._scheduleIdentityMutationInProgress,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      overwriteInProgress: () => self._scheduleOverwriteInProgress,
+      remoteViewTransitionInProgress: () =>
+          self._remoteViewTransitionInProgress,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      hasScheduleModuleSyncInFlight: () => self.hasScheduleModuleSyncInFlight,
+      canContinue: self._canContinueScheduleSync,
+      scheduleUserCode: () => self._scheduleUser.code,
+      googleSyncScope: () => AppIdentityService.googleUser?.id ?? 'none',
+      pendingGiteeDates: () => self.pendingGiteeSyncDates,
+      pendingUploadCount: () => self._pendingScheduleUploadCount,
+      isSyncDirty: () => self._syncDirty,
+      setSyncDirty: () => self._syncDirty = true,
+      normalizeDateKey: TimeProvider._normalizeDateKey,
+      markSlotsDirty: self._markSlotsDirty,
+      invalidateTargetDate: (dateKey) =>
+          self._stats.invalidateTargetDate(dateKey),
+      markFeishuPending: self._markFeishuPendingAfterRemoteApply,
+      saveData: self._saveData,
+      notify: self.notifyListeners,
+      reportSyncBegin: self._reportSyncBegin,
+      reportSyncResult: self._reportSyncResult,
+      reportError: self._recordAppError,
+      pullDay: (token, dateKey, {required userCode}) =>
+          self._pullScheduleDayFromGitee(token, dateKey, userCode: userCode),
+    ),
+    days: self._days,
+    push: self._giteePush,
+    reporter: self._reporter,
+    log: self._appLogService,
+    dependencies: self._scheduleSyncDependencies,
+  );
+  self._googleSync = GoogleCalendarSyncCoordinator(
+    effects: GoogleCalendarSyncEffects(
+      isDisposed: () => self._isDisposed,
+      initialLoadFinished: () => self._isInitialLoadFinished,
+      scheduleUserLoadFinished: () => self._scheduleUserLoadFinished,
+      initializationFailed: () => self._initializationFailed,
+      scheduleReady: () => self._isScheduleReady,
+      identityMutationInProgress: () => self._scheduleIdentityMutationInProgress,
+      overwriteInProgress: () => self._scheduleOverwriteInProgress,
+      overwriteCleanupInProgress: () => self._scheduleOverwriteCleanupInProgress,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      remoteViewTransitionInProgress: () =>
+          self._remoteViewTransitionInProgress,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      googleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
+      googleSignedIn: () => self._isGoogleCalendarSignedIn,
+      googleSyncGeneration: () => self._googleSyncGeneration,
+      currentDate: () => self._currentDate,
+      dateKeyOf: self._getDateKey,
+      pendingGoogleDates: () => self.pendingGoogleSyncDates,
+      markGooglePending: self._pendingSyncState.markGoogle,
+      clearGooglePending: self._pendingSyncState.clearGoogle,
+      setSyncDirty: () => self._syncDirty = true,
+      setCalendarDirty: () => self._calendarDirty = true,
+      markSlotsDirty: self._markSlotsDirty,
+      invalidateTargetDate: (dateKey) =>
+          self._stats.invalidateTargetDate(dateKey),
+      notify: self.notifyListeners,
+      addStatus: self._reporter.addStatus,
+      addScheduleStatus: self._reporter.addScheduleStatus,
+      reportSyncBegin: self._reportSyncBegin,
+      reportSyncResult: self._reportSyncResult,
+      reportDisabled: () => self._statusCoordinator?.reportDisabled(
+        SyncModule.googleCalendar,
+        'Google 日历同步已关闭',
+      ),
+      reportError: self._recordAppError,
+      saveData: self._saveData,
+      pushGoogleDay: (slots, date) =>
+          (self._scheduleSyncDependencies.pushGoogleDay ??
+                  GoogleCalendarService.syncSlotsToGoogle)(slots, date),
+      pullGoogleDay: (date) =>
+          (self._scheduleSyncDependencies.pullGoogleDay ??
+                  GoogleCalendarService.fetchExternalEvents)(date),
+    ),
+    days: self._days,
+    editor: self._editor,
+    ignoredCalendarImports: self._ignoredCalendarImports,
+    debounce: self._googleCalendarDebounce,
+  );
+  self._identity = ScheduleIdentityCoordinator(
+    effects: ScheduleIdentityEffects(
+      isDisposed: () => self._isDisposed,
+      isInitialLoadFinished: () => self._isInitialLoadFinished,
+      isScheduleReady: () => self._isScheduleReady,
+      isScheduleIdentityReady: () => self._isScheduleIdentityReady,
+      initializationFailed: () => self._initializationFailed,
+      markInitializationFailed: self._markInitializationFailed,
+      allowScheduleMutation: self._allowScheduleMutation,
+      allowScheduleIdentityMutation: self._allowScheduleIdentityMutation,
+      isDesktopPlatform: () => isDesktopPlatform,
+      hasPendingDesktopScheduleSync: () =>
+          self._scheduleGiteeTimer != null ||
+          self._pendingScheduleGiteeDateKeys.isNotEmpty,
+      clearPendingDesktopScheduleSync: () {
+        self._scheduleGiteeTimer?.cancel();
+        self._scheduleGiteeTimer = null;
+        self._pendingScheduleGiteeDateKeys.clear();
+        self._scheduleGiteeDateRevisions.clear();
+        self._schedulePullRevision++;
+      },
+      hasPendingSaveWork: () => self._saveCoordinator.hasPendingWork,
+      overwriteInProgress: () => self._scheduleOverwriteInProgress,
+      overwriteCleanupInProgress: () => self._scheduleOverwriteCleanupInProgress,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      currentDate: () => self._currentDate,
+      store: self._store,
+      saveData: self._saveData,
+      loadData: self._loadData,
+      syncAllSchedulesBeforeSwitch: () async {
+        await self.syncAllSchedulesToGitee();
+      },
+      invalidateIdentityScopedOperations:
+          self._invalidateIdentityScopedOperations,
+      clearLoadedIdentityData: self._clearLoadedIdentityData,
+      pullIdentityScopedRemoteData: self._pullIdentityScopedRemoteData,
+      clearRemoteViewCache: self._clearRemoteViewCache,
+      pullOwnScheduleOnDateChange: self._pullOwnScheduleOnDateChange,
+      ensureAutoRefreshTimer: self._ensureScheduleAutoRefreshTimer,
+      stopAutoRefreshTimer: self._stopScheduleAutoRefreshTimer,
+      refreshHomeWidget: self._refreshHomeWidget,
+      cancelGoogleDebounce: () {
+        self._debounceTimer?.cancel();
+        self._debounceTimer = null;
+      },
+      notify: self.notifyListeners,
+      reportError: self._recordAppError,
+      addStatus: self._reporter.addStatus,
+      addScheduleStatus: self._reporter.addScheduleStatus,
+      pullGoogleCalendarForDate: (date, {syncGeneration}) =>
+          self.pullGoogleCalendarForDate(date, syncGeneration: syncGeneration),
+      pullGoogleCalendarForCurrentDate: self.pullGoogleCalendarForCurrentDate,
+    ),
+    identityModePlatformOverride: self._identityModePlatformOverride,
+    googleCalendarSyncPlatformOverride: self._googleCalendarSyncPlatformOverride,
+    googleCalendarSignedInOverride: self._googleCalendarSignedInOverride,
+  );
+  self._syncCoordinator = ScheduleSyncCoordinator(
+    ScheduleSyncEffects(
+      initialLoadFinished: () => self._isInitialLoadFinished,
+      scheduleUserLoadFinished: () => self._scheduleUserLoadFinished,
+      initializationFailed: () => self._initializationFailed,
+      initializationFailureMessage: () => self._initializationFailureMessage,
+      isDisposed: () => self._isDisposed,
+      identityMutationInProgress: () => self._scheduleIdentityMutationInProgress,
+      remoteViewTransitionInProgress: () =>
+          self._remoteViewTransitionInProgress,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      hasScheduleSyncInFlight: () => self._hasScheduleSyncInFlight,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      googleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
+      googleSignedIn: () => self._isGoogleCalendarSignedIn,
+      isDesktop: () => isDesktopPlatform,
+      currentDateKey: () => self._getDateKey(self._currentDate),
+      scheduleUserCode: () => self._scheduleUser.code,
+      pendingGoogleDates: () => self.pendingGoogleSyncDates,
+      giteeDatesForSync: (currentKey) => PendingSyncState.orderDates(
+        {...self.pendingGiteeSyncDates, currentKey},
+        priorityDate: currentKey,
+      ),
+      hasPendingCategories: () => self.hasPendingCategoriesGiteeUpload,
+      hasPendingTargets: () => self.hasPendingTargetsGiteeUpload,
+      appForeground: () => self._isAppForeground,
+      setAppForeground: (value) => self._isAppForeground = value,
+      backgroundFlushOwed: () => self._backgroundFlushOwed,
+      setBackgroundFlushOwed: (value) => self._backgroundFlushOwed = value,
+      autoRefreshInFlight: () => self._scheduleAutoRefreshInFlight,
+      stopAutoRefreshTimer: self._stopScheduleAutoRefreshTimer,
+      ensureAutoRefreshTimer: self._ensureScheduleAutoRefreshTimer,
+      advanceToTodayIfNeeded: () => self.advanceToTodayIfNeeded(),
+      refreshHomeWidget: self._refreshHomeWidget,
+      refreshSchedulesFromRemote: () async {
+        await self.refreshSchedulesFromRemoteInBackground();
+      },
+      pullCategories: ({force = false}) async {
+        await self.pullCategoriesFromGitee(force: force);
+      },
+      requeueFeishuRetries: () => self._feishu.requeueRetriesAndFlush(),
+      saveData: self._saveData,
+      flushPendingGitee: self._flushPendingScheduleGiteeSync,
+      cancelScheduleGiteeTimer: () {
+        self._scheduleGiteeTimer?.cancel();
+        self._scheduleGiteeTimer = null;
+      },
+      cancelCategoriesGiteeTimer: () {
+        self._categoriesGiteeTimer?.cancel();
+        self._categoriesGiteeTimer = null;
+      },
+      cancelTargetsGiteeTimer: () {
+        self._targetsGiteeTimer?.cancel();
+        self._targetsGiteeTimer = null;
+      },
+      cancelGoogleDebounce: () {
+        self._debounceTimer?.cancel();
+        self._debounceTimer = null;
+      },
+      syncAllSchedules: self.syncAllSchedulesToGitee,
+      syncCategories: self._syncCategoriesToGitee,
+      pullCategoriesResult: self._pullCategoriesFromGiteeResult,
+      syncTargets: self._syncTargetsToGitee,
+      pullTargets: self._pullTargetsFromGitee,
+      syncScheduleDay: ({dateKey}) => self.syncScheduleToGitee(dateKey: dateKey),
+      syncAllPendingGoogle: self.synchronizeAllPendingCalendars,
+      syncGoogle: self.synchronizeCalendar,
+      addCenterOwned: self._centerOwnedReportingModules.add,
+      removeCenterOwned: self._centerOwnedReportingModules.remove,
+      addStatus: self._reporter.addStatus,
+      setTargetsPending: () => self._targetsGiteePending = true,
+      setTargetsUserCode: (code) => self._targetsUserCode = code,
+      reportError: self._recordAppError,
+    ),
+  );
+  self._categoryHistoryLookup = ScheduleCategoryHistoryLookup(
+    days: self._days,
+    targets: self._targetState,
+    templates: self._templateState,
+  );
+  self._categoryReferences = CategoryReferenceService(
+    days: self._days,
+    editor: self._editor,
+    categories: self._categoryState,
+    targets: self._targetState,
+    templates: self._templateState,
+    deletedRelations: self._deletedRelations,
+    effects: CategoryReferenceEffects(
+      markSlotsDirty: self._markSlotsDirty,
+      markAllSlotsDirty: self._markAllSlotsDirty,
+      invalidateTargetDate: (dateKey) =>
+          self._stats.invalidateTargetDate(dateKey),
+      invalidateTargetStats: self._invalidateTargetStats,
+      markCategoriesChanged: self._markCategoriesChanged,
+      markTargetsPending: self._markTargetsGiteePending,
+      markPendingSync: self._markPendingSync,
+      invalidateCategoryCaches: self._invalidateLabelCategoryIdCache,
+      labelToCategoryIdMap: self._labelToCategoryIdMap,
+      save: () => unawaited(self._saveData()),
+    ),
+  );
+  self._effects = ScheduleDomainEffects(
+    isAlive: () => !self._isDisposed,
+    isInitialLoadFinished: () => self._isInitialLoadFinished,
+    allowMutation: self._allowScheduleMutation,
+    mutationBlockedMessage: self._scheduleMutationBlockedMessage,
+    markCategoriesChanged: self._markCategoriesChanged,
+    markCategoriesPending: self._markCategoriesGiteePending,
+    propagateCategoryRename: self._categoryReferences.propagateLabelRenames,
+    removeTargetsForCategory: self._categoryReferences.removeTargetsForCategory,
+    restoreTargetsForCategory: self._categoryReferences.restoreTargetsForCategory,
+    applySubCategoryMoveReferences:
+        self._categoryReferences.applySubCategoryMoveReferences,
+    markAllSlotsDirty: self._markAllSlotsDirty,
+    invalidateTargetStats: self._invalidateTargetStats,
+    markTemplatesChanged: self._markTemplatesChanged,
+    currentDate: () => self._currentDate,
+    currentSlots: () => self.slots,
+    applySlotEntries: self._applySlotEntries,
+    markTargetsPending: self._markTargetsGiteePending,
+    saveNow: self._saveData,
+    reportError: self._recordAppError,
+    findCategoryById: (id) => self._category.findCategoryById(id),
+    effectiveDeletedRelations: () => self._category.effectiveDeletedRelations(),
+    isDeletedEventName: (eventName) =>
+        self._category.isDeletedEventName(eventName),
+    slotMatchesTarget: self.slotMatchesTarget,
+    recordedSlotCategoryIds: self._categoryHistoryLookup.recordedSlotCategoryIds,
+    hasAmbiguousSlotHistory:
+        self._categoryHistoryLookup.hasAmbiguousSlotHistory,
+    hasCategoryLabelHistory:
+        self._categoryHistoryLookup.hasCategoryLabelHistory,
+    slotsOnDateKey: (dateKey) => self._days[dateKey],
+    scheduleSave: () => self._saveData(),
+  );
+  self._category = CategoryController(state: self._domain, effects: self._effects);
+  self._catalogSync = ScheduleCatalogSyncCoordinator(
+    effects: ScheduleCatalogSyncEffects(
+      isScheduleReady: () => self._isScheduleReady,
+      isScheduleIdentityReady: () => self._isScheduleIdentityReady,
+      isDisposed: () => self._isDisposed,
+      scheduleUserLoadFinished: () => self._scheduleUserLoadFinished,
+      identityMutationInProgress: () =>
+          self._scheduleIdentityMutationInProgress,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      overwriteInProgress: () => self._scheduleOverwriteInProgress,
+      overwriteCleanupInProgress: () =>
+          self._scheduleOverwriteCleanupInProgress,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      remoteViewTransitionInProgress: () =>
+          self._remoteViewTransitionInProgress,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      currentUserCode: () => self._scheduleUser.code,
+      scheduleSyncScope: () => self._scheduleSyncScope,
+      statusPendingCount: (module) =>
+          self._statusCoordinator?.stateFor(module).pendingUploadCount ?? 0,
+      reportSyncPending: self._reportSyncPending,
+      reportSyncBegin: self._reportSyncBegin,
+      reportSyncResult: self._reportSyncResult,
+      addScheduleStatus: self._reporter.addScheduleStatus,
+      reportError: self._recordAppError,
+      saveData: () => unawaited(self._saveData()),
+      notify: self.notifyListeners,
+      invalidateTargetStats: self._invalidateTargetStats,
+      invalidateCategoryCaches: self._invalidateLabelCategoryIdCache,
+      ensureTempCategory: ({required nowMs}) =>
+          self._categoryState.ensureTempCategory(nowMs: nowMs),
+      partitionArchivedLast: self._partitionArchivedLast,
+      markCategoriesChanged: self._markCategoriesChanged,
+      markTargetsDirty: () => self._targetsDirty = true,
+    ),
+    categories: self._categoryState,
+    targets: self._targetState,
+    categoryController: self._category,
+    categoryReferences: self._categoryReferences,
+    categoryDependencies: self._categorySyncDependencies,
+    targetDependencies: self._targetSyncDependencies,
+    categoryPullCooldown: self._categoryPullCooldown,
+    debounce: self._scheduleGiteeDebounce,
+    reporter: self._reporter,
+    log: self._appLogService,
+  );
+  self._template = TemplateController(state: self._domain, effects: self._effects);
+  self._target = TargetController(state: self._domain, effects: self._effects);
+  self._stats = StatisticsController(
+    schedule: ScheduleDayStoreReadView(self._days),
+    categories: () => self._categories,
+    effects: self._effects,
+  );
+  // 过渡期：任何域变化仍要让旧的 TimeProvider 监听者重建。
+  self._editEffects = ScheduleEditEffects(
+    isInitialLoadFinished: () => self._isInitialLoadFinished,
+    isScheduleReady: () => self._isScheduleReady,
+    currentDate: () => self._currentDate,
+    allowMutation: self._allowScheduleMutation,
+    mutationBlockedMessage: self._scheduleMutationBlockedMessage,
+    isRemoteViewEnabled: () => self._remoteViewEnabled,
+    reportScheduleStatus: self._reporter.addScheduleStatus,
+    notify: self.notifyListeners,
+    markSlotsDirty: self._markSlotsDirty,
+    invalidateTargetDate: (dateKey) => self._stats.invalidateTargetDate(dateKey),
+    markPendingSync: self._markPendingSync,
+    scheduleDataSave: self._scheduleDataSave,
+    scheduleCalendarSync: self._scheduleCalendarSync,
+    categories: () => self._categories,
+    voiceFallbackColor: () => AppSemanticColors.neutral,
+  );
+  self._edit = ScheduleEditController(state: self._domain, effects: self._editEffects);
+  self._category.addListener(self.notifyListeners);
+  self._template.addListener(self.notifyListeners);
+  self._target.addListener(self.notifyListeners);
+  self._overwriteJournal = ScheduleOverwriteTransaction(
+    openStore: self._store,
+    journalKey: TimeProvider._scheduleOverwriteJournalKey,
+    isAlive: () => !self._isDisposed,
+    hasInitializationFailed: () => self._initializationFailed,
+    onSnapshotWrite: self._scheduleSnapshotWriteObserver,
+    onJournalPhase: self._scheduleSnapshotJournalPhaseObserver,
+    onAmbiguousState: self._markInitializationFailed,
+    onError: self._recordAppError,
+    onStatus: self._reporter.addScheduleStatus,
+    removeJournalOverride: self._scheduleSnapshotJournalRemoveOverride,
+  );
+  self._saveCoordinator = ScheduleSaveCoordinator(
+    debounce: self._localSaveDebounce,
+    isReady: () => self._isScheduleReady,
+    isPersistenceBlocked: () => self._isSchedulePersistenceBlocked,
+    isAppForeground: () => self._isAppForeground,
+    isOverwriteInProgress: () => self._scheduleOverwriteInProgress,
+    isDisposed: () => self._isDisposed,
+    canContinueRemoteView: self._canContinueRemoteViewPersistence,
+    prepareOverwrite: self._overwriteJournal.prepare,
+    shouldReportFailure: self._shouldReportLocalSaveFailure,
+    onFailureStateChanged: self.notifyListeners,
+    onError: (error, stackTrace) =>
+        self._recordAppError('本地数据保存失败', error, stackTrace),
+    saveDataOverride: self._saveDataOverride,
+  );
+  self._persistence = SchedulePersistenceService(
+    effects: SchedulePersistenceEffects(
+      isDisposed: () => self._isDisposed,
+      isScheduleReady: () => self._isScheduleReady,
+      isPersistenceBlocked: () => self._isSchedulePersistenceBlocked,
+      initializationFailed: () => self._initializationFailed,
+      overwriteInProgress: () => self._scheduleOverwriteInProgress,
+      canContinueRemoteViewPersistence: self._canContinueRemoteViewPersistence,
+      isDesktop: () => isDesktopPlatform,
+      nowMs: () => DateTime.now().millisecondsSinceEpoch,
+      dataKey: self._identityDataKey,
+      usesMobileIdentityFlow: () => self._usesMobileIdentityFlow,
+      isGoogleIdentityMode: () => self._identityMode == AppIdentityMode.google,
+      supportsGoogleCalendarSync: () => self._supportsGoogleCalendarSync,
+      scheduleUserKey: () => self._scheduleUserKey,
+      store: self._store,
+      reportError: self._recordAppError,
+      logInfo: (message, {source = 'App'}) =>
+          self._appLogService.info(message, source: source),
+      invalidateStatisticsCache: self._invalidateStatisticsCache,
+      invalidateCategoryCaches: self._invalidateLabelCategoryIdCache,
+      markSlotsDirty: self._markSlotsDirty,
+      markCategoriesChanged: self._markCategoriesChanged,
+      markTargetsDirty: () => self._targetsDirty = true,
+      setGoogleCalendarSyncEnabled: (enabled) =>
+          self._googleCalendarSyncEnabled = enabled,
+      setScheduleUser: (kind) => self._scheduleUser = kind,
+      refreshHomeWidget: self._refreshHomeWidget,
+      onScheduleCommitted: () => self._onScheduleCommitted?.call(),
+      clearLoadedIdentityData: self._clearLoadedIdentityData,
+      removeDeletedRelationsForLiveLabels: () =>
+          self._category.removeDeletedRelationsForLiveLabels(),
+    ),
+    categories: self._categoryState,
+    targets: self._targetState,
+    days: self._days,
+    templates: self._templateState,
+    deletedRelations: self._deletedRelations,
+    ignoredCalendarImports: self._ignoredCalendarImports,
+    pendingSync: self._pendingSyncState,
+    pendingGiteeOwners: self._pendingGiteeOwnerByDate,
+    tracker: self._saveTracker,
+    saveCoordinator: self._saveCoordinator,
+    journal: self._overwriteJournal,
+    references: self._categoryReferences,
+  );
+  self._backup = ScheduleBackupService(
+    days: self._days,
+    categories: self._categoryState,
+    targets: self._targetState,
+    templates: self._templateState,
+    deletedRelations: self._deletedRelations,
+    ignoredCalendarImports: self._ignoredCalendarImports,
+    pending: self._pendingSyncState,
+    pendingGiteeOwners: self._pendingGiteeOwnerByDate,
+    callbacks: ScheduleBackupCallbacks(
+      parse: (json) => BackupParser.parse(
+        json,
+        desktop: isDesktopPlatform,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+        fallbackColor: AppSemanticColors.neutral,
+      ),
+      partitionArchivedLast: self._partitionArchivedLast,
+      invalidateCategoryCaches: self._invalidateLabelCategoryIdCache,
+      migrateCategoryIds: () =>
+          self._categoryReferences.migrateCategoryIds(persist: false),
+      markCategoriesChanged: self._markCategoriesChanged,
+      markCategoriesPending: self._markCategoriesGiteePending,
+      markTargetsDirty: () => self._targetsDirty = true,
+      markAllSlotsDirty: self._markAllSlotsDirty,
+      markTemplatesChanged: self._markTemplatesChanged,
+      markCalendarDirty: () => self._calendarDirty = true,
+      markSyncDirty: () => self._syncDirty = true,
+      invalidateTargetStats: self._invalidateTargetStats,
+      clearSlotHistory: self._editor.clearHistory,
+      save: self._saveData,
+      notify: self.notifyListeners,
+      isDisposed: () => self._isDisposed,
+      waitForInitialLoad: () => self._initialLoadCompleter.future,
+      isMutationAllowed: self._allowScheduleMutation,
+      hasInitializationFailed: () => self._initializationFailed,
+      mutationBlockedMessage: self._scheduleMutationBlockedMessage,
+      hasPendingSaveWork: () => self._saveCoordinator.hasPendingWork,
+      captureSnapshot: () async => _BackupImportSnapshot.capture(self),
+      restoreSnapshot: (snapshot) =>
+          (snapshot as _BackupImportSnapshot).restore(self),
+    ),
+  );
+  self._giteeOverwrite = GiteeScheduleOverwriteCoordinator(
+    effects: GiteeScheduleOverwriteEffects(
+      isDisposed: () => self._isDisposed,
+      initialLoadFinished: () => self._isInitialLoadFinished,
+      scheduleUserLoadFinished: () => self._scheduleUserLoadFinished,
+      initializationFailed: () => self._initializationFailed,
+      initializationFailureMessage: () => self._initializationFailureMessage,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      remoteViewTransitionInProgress: () =>
+          self._remoteViewTransitionInProgress,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      identityMutationInProgress: () => self._scheduleIdentityMutationInProgress,
+      isScheduleIdentityReady: () => self._isScheduleIdentityReady,
+      scheduleGiteeSyncing: () => self._scheduleGiteeSyncing,
+      scheduleSyncChecking: () => self._scheduleSyncChecking,
+      allScheduleSyncing: () => self._allScheduleSyncing,
+      allSchedulePulling: () => self._allSchedulePulling,
+      googleSyncing: () => self._isSyncing,
+      googlePullsInProgress: () => self._googleCalendarPullsInProgress,
+      scheduleUserCode: () => self._scheduleUser.code,
+      currentDateKey: (date) => self._getDateKey(date ?? self._currentDate),
+      canContinueRemoteView: (userCode, {allowRemoteViewTransition = false}) =>
+          self._canContinueScheduleSync(
+        userCode,
+        allowRemoteViewTransition: allowRemoteViewTransition,
+      ),
+      markSlotsDirty: self._markSlotsDirty,
+      markAllSlotsDirty: self._markAllSlotsDirty,
+      invalidateTargetDate: (dateKey) =>
+          self._stats.invalidateTargetDate(dateKey),
+      markFeishuPending: self._markFeishuPendingAfterRemoteApply,
+      storeRemoteViewCache: self._storeRemoteViewCacheEntry,
+      slotsRevision: () => self._slotsRevision,
+      setSlotsRevision: (value) => self._slotsRevision = value,
+      setOverwriteCleanupInProgress: (value) =>
+          self._scheduleOverwriteCleanupInProgress = value,
+      incrementGoogleSyncGeneration: () => self._googleSyncGeneration++,
+      cancelGiteeTimer: () {
+        self._scheduleGiteeTimer?.cancel();
+        self._scheduleGiteeTimer = null;
+      },
+      cancelGoogleDebounce: () {
+        self._debounceTimer?.cancel();
+        self._debounceTimer = null;
+      },
+      saveWithSnapshot: (
+        dailySlots,
+        giteePendingDates,
+        googlePendingDates,
+        isStillValid,
+      ) =>
+          self._saveData(
+        snapshot: ScheduleSaveSnapshot(
+          dailySlots: dailySlots,
+          giteePendingDates: giteePendingDates,
+          googlePendingDates: googlePendingDates,
+          isStillValid: isStillValid,
+        ),
+      ),
+      saveData: self._saveData,
+      cancelSaveDebounce: self._saveCoordinator.cancelDebounce,
+      markSaveDeferred: self._saveCoordinator.markDeferred,
+      consumeSaveDeferred: self._saveCoordinator.consumeDeferred,
+      clearPendingState: () {
+        self._editor.clearHistory();
+        self._pendingSyncState.replace();
+        self._pendingGiteeOwnerByDate.clear();
+        self._pendingScheduleGiteeDateKeys.clear();
+        self._scheduleGiteeDateRevisions.clear();
+        self._allSlotsDirty = false;
+        self._slotsDirty.clear();
+        self._syncDirty = false;
+      },
+      clearStatsCache: () {
+        self._stats.invalidateTargetStats();
+        self._invalidateStatisticsCache();
+      },
+      journalPhaseObserver: self._scheduleSnapshotJournalPhaseObserver,
+      reportError: self._recordAppError,
+      notify: self.notifyListeners,
+    ),
+    days: self._days,
+    reporter: self._reporter,
+    log: self._appLogService,
+    dependencies: self._scheduleSyncDependencies,
+    journal: self._overwriteJournal,
+  );
+  self._remoteView = RemoteViewCoordinator(
+    effects: RemoteViewEffects(
+      isDisposed: () => self._isDisposed,
+      isScheduleIdentityReady: () => self._isScheduleIdentityReady,
+      initializationFailed: () => self._initializationFailed,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      scheduleUserCode: () => self._scheduleUser.code,
+      currentDate: () => self._currentDate,
+      desktopView: () => self._usesDesktopScheduleView,
+      dateKeyOf: self._getDateKey,
+      hasScheduleSyncInFlight: () => self._hasScheduleSyncInFlight,
+      overwriteInProgress: () => self._scheduleOverwriteInProgress,
+      overwriteCleanupInProgress: () => self._scheduleOverwriteCleanupInProgress,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      identityMutationInProgress: () => self._scheduleIdentityMutationInProgress,
+      addScheduleStatus: self._reporter.addScheduleStatus,
+      notify: self.notifyListeners,
+      markAllSlotsDirty: self._markAllSlotsDirty,
+      setAllSlotsDirty: (value) => self._allSlotsDirty = value,
+      invalidateStatisticsCache: self._invalidateStatisticsCache,
+      saveForTransition: self._saveDataForRemoteViewTransition,
+      bumpPullRevision: () => ++self._schedulePullRevision,
+      cancelScheduleGiteeTimer: () {
+        self._scheduleGiteeTimer?.cancel();
+        self._scheduleGiteeTimer = null;
+      },
+      cancelGoogleDebounce: () {
+        self._debounceTimer?.cancel();
+        self._debounceTimer = null;
+      },
+      pullScheduleFromGitee: ({
+        userCode,
+        date,
+        requestRevision,
+        allowRemoteViewTransition = false,
+        showProgress = true,
+      }) =>
+          self.pullScheduleFromGitee(
+        userCode: userCode,
+        date: date,
+        requestRevision: requestRevision,
+        allowRemoteViewTransition: allowRemoteViewTransition,
+        showProgress: showProgress,
+      ),
+    ),
+    days: self._days,
+    editor: self._editor,
+    cacheMaxDays: self._remoteViewCacheMaxDays,
+  );
+  self._foreground = ForegroundRefreshCoordinator(
+    effects: ForegroundRefreshEffects(
+      isDisposed: () => self._isDisposed,
+      initializationFailed: () => self._initializationFailed,
+      initialLoadFinished: () => self._isInitialLoadFinished,
+      scheduleUserLoadFinished: () => self._scheduleUserLoadFinished,
+      isAppForeground: () => self._isAppForeground,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      remoteViewTransitionInProgress: () =>
+          self._remoteViewTransitionInProgress,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      currentUserCode: () => self._scheduleUser.code,
+      overwriteInProgress: () => self._scheduleOverwriteInProgress,
+      overwriteCleanupInProgress: () =>
+          self._scheduleOverwriteCleanupInProgress,
+      overwriteJournalCleanupPending: () =>
+          self._scheduleOverwriteJournalCleanupPending,
+      identityMutationInProgress: () =>
+          self._scheduleIdentityMutationInProgress,
+      hasScheduleSyncInFlight: () => self.hasScheduleSyncInFlight,
+      isAnyScheduleSyncBlocked: () => self._isAnyScheduleSyncBlocked,
+      allowScheduleNavigation: self._allowScheduleNavigation,
+      usesDesktopScheduleView: () => self._usesDesktopScheduleView,
+      canContinueScheduleSync: self._canContinueScheduleSync,
+      currentDate: () => self._currentDate,
+      dateKeyOf: self._getDateKey,
+      normalizeDateKey: TimeProvider._normalizeDateKey,
+      scheduleDatesForView: scheduleDatesForView,
+      goToDate: self.goToDate,
+      syncChecking: () => self._scheduleSyncChecking,
+      setSyncChecking: (value) => self._scheduleSyncChecking = value,
+      pullRevision: () => self._schedulePullRevision,
+      bumpPullRevision: () => ++self._schedulePullRevision,
+      pendingGiteeDates: () => self.pendingGiteeSyncDates,
+      pendingGiteeOwners: () => self._pendingGiteeOwnerByDate,
+      pendingGiteeKeys: () => self._pendingScheduleGiteeDateKeys,
+      markScheduleGiteePendingWithoutScheduling:
+          self._markScheduleGiteePendingWithoutScheduling,
+      flushPendingGiteeSync: self._flushPendingScheduleGiteeSync,
+      pullDay: (token, dateKey, {required userCode}) =>
+          self._pullScheduleDayFromGitee(token, dateKey, userCode: userCode),
+      pullScheduleDate: (date,
+              {required requestRevision, required showProgress}) =>
+          self.pullScheduleFromGitee(
+        date: date,
+        requestRevision: requestRevision,
+        showProgress: showProgress,
+      ),
+      pullRemoteViewSchedules:
+          ({required requestRevision, required showProgress}) =>
+              self._pullRemoteViewSchedules(
+        requestRevision: requestRevision,
+        showProgress: showProgress,
+      ),
+      setSyncDirty: () => self._syncDirty = true,
+      saveData: self._saveData,
+      notify: self.notifyListeners,
+      logInfo: (message, {source = 'App'}) =>
+          self._appLogService.info(message, source: source),
+      onScheduleCommitted: () => self._onScheduleCommitted?.call(),
+      autoRefreshInterval: () => self._scheduleAutoRefreshInterval,
+    ),
+    days: self._days,
+    dependencies: self._scheduleSyncDependencies,
+    log: self._appLogService,
+  );
+  self._feishu = FeishuSyncCoordinator(
+    effects: FeishuSyncEffects(
+      currentKind: () => self._hasSelectedScheduleUser ? self._scheduleUser : null,
+      currentDate: () => self._currentDate,
+      dateKeyOf: self._getDateKey,
+      generateInitialSlots: self._generateInitialSlots,
+      isAlive: () => !self._isDisposed,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      onStateChanged: self.notifyListeners,
+    ),
+    pusher: self._feishuSyncService,
+    log: self._appLogService,
+    days: self._days,
+    debounce: self._feishuCalendarDebounce,
+    retryDelay: self._feishuRetryDelay,
+  );
+  if (self._googleCalendarSyncPlatformOverride != null) {
+    self._googleCalendarSyncEnabled = self._googleCalendarSyncPlatformOverride!;
+  }
+  self._googleAuthSubscription =
+      GoogleCalendarService.authStateChanges.listen((_) {
+    unawaited(self._identity.handleGoogleAuthStateChanged());
+  });
+  self._init();
+}
