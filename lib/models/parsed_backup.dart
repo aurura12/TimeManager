@@ -7,7 +7,7 @@ import 'time_slot.dart';
 /// 备份文件解析后的完整快照。
 ///
 /// 只描述「备份里有什么」，不含任何落盘或同步语义；
-/// 应用这份快照仍由 TimeProvider 负责。
+/// 应用这份快照由调用方（如 ScheduleBackupService）负责。
 class ParsedBackup {
   const ParsedBackup({
     required this.exportedAt,

@@ -37,16 +37,15 @@ import '../services/category_sync_dependencies.dart';
 import '../services/target_document_merge.dart';
 import '../services/target_sync_dependencies.dart';
 import '../services/pending_google_day_sync.dart';
-import '../models/parsed_backup.dart';
 import '../services/app_log_service.dart';
-import '../services/backup_codec.dart';
-import '../services/backup_parser.dart';
 import '../services/schedule_check_planner.dart';
 import '../services/schedule_day_pull.dart';
 import '../services/schedule_day_push.dart';
 import '../services/category_id_remap.dart';
 import '../services/category_reference_service.dart';
+import '../services/backup_parser.dart';
 import '../services/category_history_lookup.dart';
+import '../services/schedule_backup_service.dart';
 import '../services/schedule_read_view.dart';
 import '../services/schedule_diff_message.dart';
 import '../services/schedule_overwrite_transaction.dart';
@@ -1285,6 +1284,7 @@ class TimeProvider
   late final ScheduleDomainEffects _effects;
   late final CategoryHistoryLookup _categoryHistoryLookup;
   late final CategoryReferenceService _categoryReferences;
+  late final ScheduleBackupService _backup;
   late final CategoryController _category;
   late final TemplateController _template;
   late final TargetController _target;
@@ -1651,6 +1651,48 @@ class TimeProvider
       onError: (error, stackTrace) =>
           _recordAppError('本地数据保存失败', error, stackTrace),
       saveDataOverride: _saveDataOverride,
+    );
+    _backup = ScheduleBackupService(
+      days: _days,
+      categories: _categoryState,
+      targets: _targetState,
+      templates: _templateState,
+      deletedRelations: _deletedRelations,
+      ignoredCalendarImports: _ignoredCalendarImports,
+      pending: _pendingSyncState,
+      pendingGiteeOwners: _pendingGiteeOwnerByDate,
+      callbacks: ScheduleBackupCallbacks(
+        parse: (json) => BackupParser.parse(
+          json,
+          desktop: isDesktopPlatform,
+          nowMs: DateTime.now().millisecondsSinceEpoch,
+          fallbackColor: AppSemanticColors.neutral,
+        ),
+        partitionArchivedLast: _partitionArchivedLast,
+        invalidateCategoryCaches: _invalidateLabelCategoryIdCache,
+        migrateCategoryIds: () =>
+            _categoryReferences.migrateCategoryIds(persist: false),
+        markCategoriesChanged: _markCategoriesChanged,
+        markCategoriesPending: _markCategoriesGiteePending,
+        markTargetsDirty: () => _targetsDirty = true,
+        markAllSlotsDirty: _markAllSlotsDirty,
+        markTemplatesChanged: _markTemplatesChanged,
+        markCalendarDirty: () => _calendarDirty = true,
+        markSyncDirty: () => _syncDirty = true,
+        invalidateTargetStats: _invalidateTargetStats,
+        clearSlotHistory: _editor.clearHistory,
+        save: _saveData,
+        notify: notifyListeners,
+        isDisposed: () => _isDisposed,
+        waitForInitialLoad: () => _initialLoadCompleter.future,
+        isMutationAllowed: _allowScheduleMutation,
+        hasInitializationFailed: () => _initializationFailed,
+        mutationBlockedMessage: _scheduleMutationBlockedMessage,
+        hasPendingSaveWork: () => _saveCoordinator.hasPendingWork,
+        captureSnapshot: () async => _BackupImportSnapshot.capture(this),
+        restoreSnapshot: (snapshot) =>
+            (snapshot as _BackupImportSnapshot).restore(this),
+      ),
     );
     _lastKnownToday = localDayOf(_currentDate);
     _feishuQueue = FeishuSyncQueue(
@@ -6802,157 +6844,15 @@ class TimeProvider
     }
   }
 
-  Map<String, dynamic> toBackupMap() {
-    final slotsJson = <String, dynamic>{};
-    _days.forEach((dateKey, daySlots) {
-      final recorded = ScheduleDayStore.encodeDay(daySlots);
-      if (recorded.isNotEmpty) {
-        slotsJson[dateKey] = recorded;
-      }
-    });
+  Map<String, dynamic> toBackupMap() => _backup.buildBackupMap();
 
-    final ignoredJson = <String, dynamic>{};
-    _ignoredCalendarImports.forEach((dateKey, ids) {
-      if (ids.isNotEmpty) {
-        ignoredJson[dateKey] = ids.toList();
-      }
-    });
+  String exportBackupJson() => _backup.exportBackupJson();
 
-    return {
-      'version': backupVersion,
-      'exportedAt': DateTime.now().toIso8601String(),
-      'categories': _categories
-          .map((c) => {
-                'id': c.id,
-                'name': c.name,
-                'color': c.color.toARGB32(),
-                'subCategories': c.subCategories,
-                'hiddenSubCategories': c.hiddenSubCategories,
-                'updatedAt': c.updatedAt,
-              })
-          .toList(),
-      'deletedRelations':
-          _deletedRelations.map((relation) => relation.toJson()).toList(),
-      'targets': _targets.map((t) => t.toJson()).toList(),
-      'dailySlots': slotsJson,
-      'scheduleTemplates': _templates.map((t) => t.toJson()).toList(),
-      'ignoredCalendarImports': ignoredJson,
-      'pendingSyncDates': _pendingSyncState.allDates.toList(),
-      'pendingGiteeSyncDates': pendingGiteeSyncDates.toList(),
-      'pendingGoogleSyncDates': pendingGoogleSyncDates.toList(),
-      // 待同步日期的身份归属：不带出去的话，恢复备份后这些日期会变成
-      // "归属未知"，后台自动补推会永久跳过它们。
-      'pendingGiteeSyncOwners': {
-        for (final entry in _pendingGiteeOwnerByDate.entries)
-          entry.key: entry.value.toList()..sort(),
-      },
-    };
-  }
+  BackupPreview? previewBackupJson(String jsonStr) =>
+      _backup.previewBackupJson(jsonStr);
 
-  String exportBackupJson() {
-    return const JsonEncoder.withIndent('  ').convert(toBackupMap());
-  }
-
-  BackupPreview? previewBackupJson(String jsonStr) {
-    try {
-      final backup = _parseBackupRoot(jsonStr);
-      return BackupPreview(
-        exportedAt: backup.exportedAt,
-        dayCount: backup.dailySlots.length,
-        targetCount: backup.targets.length,
-        categoryCount: backup.rawCategoryCount,
-        templateCount: backup.templates.length,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> importBackupJson(String jsonStr) async {
-    if (!_initialLoadCompleter.isCompleted) {
-      await _initialLoadCompleter.future;
-    }
-    final parsed = _parseBackupRoot(jsonStr);
-    if (!_allowScheduleMutation()) {
-      // 初始化失败或 provider 已销毁时，保持其它公开编辑 API 的 no-op 语义；
-      // 初始化错误已经通过全局错误状态暴露，不能再让后台调用抛出未处理异常。
-      if (_initializationFailed || _isDisposed) return;
-      throw StateError(
-        _scheduleMutationBlockedMessage() ?? '当前状态不允许导入备份',
-      );
-    }
-    if (_saveCoordinator.hasPendingWork && !await _saveData()) {
-      throw StateError('导入前保存本地编辑失败，已保留原有数据');
-    }
-    final snapshot = await _BackupImportSnapshot.capture(this);
-    try {
-      _applyParsedBackup(parsed);
-      // Legacy backups can contain empty category IDs.  Run the existing
-      // migration against the temporary replacement without starting a second
-      // asynchronous save; the import save below is the single commit point.
-      _categoryReferences.migrateCategoryIds(persist: false);
-
-      // 导入是全量操作，设置所有脏标记
-      _markCategoriesChanged();
-      _markCategoriesGiteePending();
-      _targetsDirty = true;
-      _markAllSlotsDirty();
-      _markTemplatesChanged();
-      _calendarDirty = true;
-      _syncDirty = true;
-      _stats.invalidateTargetStats();
-      final saved = await _saveData();
-      if (!saved) {
-        throw StateError('备份导入保存失败，已保留原有数据');
-      }
-      // 备份替换的是整份数据，旧历史不能在导入后复活上一份时间块。
-      _editor.clearHistory();
-      if (!_isDisposed) notifyListeners();
-    } catch (_) {
-      await snapshot.restore(this);
-      if (!_isDisposed) notifyListeners();
-      rethrow;
-    }
-  }
-
-  ParsedBackup _parseBackupRoot(String jsonStr) => BackupParser.parse(
-        jsonStr,
-        desktop: isDesktopPlatform,
-        nowMs: DateTime.now().millisecondsSinceEpoch,
-        fallbackColor: AppSemanticColors.neutral,
-      );
-
-  void _applyParsedBackup(ParsedBackup backup) {
-    _categories = List<Category>.from(backup.categories);
-    _partitionArchivedLast();
-    _invalidateLabelCategoryIdCache();
-    _deletedRelations
-      ..clear()
-      ..addAll(backup.deletedRelations);
-    _targets
-      ..clear()
-      ..addAll(backup.targets);
-    _days.replaceAll(backup.dailySlots);
-    _templates
-      ..clear()
-      ..addAll(backup.templates);
-    _ignoredCalendarImports
-      ..clear()
-      ..addAll(backup.ignoredCalendarImports);
-    _pendingSyncState.replace(
-      giteeDates: backup.pendingGiteeDates,
-      googleDates: backup.pendingGoogleDates,
-    );
-    // 恢复备份里的身份归属，只认仍在待同步队列里的日期。
-    // 旧备份没有这个字段时为空 → 按"未知"处理，不参与自动补推（fail-closed）。
-    _pendingGiteeOwnerByDate
-      ..clear()
-      ..addEntries(
-        backup.pendingGiteeOwners.entries.where(
-          (entry) => _pendingSyncState.giteeDates.contains(entry.key),
-        ),
-      );
-  }
+  Future<void> importBackupJson(String jsonStr) =>
+      _backup.importBackupJson(jsonStr);
 
   /// 可同步的分类：剔除「临时」（仅本机入口）与历史默认种子（被污染设备需被远端治愈）。
   /// 所有同步边界——合并、冲突判定、推送编码——都必须用它，而不是直接用 `_categories`。
