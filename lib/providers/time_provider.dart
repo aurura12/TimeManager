@@ -23,14 +23,10 @@ import '../models/sync_center_state.dart';
 import '../models/deleted_event_relation.dart';
 import '../services/home_widget_service.dart';
 import '../utils/platform_features.dart';
-import '../services/schedule_day_merge.dart';
-import '../services/schedule_overwrite.dart';
 import '../services/schedule_sync_dependencies.dart';
-import '../services/schedule_sync_manifest_store.dart';
 import '../services/category_sync_dependencies.dart';
 import '../services/target_sync_dependencies.dart';
 import '../services/app_log_service.dart';
-import '../services/schedule_check_planner.dart';
 import '../services/category_reference_service.dart';
 import '../services/backup_parser.dart';
 import '../services/category_history_lookup.dart';
@@ -48,7 +44,6 @@ import '../models/diary_kind.dart';
 import '../services/app_identity_service.dart';
 import '../services/sync_status_coordinator.dart';
 import '../utils/schedule_view_dates.dart';
-import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
 import 'controllers/domain_state.dart';
 import 'controllers/domain_effects.dart';
@@ -59,6 +54,7 @@ import 'controllers/statistics_controller.dart';
 import 'controllers/schedule_edit_effects.dart';
 import 'catalog_sync_coordinator.dart';
 import 'feishu_sync_coordinator.dart';
+import 'foreground_refresh_coordinator.dart';
 import 'controllers/schedule_edit_controller.dart';
 import 'identity_coordinator.dart';
 import 'sync_coordinator.dart';
@@ -356,10 +352,6 @@ class TimeProvider
 
   DateTime _currentDate = DateTime.now();
 
-  /// 上次确认过的“今天”。用于跨日时判断用户是否还停留在今天。
-  /// 必须在构造函数第一时刻赋值：它是「跨日基线」，不能等第一次用到时
-  /// 才从可能已经被用户改过的 [_currentDate] 推导。
-  late DateTime _lastKnownToday;
   bool get _isSyncing => _googleSync.isSyncing;
   final Duration _scheduleGiteeDebounce;
 
@@ -1773,7 +1765,72 @@ class TimeProvider
       editor: _editor,
       cacheMaxDays: _remoteViewCacheMaxDays,
     );
-    _lastKnownToday = localDayOf(_currentDate);
+    _foreground = ForegroundRefreshCoordinator(
+      effects: ForegroundRefreshEffects(
+        isDisposed: () => _isDisposed,
+        initializationFailed: () => _initializationFailed,
+        initialLoadFinished: () => _isInitialLoadFinished,
+        scheduleUserLoadFinished: () => _scheduleUserLoadFinished,
+        isAppForeground: () => _isAppForeground,
+        remoteViewEnabled: () => _remoteViewEnabled,
+        remoteViewTransitionInProgress: () =>
+            _remoteViewTransitionInProgress,
+        hasSelectedScheduleUser: () => _hasSelectedScheduleUser,
+        currentUserCode: () => _scheduleUser.code,
+        overwriteInProgress: () => _scheduleOverwriteInProgress,
+        overwriteCleanupInProgress: () =>
+            _scheduleOverwriteCleanupInProgress,
+        overwriteJournalCleanupPending: () =>
+            _scheduleOverwriteJournalCleanupPending,
+        identityMutationInProgress: () =>
+            _scheduleIdentityMutationInProgress,
+        hasScheduleSyncInFlight: () => hasScheduleSyncInFlight,
+        isAnyScheduleSyncBlocked: () => _isAnyScheduleSyncBlocked,
+        allowScheduleNavigation: _allowScheduleNavigation,
+        usesDesktopScheduleView: () => _usesDesktopScheduleView,
+        canContinueScheduleSync: _canContinueScheduleSync,
+        currentDate: () => _currentDate,
+        dateKeyOf: _getDateKey,
+        normalizeDateKey: _normalizeDateKey,
+        scheduleDatesForView: scheduleDatesForView,
+        goToDate: goToDate,
+        syncChecking: () => _scheduleSyncChecking,
+        setSyncChecking: (value) => _scheduleSyncChecking = value,
+        pullRevision: () => _schedulePullRevision,
+        bumpPullRevision: () => ++_schedulePullRevision,
+        pendingGiteeDates: () => pendingGiteeSyncDates,
+        pendingGiteeOwners: () => _pendingGiteeOwnerByDate,
+        pendingGiteeKeys: () => _pendingScheduleGiteeDateKeys,
+        markScheduleGiteePendingWithoutScheduling:
+            _markScheduleGiteePendingWithoutScheduling,
+        flushPendingGiteeSync: _flushPendingScheduleGiteeSync,
+        pullDay: (token, dateKey, {required userCode}) =>
+            _pullScheduleDayFromGitee(token, dateKey, userCode: userCode),
+        pullScheduleDate: (date,
+                {required requestRevision, required showProgress}) =>
+            pullScheduleFromGitee(
+          date: date,
+          requestRevision: requestRevision,
+          showProgress: showProgress,
+        ),
+        pullRemoteViewSchedules:
+            ({required requestRevision, required showProgress}) =>
+                _pullRemoteViewSchedules(
+          requestRevision: requestRevision,
+          showProgress: showProgress,
+        ),
+        setSyncDirty: () => _syncDirty = true,
+        saveData: _saveData,
+        notify: notifyListeners,
+        logInfo: (message, {source = 'App'}) =>
+            _appLogService.info(message, source: source),
+        onScheduleCommitted: () => _onScheduleCommitted?.call(),
+        autoRefreshInterval: () => _scheduleAutoRefreshInterval,
+      ),
+      days: _days,
+      dependencies: _scheduleSyncDependencies,
+      log: _appLogService,
+    );
     _feishu = FeishuSyncCoordinator(
       effects: FeishuSyncEffects(
         currentKind: () => _hasSelectedScheduleUser ? _scheduleUser : null,
@@ -1809,8 +1866,7 @@ class TimeProvider
     _googleSyncGeneration++;
     _debounceTimer?.cancel();
     _scheduleGiteeTimer?.cancel();
-    _scheduleAutoRefreshTimer?.cancel();
-    _scheduleAutoRefreshTimer = null;
+    _stopScheduleAutoRefreshTimer();
     _categoriesGiteeTimer?.cancel();
     _targetsGiteeTimer?.cancel();
     _debounceTimer = null;
@@ -1951,332 +2007,23 @@ class TimeProvider
     _pullOwnScheduleOnDateChange();
   }
 
-  /// 跨到新的一天后，把仍停留在“今天”的视图推进到新日期。
-  ///
-  /// 只在用户没有主动翻到历史日期时跟随：如果 [_currentDate] 已经不等于上次
-  /// 确认的今天，说明用户正在看别的日期，不能把视图抢走。返回是否真的切换。
-  ///
-  /// 导航被身份切换 / 覆盖恢复挡住时返回 false 且不更新基线，下次检查会重试。
-  bool advanceToTodayIfNeeded({DateTime? now}) {
-    if (_isDisposed || _initializationFailed) return false;
-    final today = localDayOf(now ?? DateTime.now());
-    final previousToday = _lastKnownToday;
-    if (isSameLocalDay(today, previousToday)) return false;
-    if (!isSameLocalDay(_currentDate, previousToday)) {
-      // 用户停留在历史日期：只推进基线，避免之后每一轮都重复判断。
-      _lastKnownToday = today;
-      return false;
-    }
-    if (!_allowScheduleNavigation()) return false;
-    _lastKnownToday = today;
-    goToDate(today);
-    _onScheduleCommitted?.call();
-    return true;
-  }
+  bool advanceToTodayIfNeeded({DateTime? now}) =>
+      _foreground.advanceToTodayIfNeeded(now: now);
 
-  /// 各平台切日/初始化后的日程拉取：
-  /// 远程视图开启时拉取对方可见日期；否则拉取当前日期"自己身份"的日程并合并（union）。
-  /// Windows 拉取三列，Android 拉取当前选中日，失败静默，不打断用户操作。
-  void _pullOwnScheduleOnDateChange() {
-    if (!_isInitialLoadFinished ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed) {
-      return;
-    }
-    if (!_hasSelectedScheduleUser) return;
-    final requestRevision = ++_schedulePullRevision;
-    if (_remoteViewEnabled) {
-      _pullRemoteViewSchedules(
-        requestRevision: requestRevision,
-        showProgress: false,
-      );
-    } else {
-      for (final date in scheduleDatesForView(
-        _currentDate,
-        desktop: _usesDesktopScheduleView,
-      )) {
-        unawaited(pullScheduleFromGitee(
-          date: date,
-          requestRevision: requestRevision,
-          showProgress: false,
-        ));
-      }
-    }
-  }
+  void _pullOwnScheduleOnDateChange() =>
+      _foreground.pullOwnScheduleOnDateChange();
 
-  /// 前台日程自动刷新定时器（桌面与手机共用；间隔为 null 时关闭）。
-  /// 定时器只在 App 前台运行，切后台由 [onAppBackgrounded] 取消。
-  void _ensureScheduleAutoRefreshTimer() {
-    final interval = _scheduleAutoRefreshInterval;
-    if (interval == null) return;
-    if (!_isAppForeground) return;
-    if (_isDisposed || _initializationFailed || !_isInitialLoadFinished) return;
-    _scheduleAutoRefreshTimer ??= Timer.periodic(interval, (_) {
-      unawaited(refreshSchedulesFromRemoteInBackground());
-    });
-  }
+  void _ensureScheduleAutoRefreshTimer() =>
+      _foreground.ensureAutoRefreshTimer();
 
-  void _stopScheduleAutoRefreshTimer() {
-    _scheduleAutoRefreshTimer?.cancel();
-    _scheduleAutoRefreshTimer = null;
-  }
+  void _stopScheduleAutoRefreshTimer() => _foreground.stopAutoRefreshTimer();
 
   /// 前台轮询定时器是否还活着。仅供测试观察生命周期，不要用于业务判断。
   @visibleForTesting
-  bool get hasScheduleAutoRefreshTimer => _scheduleAutoRefreshTimer != null;
+  bool get hasScheduleAutoRefreshTimer => _foreground.hasAutoRefreshTimer;
 
-  /// 前台轮询 / 回到前台时的轻量日程刷新。
-  ///
-  /// 只检查当前视图可见日期（桌面 3 天 / 手机 1 天）：先做一次远端 SHA 列表
-  /// 请求，仅当某天的远端 SHA、本地指纹或已知状态变化时才下载正文并合并。
-  /// 远端与本地完全一致时不下载正文、不落盘、不通知 UI，因此每 60 秒轮询
-  /// 也不产生可感知开销。返回是否有本地内容被更新。
-  Future<bool> refreshSchedulesFromRemoteInBackground() {
-    final future = _runScheduleBackgroundRefresh();
-    _scheduleAutoRefreshInFlight = future;
-    future.whenComplete(() {
-      if (identical(_scheduleAutoRefreshInFlight, future)) {
-        _scheduleAutoRefreshInFlight = null;
-      }
-    });
-    return future;
-  }
-
-  Future<bool> _runScheduleBackgroundRefresh() async {
-    if (!_isAppForeground) return false;
-    if (!_isInitialLoadFinished || !_scheduleUserLoadFinished) return false;
-    if (_initializationFailed || _isDisposed) return false;
-    if (_remoteViewEnabled || _remoteViewTransitionInProgress) return false;
-    if (!_hasSelectedScheduleUser) return false;
-    if (_scheduleOverwriteInProgress ||
-        _scheduleOverwriteCleanupInProgress ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _scheduleIdentityMutationInProgress) {
-      return false;
-    }
-    // 复用现有互斥标记避免并发；必须在设置标记之前判断，否则会把自己挡掉。
-    if (_hasScheduleSyncInFlight) return false;
-
-    final selectedUserCode = _scheduleUser.code;
-    final visibleDates = scheduleDatesForView(
-      _currentDate,
-      desktop: _usesDesktopScheduleView,
-    ).map(_getDateKey).toSet();
-    if (visibleDates.isEmpty) return false;
-
-    _scheduleSyncChecking = true;
-    var localChanged = false;
-    var remoteListReachable = false;
-    try {
-      final token = await _scheduleSyncDependencies.loadToken();
-      if (!_canContinueScheduleSync(selectedUserCode) ||
-          token == null ||
-          token.isEmpty) {
-        return false;
-      }
-      // 1) 一次廉价的远端文件列表（git tree），只取 SHA，不下载任何正文
-      final listResult = await _scheduleSyncDependencies.listPaths(
-        token: token,
-        userCode: selectedUserCode,
-      );
-      if (!_canContinueScheduleSync(selectedUserCode) || !listResult.success) {
-        return localChanged;
-      }
-      remoteListReachable = true;
-      final freshRemoteDates = <String>{};
-      final freshRemoteShaByDate = <String, String>{};
-      for (final entry in listResult.pathShaMap.entries) {
-        final dateKey = ScheduleOverwriteSnapshot.dateKeyFromCanonicalPath(
-          entry.key,
-          userCode: selectedUserCode,
-        );
-        if (dateKey == null || entry.value.trim().isEmpty) continue;
-        freshRemoteDates.add(dateKey);
-        freshRemoteShaByDate[dateKey] = entry.value;
-      }
-
-      // 只需要可见日期的本地指纹，不必序列化全部历史。
-      final localEntriesByDate = _days.encodedDays(onlyDates: visibleDates);
-      final previousManifest =
-          await ScheduleSyncManifestStore.load(selectedUserCode);
-      if (!_canContinueScheduleSync(selectedUserCode)) return localChanged;
-
-      // 2) 只挑出远端 SHA / 本地指纹 / 已知状态发生变化的可见日期。
-      //    完全一致时这里为空，后面一次正文请求都不会发出。
-      final datesToInspect = <String>[
-        for (final dateKey in visibleDates.toList()..sort())
-          if (scheduleCheckNeedsInspection(
-            dateKey: dateKey,
-            previousManifest: previousManifest,
-            remoteDates: freshRemoteDates,
-            remoteShaByDate: freshRemoteShaByDate,
-            localEntriesByDate: localEntriesByDate,
-          ))
-            dateKey,
-      ];
-
-      // 3) 逐日下载正文并双向合并。基线只记录"这一轮真的对过账"的日期：
-      //    没检查过的日期保持原样，否则会把从未下载过的远端版本记成"已验证"，
-      //    之后 SHA 与指纹都不再变化，变成永久漏同步。
-      final remoteDates = <String>{...?previousManifest?.remoteDates};
-      final remoteShaByDate = <String, String>{
-        ...?previousManifest?.remoteShaByDate,
-      };
-      final localFingerprintByDate = <String, String>{
-        ...?previousManifest?.localFingerprintByDate,
-      };
-      final pendingKinds = <String, String>{
-        ...?previousManifest?.pendingKinds,
-      };
-      final reconciledDates = <String>[];
-      var pendingEnqueued = false;
-
-      for (final dateKey in datesToInspect) {
-        // 切后台后不再继续下载后续日期（那一次"有意补推"由 onAppBackgrounded 负责）。
-        if (!_isAppForeground || !_canContinueScheduleSync(selectedUserCode)) {
-          break;
-        }
-        final freshSha = freshRemoteShaByDate[dateKey];
-        if (freshSha == null) {
-          // 远端没有这一天：不需要下载正文。
-          // 区分两种情况：基线里原本存在过（说明是被别处删掉的）→ 入队待上传，
-          // 让轮询把文件建回去；从未存在过（例如刚切到另一个身份、该身份下还
-          // 没有这些文件）→ 什么都不做，避免把整份本地数据批量复制到对方命名空间。
-          final vanished =
-              previousManifest?.remoteDates.contains(dateKey) ?? false;
-          remoteDates.remove(dateKey);
-          remoteShaByDate.remove(dateKey);
-          if (vanished) {
-            pendingKinds[dateKey] = 'upload';
-            // 进入真正的待同步队列：同步中心的待同步数与"重试"都读它。
-            _markScheduleGiteePendingWithoutScheduling(dateKey);
-            pendingEnqueued = true;
-          } else {
-            pendingKinds.remove(dateKey);
-          }
-          reconciledDates.add(dateKey);
-          continue;
-        }
-        final outcome = await _pullScheduleDayFromGitee(
-          token,
-          dateKey,
-          userCode: selectedUserCode,
-        );
-        if (!outcome.success) {
-          // 正文没读到就绝不能记成"已对账"。留一个 error 标记让下一轮重试，
-          // 否则网络失败/格式异常会让这一天再也同步不上。
-          pendingKinds[dateKey] = 'error';
-          continue;
-        }
-        remoteDates.add(dateKey);
-        // 优先用正文实际对应的 SHA：列表里的 SHA 可能在下发期间已经被改过，
-        // 写旧值会让下一轮白下载一次。
-        remoteShaByDate[dateKey] = outcome.sha ?? freshSha;
-        pendingKinds.remove(dateKey);
-        reconciledDates.add(dateKey);
-        // 远端只是换了提交、内容等价时不落盘也不通知。
-        if (outcome.changed) localChanged = true;
-      }
-
-      // 只序列化本次真的对过账的日期（通常只有 1~3 天）
-      final reconciledEntries =
-          _days.encodedDays(onlyDates: reconciledDates.toSet());
-      for (final dateKey in reconciledDates) {
-        localFingerprintByDate[dateKey] = scheduleEntriesFingerprint(
-          reconciledEntries[dateKey] ?? const [],
-        );
-      }
-      // 远端和本地都已不存在的日期不留在基线里（这里只比键，不序列化内容）
-      final knownDates = <String>{
-        ...remoteDates,
-        ..._days.dateKeys.map(_normalizeDateKey),
-        ...datesToInspect,
-      };
-      pendingKinds.removeWhere((dateKey, _) => !knownDates.contains(dateKey));
-
-      // 4) 先落盘本地数据，再提交基线：本地保存失败时基线不能声称"已对账"。
-      //    待同步标记变了也要落盘 + 通知，否则同步中心的待同步数是旧的。
-      if (localChanged || pendingEnqueued) {
-        _syncDirty = true;
-        final saved = await _saveData();
-        if (!_canContinueScheduleSync(selectedUserCode) || !saved) {
-          return localChanged;
-        }
-        notifyListeners();
-        if (localChanged) {
-          _appLogService.info(
-            '后台刷新日程：已更新可见日期',
-            source: 'schedule_sync',
-          );
-        }
-      }
-
-      final nextManifest = ScheduleSyncManifest(
-        remoteDates: remoteDates,
-        remoteShaByDate: remoteShaByDate,
-        localFingerprintByDate: localFingerprintByDate,
-        pendingKinds: pendingKinds,
-      );
-      if (previousManifest == null || nextManifest != previousManifest) {
-        await ScheduleSyncManifestStore.save(selectedUserCode, nextManifest);
-      }
-      return localChanged;
-    } catch (error) {
-      // 轮询失败必须静默：走 _recordAppError 会让每 60 秒多一条错误日志。
-      debugPrint('后台刷新日程失败: $error');
-      return localChanged;
-    } finally {
-      _scheduleSyncChecking = false;
-      // 收尾的补推/补拉要求仍在前台；唯一的例外是 onAppBackgrounded 那次
-      // "有意补推"被本轮的同步锁挡掉了（_backgroundFlushOwed），此时允许在
-      // 收尾补做一次，否则慢网络下这次补推会被永久丢掉。
-      // 只有真的连上远端时才补推：断网时在这里重试会让每分钟都多一轮失败请求。
-      if ((_isAppForeground || _backgroundFlushOwed) &&
-          remoteListReachable &&
-          !_isDisposed &&
-          !_initializationFailed &&
-          !_isAnyScheduleSyncBlocked) {
-        // 待同步日期重启后只恢复到 _pendingSyncState（持久化），这里补回内存队列，
-        // 让"推送失败后每轮自愈"在重启之后依然成立。桌面端这个队列跨身份共享，
-        // 所以只补推"归属明确等于本次身份"的日期：归属未知（旧版本数据、备份
-        // 导入、迁移残留）或属于其它身份的一律不自动推，避免写错命名空间。
-        _pendingScheduleGiteeDateKeys.addAll(
-          pendingGiteeSyncDates.where(
-            (dateKey) =>
-                _pendingGiteeOwnerByDate[dateKey]?.contains(selectedUserCode) ??
-                false,
-          ),
-        );
-        if (_pendingScheduleGiteeDateKeys.isNotEmpty) {
-          // 这里必须 await：下面还要为新露出的日期启动拉取，
-          // 推送与拉取并发会交错修改槽位并落盘。
-          await _flushPendingScheduleGiteeSync();
-        } else {
-          _backgroundFlushOwed = false;
-        }
-      }
-      // 轮询期间可见窗口变了（切换日期，或桌面三列整体滚动一天）：只补拉新露
-      // 出来的日期——旧日期本轮刚处理过，重拉整个窗口会多出正文请求、落盘、
-      // 通知与日志。后台不发请求。
-      if (_isAppForeground && !_isDisposed && _hasSelectedScheduleUser) {
-        final newVisibleDates = scheduleDatesForView(
-          _currentDate,
-          desktop: _usesDesktopScheduleView,
-        ).where((date) => !visibleDates.contains(_getDateKey(date))).toList();
-        if (newVisibleDates.isNotEmpty) {
-          final requestRevision = ++_schedulePullRevision;
-          for (final date in newVisibleDates) {
-            unawaited(pullScheduleFromGitee(
-              date: date,
-              requestRevision: requestRevision,
-              showProgress: false,
-            ));
-          }
-        }
-      }
-    }
-  }
-
+  Future<bool> refreshSchedulesFromRemoteInBackground() =>
+      _foreground.refreshSchedulesFromRemote();
 
   void toggleSlot(int index) => _edit.toggleSlot(index);
 
@@ -2360,10 +2107,11 @@ class TimeProvider
   late final RemoteViewCoordinator _remoteView;
   late final ScheduleCatalogSyncCoordinator _catalogSync;
   late final SchedulePersistenceService _persistence;
+  late final ForegroundRefreshCoordinator _foreground;
   Timer? get _scheduleGiteeTimer => _giteePush.timer;
   set _scheduleGiteeTimer(Timer? value) => _giteePush.timer = value;
   bool get _scheduleGiteeSyncing => _giteePush.syncing;
-  Timer? _scheduleAutoRefreshTimer;
+  Timer? get _scheduleAutoRefreshTimer => _foreground.autoRefreshTimer;
   bool get _scheduleSyncChecking => _giteeBatch.syncChecking;
   set _scheduleSyncChecking(bool value) => _giteeBatch.syncChecking = value;
 
@@ -2372,11 +2120,14 @@ class TimeProvider
   bool _isAppForeground = true;
 
   /// 正在执行的后台轮询。切后台时的"有意补推"要等它释放同步锁后再执行。
-  Future<bool>? _scheduleAutoRefreshInFlight;
+  Future<bool>? get _scheduleAutoRefreshInFlight =>
+      _foreground.autoRefreshInFlight;
 
   /// 切后台时那次"有意补推"是否还没真正执行（被轮询的同步锁挡掉了）。
   /// 置位后允许轮询收尾在后台补做一次，避免慢网络下这次补推被永久丢掉。
-  bool _backgroundFlushOwed = false;
+  bool get _backgroundFlushOwed => _foreground.backgroundFlushOwed;
+  set _backgroundFlushOwed(bool value) =>
+      _foreground.backgroundFlushOwed = value;
 
   /// 每个待同步日期欠着哪些身份的推送。桌面端待同步队列跨身份共享（本地时间块
   /// 本身也不分身份），同一天可能在两个身份下都改了且都推送失败，所以归属必须
