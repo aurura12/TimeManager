@@ -16,6 +16,7 @@ import '../services/diary_local_store.dart';
 import '../services/diary_sync_service.dart';
 import '../services/diary_search_service.dart';
 import '../services/app_identity_service.dart';
+import '../providers/controllers/diary_auto_push_scheduler.dart';
 import '../services/diary_auto_sync_service.dart';
 import '../services/sync_operation_lock.dart';
 import '../services/sync_status_coordinator.dart';
@@ -80,13 +81,10 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   bool _processing = false;
   bool _shortcutDateChanging = false;
 
-  /// 自动上传排期：停止输入后触发，任何一次新编辑都会重新计时。
-  Timer? _autoPushDebounce;
-  bool _autoPushRunning = false;
-  int _editRevision = 0;
-  late final DiaryAutoSyncService _autoSync;
   late final DiarySyncService _syncService;
-  static const Duration _autoPushDelay = Duration(seconds: 3);
+
+  /// 自动上传排期、脏标记与同步状态上报。
+  late final DiaryAutoPushScheduler _autoPush;
 
   /// 编辑框区域：滑动切日要避开它，否则会抢走文字选择。
   final GlobalKey _editorAreaKey = GlobalKey();
@@ -190,7 +188,6 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   final Map<String, String> _contextRemotePathOverrides = {};
   bool _lastContextPathAmbiguous = false;
   int _contextRequestId = 0;
-  bool _dirtySinceContextLoaded = false;
 
   /// 按日期记录「远端已更新 + 本地未上传」的冲突，只存内存。
   final Map<String, DiaryConflictEntry> _conflicts = {};
@@ -199,7 +196,6 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   bool _conflictResolving = false;
 
   /// 页面已销毁：异步收尾（离开页面时的补推）不能再排新的定时器。
-  bool _disposed = false;
 
   DiaryConflictEntry? get _currentConflict =>
       _conflicts[_contextKey(_kind, _selectedDate)];
@@ -208,99 +204,30 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   Set<String> _jDiaryDateKeys = {};
   late final StreamSubscription<void> _identitySubscription;
 
-  /// 全局同步状态中心。允许为空：独立构建日记页时没有 Provider 树，
-  /// 此时只跳过状态上报。
-  SyncStatusCoordinator? _statusCoordinator;
-
   /// 日记按「身份 + 远端平台」隔离同步状态。
   String get _diarySyncScope =>
       '${_kind.code}:${RemoteSyncPlatform.gitee.name}';
-
-  void _reportDiary(SyncOperationResult result) {
-    _statusCoordinator?.report(
-      SyncModule.diary,
-      result,
-      scope: _diarySyncScope,
-      source: '日记页',
-    );
-  }
-
-  void _beginDiarySync() {
-    _statusCoordinator?.begin(
-      SyncModule.diary,
-      scope: _diarySyncScope,
-      source: '日记页',
-      message: '正在同步日记',
-    );
-  }
-
-  void _markDiaryPending() {
-    _statusCoordinator?.markPending(
-      SyncModule.diary,
-      uploadCount: 1,
-      message: '有日记草稿待上传',
-      source: '日记页',
-      scope: _diarySyncScope,
-    );
-  }
-
-  /// 停止输入后自动上传。日记的拉取本来就在进页面 / 切日时自动执行，
-  /// 上传也用同一节奏，用户不需要再手动点同步。
-  void _scheduleAutoPush() {
-    // 页面销毁后不再排新的上传：离开页面时的那次补推还在飞，它回来时
-    // 可能发现「期间有新编辑」，不能再装一个没人取消的定时器。
-    if (_disposed) return;
-    _autoPushDebounce?.cancel();
-    _autoPushDebounce = Timer(_autoPushDelay, () {
-      unawaited(_flushAutoPush());
-    });
-  }
-
-  /// 立即补推一次；并发触发时只保留一次在途任务（由 service 去重）。
-  ///
-  /// 只有「本次推送成功，且推送期间没有新编辑」才把当前上下文标记为已同步，
-  /// 否则下一次编辑、切日或回前台还会重试。
-  Future<void> _flushAutoPush() async {
-    _autoPushDebounce?.cancel();
-    _autoPushDebounce = null;
-    if (_autoPushRunning || !_dirtySinceContextLoaded) return;
-    _autoPushRunning = true;
-    final revision = _editRevision;
-    final contextKey = _contextKey(_kind, _selectedDate);
-    try {
-      final result = await _autoSync.flush(coordinator: _statusCoordinator);
-      if (result == null) return;
-      if (result.status == SyncModuleStatus.conflict) {
-        // 批量同步覆盖多个日期，冲突不一定属于当前这一天：补跑一次当前
-        // 上下文的远端对比，把冲突记录到正确的日期上。
-        unawaited(_refreshCurrentContextFromRemote(
-          _contextRequestId,
-          forcePathRefresh: true,
-        ));
-        return;
-      }
-      if (!result.succeeded) return;
-      // 推送期间用户可能继续编辑或切到了别的日期：两种情况下都不能把
-      // 「已同步」记到当前上下文上。
-      if (revision != _editRevision ||
-          contextKey != _contextKey(_kind, _selectedDate)) {
-        _scheduleAutoPush();
-        return;
-      }
-      _dirtySinceContextLoaded = false;
-      if (mounted) setState(() {});
-    } finally {
-      _autoPushRunning = false;
-    }
-  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _autoSync = widget.autoSyncService ?? DiaryAutoSyncService();
     _syncService = widget.syncService ?? DiarySyncService();
-    _statusCoordinator = context.read<SyncStatusCoordinator?>();
+    _autoPush = DiaryAutoPushScheduler(
+      autoSync: widget.autoSyncService ?? DiaryAutoSyncService(),
+      statusCoordinator: context.read<SyncStatusCoordinator?>(),
+      syncScope: () => _diarySyncScope,
+      contextKey: () => _contextKey(_kind, _selectedDate),
+      onConflictDetected: () => unawaited(
+        _refreshCurrentContextFromRemote(
+          _contextRequestId,
+          forcePathRefresh: true,
+        ),
+      ),
+      onSynced: () {
+        if (mounted) setState(() {});
+      },
+    );
     _draft.onEdited = _handleDraftEdited;
     _draft.addListener(_handleDraftChanged);
     _identitySubscription = AppIdentityService.changes.listen((_) {
@@ -312,14 +239,13 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _draft.cancelPendingSave();
-    _autoPushDebounce?.cancel();
-    _autoPushDebounce = null;
+    _autoPush.cancelScheduled();
     // 离开页面时把最后一次编辑落盘并补推一次；本地草稿即使推送失败也不会丢。
-    unawaited(_draft.saveNow().then((_) => _flushAutoPush()));
+    unawaited(_draft.saveNow().then((_) => _autoPush.flush()));
     _identitySubscription.cancel();
+    _autoPush.dispose();
     _draft.dispose();
     super.dispose();
   }
@@ -331,11 +257,10 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!isAppBackgroundedLifecycleState(state)) return;
-    if (!_dirtySinceContextLoaded) return;
+    if (!_autoPush.isDirty) return;
     _draft.cancelPendingSave();
-    _autoPushDebounce?.cancel();
-    _autoPushDebounce = null;
-    unawaited(_draft.saveNow().then((_) => _flushAutoPush()));
+    _autoPush.cancelScheduled();
+    unawaited(_draft.saveNow().then((_) => _autoPush.flush()));
   }
 
   Future<void> _loadInitial() async {
@@ -353,7 +278,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       _selectedDate =
           DateTime(initialDate.year, initialDate.month, initialDate.day);
     }
-    _dirtySinceContextLoaded = await _loadDraftForCurrentContext();
+    _autoPush.setDirty(await _loadDraftForCurrentContext());
     if (!mounted) return;
     setState(() => _loading = false);
     final refresh = _refreshCurrentContextFromRemote(
@@ -555,10 +480,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   /// 用户改了正文：置脏、计数、上报待上传、排自动推送。
   /// 落盘由 [DiaryDraftController] 的防抖负责，这里不再排定时器。
   void _handleDraftEdited() {
-    _dirtySinceContextLoaded = true;
-    _editRevision++;
-    _markDiaryPending();
-    _scheduleAutoPush();
+    _autoPush.markDirty();
+    _autoPush.markPending();
+    _autoPush.schedule();
   }
 
   void _handleDraftChanged() {
@@ -593,7 +517,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       return;
     }
     // 切走前补推当前这篇，避免「写了一半就换日期」永远不上传。
-    unawaited(_flushAutoPush());
+    unawaited(_autoPush.flush());
     _contextRequestId++;
     final requestId = _contextRequestId;
 
@@ -605,7 +529,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       _selectedDate = DateTime(date.year, date.month, date.day);
     }
 
-    _dirtySinceContextLoaded = await _loadDraftForCurrentContext();
+    _autoPush.setDirty(await _loadDraftForCurrentContext());
     if (!mounted || requestId != _contextRequestId) return;
     setState(() {});
 
@@ -641,7 +565,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     if (!result.success) return;
     if (!mounted || requestId != _contextRequestId) return;
     final contextKey = _contextKey(_kind, _selectedDate);
-    if (_dirtySinceContextLoaded) {
+    if (_autoPush.isDirty) {
       // 本地还有未上传的修改时不能覆盖编辑器；但远端如果已经变了要立刻
       // 记录冲突（带远端正文），否则用户只会在下一次自动上传时才知道。
       // 没有基线（这一天从没成功对过远端）也算需要确认：自动上传那边同样
@@ -666,7 +590,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         } else {
           _conflicts[contextKey] = entry;
         }
-        _reportDiary(SyncOperationResult.conflict(
+        _autoPush.report(SyncOperationResult.conflict(
           '远端日记已被其他设备更新，本地还有未上传的修改',
           conflictCount: 1,
           pendingUploadCount: 1,
@@ -694,7 +618,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     );
     final raw = result.content!;
 
-    if (_dirtySinceContextLoaded) return;
+    if (_autoPush.isDirty) return;
     final body = _extractBodyFromMarkdown(raw);
     final startedAt = _parseStartedAtFromMarkdown(raw);
     _draft.replaceBody(body, startedAt: startedAt ?? DateTime.now());
@@ -816,7 +740,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     _rememberRemoteDiaryPathSha(path, result.sha!);
     _setCurrentDiaryBaseline(path: path, sha: result.sha, notFound: false);
     _contextRequestId++;
-    _dirtySinceContextLoaded = false;
+    _autoPush.setDirty(false);
 
     _draft.replaceBody(body, startedAt: startedAt ?? DateTime.now());
     await _draft.saveNow();
@@ -1011,7 +935,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     _draft.replaceBody(body, startedAt: startedAt ?? DateTime.now());
     _rememberRemoteDiaryPathSha(path, sha);
     _setCurrentDiaryBaseline(path: path, sha: sha, notFound: false);
-    _dirtySinceContextLoaded = false;
+    _autoPush.setDirty(false);
     _conflicts.remove(_contextKey(_kind, _selectedDate));
     await _draft.saveNow();
     await DiaryLocalStore.clearDraftPending(_kind, _selectedDate);
@@ -1035,8 +959,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     }
 
     _draft.cancelPendingSave();
-    _autoPushDebounce?.cancel();
-    _autoPushDebounce = null;
+    _autoPush.cancelScheduled();
     if (!await _draft.saveNow()) {
       _showMessage('本地保存失败，暂时无法处理冲突');
       return;
@@ -1045,7 +968,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
 
     setState(() => _processing = true);
     _conflictResolving = true;
-    _beginDiarySync();
+    _autoPush.begin();
     try {
       // 和其他日记同步共用同一把锁：回前台的自动上传可能同时在读这一天。
       final pull = await SyncOperationLock.instance.run(
@@ -1104,7 +1027,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         sha: remoteSha,
       );
       _showMessage('已采用远端内容');
-      _reportDiary(const SyncOperationResult.success(message: '日记已采用远端内容'));
+      _autoPush.report(const SyncOperationResult.success(message: '日记已采用远端内容'));
       if (mounted) setState(() {});
       return;
     }
@@ -1122,8 +1045,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
 
     if (decision is DiaryUseMerged) {
       _draft.replaceBody(decision.body);
-      _dirtySinceContextLoaded = true;
-      _editRevision++;
+      _autoPush.markDirty();
       await DiaryLocalStore.markDraftPending(_kind, _selectedDate);
       if (!await _draft.saveNow()) {
         _showMessage('合并结果保存失败，请检查存储空间');
@@ -1148,9 +1070,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   }) {
     if (result.succeeded) {
       _conflicts.remove(contextKey);
-      _dirtySinceContextLoaded = false;
+      _autoPush.setDirty(false);
       _showMessage('已用本地内容覆盖远端');
-      _reportDiary(const SyncOperationResult.success(message: '已用本地内容覆盖远端'));
+      _autoPush.report(const SyncOperationResult.success(message: '已用本地内容覆盖远端'));
       // 服务只返回结果，不含新 sha：刷新一次拿回基线，避免下一轮又报冲突。
       unawaited(_refreshCurrentContextFromRemote(
         _contextRequestId,
@@ -1182,7 +1104,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     if (_currentConflict != null) return '远端已被其他设备更新';
     if (_draft.body.text.trim().isEmpty) return '今天还没有内容';
     if ((_token ?? '').trim().isEmpty) return '仅保存在本机';
-    if (_dirtySinceContextLoaded) return '本地有未同步修改';
+    if (_autoPush.isDirty) return '本地有未同步修改';
     return '草稿已保存，可同步';
   }
 
@@ -1193,7 +1115,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     if (_currentConflict != null) return Icons.sync_problem;
     if (_draft.body.text.trim().isEmpty) return Icons.edit_note_outlined;
     if ((_token ?? '').trim().isEmpty) return Icons.save_outlined;
-    if (_dirtySinceContextLoaded) return Icons.edit_note_outlined;
+    if (_autoPush.isDirty) return Icons.edit_note_outlined;
     return Icons.cloud_done_outlined;
   }
 
