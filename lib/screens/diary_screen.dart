@@ -11,6 +11,7 @@ import '../models/diary_search_result.dart';
 import '../models/remote_sync_platform.dart';
 import '../models/sync_center_state.dart';
 import '../providers/controllers/diary_draft_controller.dart';
+import '../providers/controllers/diary_remote_index.dart';
 import '../services/diary_gitee_service.dart';
 import '../services/diary_local_store.dart';
 import '../services/diary_sync_service.dart';
@@ -76,7 +77,6 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   /// 设置中选定的当前身份，用于同步保护和只读提示
   DiaryKind? _selectedIdentityKind;
   DateTime _selectedDate = DateTime.now();
-  String? _token;
   bool _loading = true;
   bool _processing = false;
   bool _shortcutDateChanging = false;
@@ -176,17 +176,11 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   void _goToNextDay() => unawaited(
       _changeDateByShortcut(_selectedDate.add(const Duration(days: 1))));
 
-  bool _remoteTreeLoading = false;
-  String? _remoteTreeError;
-  List<String> _remoteDiaryPaths = const [];
-  Map<String, String> _remoteDiaryPathShas = {};
-  DateTime? _remoteDiaryPathsFetchedAt;
-  bool _remoteDiaryListingAvailable = false;
-  final Map<String, ({String? path, String? sha, bool notFound})>
-      _diaryRemoteBaselines = {};
+  final DiaryRemoteIndex _remote = DiaryRemoteIndex();
+
   final Set<String> _expandedRemoteFolders = {};
-  final Map<String, String> _contextRemotePathOverrides = {};
-  bool _lastContextPathAmbiguous = false;
+
+  /// 当前上下文的请求序号：切日/切身份后旧请求的结果直接丢弃。
   int _contextRequestId = 0;
 
   /// 按日期记录「远端已更新 + 本地未上传」的冲突，只存内存。
@@ -199,9 +193,6 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
 
   DiaryConflictEntry? get _currentConflict =>
       _conflicts[_contextKey(_kind, _selectedDate)];
-  static const Duration _remotePathsTtl = Duration(minutes: 3);
-  Set<String> _gDiaryDateKeys = {};
-  Set<String> _jDiaryDateKeys = {};
   late final StreamSubscription<void> _identitySubscription;
 
   /// 日记按「身份 + 远端平台」隔离同步状态。
@@ -272,7 +263,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         identityKind ??
         await DiaryLocalStore.loadPreferredKind();
     final initialDate = widget.initialDate;
-    _token = token;
+    _remote.token = token;
     _kind = kind;
     if (initialDate != null) {
       _selectedDate =
@@ -333,107 +324,28 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     return fileName.contains(_dateTextForFile(date));
   }
 
-  bool _isRemotePathsCacheFresh() {
-    if (_remoteDiaryPathsFetchedAt == null) {
-      return false;
-    }
-    return DateTime.now().difference(_remoteDiaryPathsFetchedAt!) <
-        _remotePathsTtl;
-  }
-
-  void _applyRemoteDiaryListing(Map<String, String> pathShaMap) {
-    _remoteDiaryPathShas = Map<String, String>.from(pathShaMap);
-    _remoteDiaryPaths = _remoteDiaryPathShas.keys.toList()
-      ..sort((a, b) => b.compareTo(a));
-    _remoteDiaryPathsFetchedAt = DateTime.now();
-    _remoteDiaryListingAvailable = true;
-  }
-
-  void _rememberRemoteDiaryPathSha(String path, String sha) {
-    _remoteDiaryPathShas[path] = sha;
-    if (!_remoteDiaryPaths.contains(path)) {
-      _remoteDiaryPaths = [..._remoteDiaryPaths, path]
-        ..sort((a, b) => b.compareTo(a));
-    }
-    _remoteDiaryPathsFetchedAt = DateTime.now();
-    _remoteDiaryListingAvailable = true;
-  }
-
+  /// 记录当前上下文在远端的状态并落盘。
   void _setCurrentDiaryBaseline({
     required String? path,
     required String? sha,
     required bool notFound,
   }) {
-    final key = _contextKey(_kind, _selectedDate);
-    _diaryRemoteBaselines[key] = (
-      path: notFound ? null : path,
-      sha: notFound ? null : sha,
+    unawaited(_remote.saveBaseline(
+      key: _contextKey(_kind, _selectedDate),
+      kind: _kind,
+      date: _selectedDate,
+      path: path,
+      sha: sha,
       notFound: notFound,
-    );
-    unawaited(
-      DiaryLocalStore.saveRemoteBaseline(
-        _kind,
-        _selectedDate,
-        path: notFound ? null : path,
-        sha: notFound ? null : sha,
-        notFound: notFound,
-      ),
-    );
-  }
-
-  Future<void> _updateDiaryDateKeys() async {
-    final gKeys = <String>{};
-    final jKeys = <String>{};
-    for (final path in _remoteDiaryPaths) {
-      final date = _parseDateFromPath(path);
-      if (date != null) {
-        final dateKey = DateFormat('yyyy-MM-dd').format(date);
-        final fileName = _fileNameFromPath(path);
-
-        // 尝试从缓存获取内容，检查正文是否为空
-        final content = DiarySearchService.getCachedContentByPath(path);
-        if (content != null) {
-          final body = _extractBodyFromMarkdown(content);
-          if (body.trim().isEmpty) continue; // 只有 yaml 头，没有实际正文
-        }
-        // 缓存未加载时，回退到文件存在检查（旧逻辑）
-
-        if (fileName.startsWith('G')) {
-          gKeys.add(dateKey);
-        } else if (fileName.startsWith('J')) {
-          jKeys.add(dateKey);
-        }
-      }
-    }
-    _gDiaryDateKeys = gKeys;
-    _jDiaryDateKeys = jKeys;
-  }
-
-  Future<List<String>?> _fetchRemoteDiaryPathsSilently({
-    bool forceRefresh = false,
-  }) async {
-    final token = (_token ?? '').trim();
-    if (token.isEmpty) return null;
-    if (!forceRefresh && _isRemotePathsCacheFresh()) {
-      return _remoteDiaryPaths;
-    }
-    final listResult =
-        await DiaryGiteeService.listDiaryPathsWithSha(token: token);
-    if (!listResult.success) {
-      _remoteDiaryListingAvailable = false;
-      return null;
-    }
-    _applyRemoteDiaryListing(listResult.pathShaMap);
-    await _updateDiaryDateKeys();
-    return _remoteDiaryPaths;
+    ));
   }
 
   Future<String?> _findRemotePathForCurrentContext(
       {bool refresh = true}) async {
-    List<String> paths = _remoteDiaryPaths;
+    List<String> paths = _remote.paths;
     if (refresh || paths.isEmpty) {
       final fetched =
-          await _fetchRemoteDiaryPathsSilently(forceRefresh: refresh);
+          await _remote.fetchSilently(forceRefresh: refresh);
       if (fetched != null) {
         paths = fetched;
       }
@@ -445,16 +357,16 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         .toList();
     if (matched.isEmpty) return null;
     final pinned =
-        _contextRemotePathOverrides[_contextKey(_kind, _selectedDate)];
+        _remote.contextPathOverrides[_contextKey(_kind, _selectedDate)];
     if (pinned != null && matched.contains(pinned)) {
-      _lastContextPathAmbiguous = false;
+      _remote.lastContextPathAmbiguous = false;
       return pinned;
     }
     if (matched.length > 1) {
-      _lastContextPathAmbiguous = true;
+      _remote.lastContextPathAmbiguous = true;
       return null;
     }
-    _lastContextPathAmbiguous = false;
+    _remote.lastContextPathAmbiguous = false;
     return matched.first;
   }
 
@@ -466,9 +378,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     final pending = await _draft.loadDraft(kind: _kind, date: _selectedDate);
     final baselineKey = _contextKey(_kind, _selectedDate);
     if (baseline == null) {
-      _diaryRemoteBaselines.remove(baselineKey);
+      _remote.baselines.remove(baselineKey);
     } else {
-      _diaryRemoteBaselines[baselineKey] = (
+      _remote.baselines[baselineKey] = (
         path: baseline.notFound ? null : baseline.path,
         sha: baseline.notFound ? null : baseline.sha,
         notFound: baseline.notFound,
@@ -540,7 +452,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     int requestId, {
     required bool forcePathRefresh,
   }) async {
-    final token = (_token ?? '').trim();
+    final token = (_remote.token ?? '').trim();
     if (token.isEmpty) return;
     if (!mounted || requestId != _contextRequestId) return;
 
@@ -553,7 +465,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       if (!mounted || requestId != _contextRequestId) return;
     }
     if (remotePath == null) {
-      if (!_lastContextPathAmbiguous && _remoteDiaryListingAvailable) {
+      if (!_remote.lastContextPathAmbiguous && _remote.listingAvailable) {
         _setCurrentDiaryBaseline(path: null, sha: null, notFound: true);
       }
       return;
@@ -570,7 +482,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       // 记录冲突（带远端正文），否则用户只会在下一次自动上传时才知道。
       // 没有基线（这一天从没成功对过远端）也算需要确认：自动上传那边同样
       // 会判成冲突，页面不给入口就永远处理不掉。
-      final baseline = _diaryRemoteBaselines[contextKey];
+      final baseline = _remote.baselines[contextKey];
       final remoteMatchesLocal = normalizeDiaryBody(result.content!) ==
           normalizeDiaryBody(_draft.body.text);
       final remoteChanged = !remoteMatchesLocal &&
@@ -579,7 +491,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
               baseline.path != remotePath ||
               baseline.sha != result.sha);
       if (remoteChanged) {
-        _rememberRemoteDiaryPathSha(remotePath, result.sha!);
+        _remote.rememberPathSha(remotePath, result.sha!);
         final entry = DiaryConflictEntry(
           kind: _kind,
           date: _selectedDate,
@@ -600,7 +512,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       }
       if (baseline == null) {
         // 正文已经一致，只是从没记过基线：补一条，避免每次打开都重新比对。
-        _rememberRemoteDiaryPathSha(remotePath, result.sha!);
+        _remote.rememberPathSha(remotePath, result.sha!);
         _setCurrentDiaryBaseline(
           path: remotePath,
           sha: result.sha,
@@ -610,7 +522,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       return;
     }
     if (_conflicts.remove(contextKey) != null && mounted) setState(() {});
-    _rememberRemoteDiaryPathSha(remotePath, result.sha!);
+    _remote.rememberPathSha(remotePath, result.sha!);
     _setCurrentDiaryBaseline(
       path: remotePath,
       sha: result.sha,
@@ -622,7 +534,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     final body = _extractBodyFromMarkdown(raw);
     final startedAt = _parseStartedAtFromMarkdown(raw);
     _draft.replaceBody(body, startedAt: startedAt ?? DateTime.now());
-    _contextRemotePathOverrides[_contextKey(_kind, _selectedDate)] = remotePath;
+    _remote.contextPathOverrides[_contextKey(_kind, _selectedDate)] = remotePath;
     await _draft.saveNow();
     await DiaryLocalStore.clearDraftPending(_kind, _selectedDate);
     if (!mounted || requestId != _contextRequestId) return;
@@ -641,8 +553,8 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       isScrollControlled: true,
       builder: (_) => _CalendarPickerSheet(
         selectedDate: _selectedDate,
-        gDiaryDateKeys: _gDiaryDateKeys,
-        jDiaryDateKeys: _jDiaryDateKeys,
+        gDiaryDateKeys: _remote.gDateKeys,
+        jDiaryDateKeys: _remote.jDateKeys,
         onDateSelected: _onDateSelected,
       ),
     );
@@ -656,7 +568,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _openSearch() async {
-    final token = (_token ?? '').trim();
+    final token = (_remote.token ?? '').trim();
     if (token.isEmpty) {
       _showMessage('请先配置当前平台同步 Token');
       return;
@@ -710,7 +622,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   Future<void> _loadRemoteFileToEditor(String path) async {
     // 直接从远程仓库拉取，避免陈旧搜索缓存覆盖新内容
     final result =
-        await DiaryGiteeService.pullDiary(token: _token!, path: path);
+        await DiaryGiteeService.pullDiary(token: _remote.token!, path: path);
     if (!mounted) return;
     if (!result.success) {
       _showMessage(result.error ?? '加载远程文件失败');
@@ -736,8 +648,8 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       _selectedDate =
           DateTime(parsedDate.year, parsedDate.month, parsedDate.day);
     }
-    _contextRemotePathOverrides[_contextKey(_kind, _selectedDate)] = path;
-    _rememberRemoteDiaryPathSha(path, result.sha!);
+    _remote.contextPathOverrides[_contextKey(_kind, _selectedDate)] = path;
+    _remote.rememberPathSha(path, result.sha!);
     _setCurrentDiaryBaseline(path: path, sha: result.sha, notFound: false);
     _contextRequestId++;
     _autoPush.setDirty(false);
@@ -751,36 +663,36 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _loadRemoteTree() async {
-    if ((_token ?? '').trim().isEmpty) {
+    if ((_remote.token ?? '').trim().isEmpty) {
       setState(() {
-        _remoteTreeError = '未配置当前平台同步 Token';
-        _remoteTreeLoading = false;
+        _remote.treeError = '未配置当前平台同步 Token';
+        _remote.treeLoading = false;
       });
       return;
     }
     setState(() {
-      _remoteTreeLoading = true;
-      _remoteTreeError = null;
+      _remote.treeLoading = true;
+      _remote.treeError = null;
     });
     final listResult = await DiaryGiteeService.listDiaryPathsWithSha(
-      token: _token!,
+      token: _remote.token!,
     );
     if (!mounted) return;
     if (listResult.success) {
-      _applyRemoteDiaryListing(listResult.pathShaMap);
+      _remote.applyListing(listResult.pathShaMap);
     } else {
-      _remoteDiaryListingAvailable = false;
+      _remote.listingAvailable = false;
     }
     setState(() {
-      _remoteTreeLoading = false;
+      _remote.treeLoading = false;
       if (listResult.success) {
-        _remoteTreeError = null;
+        _remote.treeError = null;
       } else {
-        _remoteTreeError = listResult.error ?? '读取远程列表失败';
+        _remote.treeError = listResult.error ?? '读取远程列表失败';
       }
     });
     if (listResult.success) {
-      await _updateDiaryDateKeys();
+      await _remote.updateDateKeys();
       if (mounted) setState(() {});
     }
   }
@@ -788,8 +700,8 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   Future<void> _openRemoteTreeDrawer() async {
     if (_processing) return;
     _scaffoldKey.currentState?.openDrawer();
-    if (_remoteTreeLoading) return;
-    if (_remoteDiaryPaths.isNotEmpty && _remoteTreeError == null) return;
+    if (_remote.treeLoading) return;
+    if (_remote.paths.isNotEmpty && _remote.treeError == null) return;
     await _loadRemoteTree();
   }
 
@@ -892,17 +804,17 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildRemoteTreeContent() {
-    if (_remoteTreeLoading) {
+    if (_remote.treeLoading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_remoteTreeError != null) {
+    if (_remote.treeError != null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_remoteTreeError!, textAlign: TextAlign.center),
+              Text(_remote.treeError!, textAlign: TextAlign.center),
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: _loadRemoteTree,
@@ -913,10 +825,10 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         ),
       );
     }
-    if (_remoteDiaryPaths.isEmpty) {
+    if (_remote.paths.isEmpty) {
       return const Center(child: Text('暂无远程日记文件'));
     }
-    final roots = _buildRemoteTree(_remoteDiaryPaths);
+    final roots = _buildRemoteTree(_remote.paths);
     return ListView(
       children: [
         for (final node in roots) _buildRemoteNodeWidget(node),
@@ -933,7 +845,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     final body = _extractBodyFromMarkdown(raw);
     final startedAt = _parseStartedAtFromMarkdown(raw);
     _draft.replaceBody(body, startedAt: startedAt ?? DateTime.now());
-    _rememberRemoteDiaryPathSha(path, sha);
+    _remote.rememberPathSha(path, sha);
     _setCurrentDiaryBaseline(path: path, sha: sha, notFound: false);
     _autoPush.setDirty(false);
     _conflicts.remove(_contextKey(_kind, _selectedDate));
@@ -952,7 +864,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       _showMessage('当前分区只读，请切换回自己的分区后再处理冲突');
       return;
     }
-    final token = (_token ?? '').trim();
+    final token = (_remote.token ?? '').trim();
     if (token.isEmpty) {
       _showMessage('请先配置当前平台同步 Token');
       return;
@@ -1103,7 +1015,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     if (_draft.saveFailed) return '本地保存失败，请重试';
     if (_currentConflict != null) return '远端已被其他设备更新';
     if (_draft.body.text.trim().isEmpty) return '今天还没有内容';
-    if ((_token ?? '').trim().isEmpty) return '仅保存在本机';
+    if ((_remote.token ?? '').trim().isEmpty) return '仅保存在本机';
     if (_autoPush.isDirty) return '本地有未同步修改';
     return '草稿已保存，可同步';
   }
@@ -1114,7 +1026,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     if (_draft.saveFailed) return Icons.error_outline;
     if (_currentConflict != null) return Icons.sync_problem;
     if (_draft.body.text.trim().isEmpty) return Icons.edit_note_outlined;
-    if ((_token ?? '').trim().isEmpty) return Icons.save_outlined;
+    if ((_remote.token ?? '').trim().isEmpty) return Icons.save_outlined;
     if (_autoPush.isDirty) return Icons.edit_note_outlined;
     return Icons.cloud_done_outlined;
   }
@@ -1247,7 +1159,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
                 title: const Text('远程日记文件树'),
                 trailing: IconButton(
                   tooltip: '刷新',
-                  onPressed: _remoteTreeLoading ? null : _loadRemoteTree,
+                  onPressed: _remote.treeLoading ? null : _loadRemoteTree,
                   icon: const Icon(Icons.refresh),
                 ),
               ),
