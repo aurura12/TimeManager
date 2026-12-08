@@ -477,6 +477,28 @@ void main() {
     );
   });
 
+  test('飞书同步包装由协调器持有，门面只转发', () {
+    final facade = File('lib/providers/time_provider.dart').readAsStringSync();
+    expect(
+      facade,
+      isNot(contains(
+        'Future<FeishuSyncSummary?> syncFeishuRecentDays({int days = 7}) async {',
+      )),
+      reason: '飞书补同步实现应留在 FeishuSyncCoordinator',
+    );
+    expect(facade, contains('FeishuSyncCoordinator'));
+
+    final coordinator = File(
+      'lib/providers/feishu_sync_coordinator.dart',
+    ).readAsStringSync();
+    expect(coordinator, contains('syncRecentDays'));
+    expect(
+      coordinator,
+      isNot(contains('time_provider.dart')),
+      reason: '协调器不得反向依赖门面',
+    );
+  });
+
   test('日程编辑 controller 不自带通知通道', () {
     final controller = File(
       'lib/providers/controllers/schedule_edit_controller.dart',

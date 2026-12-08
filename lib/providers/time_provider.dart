@@ -8,8 +8,6 @@ import '../models/category_labels.dart' as category_labels;
 import '../services/google_calendar_service.dart';
 import '../models/feishu_calendar_models.dart';
 import '../services/feishu_calendar_sync_service.dart';
-import '../services/feishu_sync_queue.dart';
-import '../services/feishu_credentials_store.dart';
 import 'dart:async';
 import '../models/target.dart';
 import '../models/target_state.dart';
@@ -60,6 +58,7 @@ import 'controllers/target_controller.dart';
 import 'controllers/statistics_controller.dart';
 import 'controllers/schedule_edit_effects.dart';
 import 'catalog_sync_coordinator.dart';
+import 'feishu_sync_coordinator.dart';
 import 'controllers/schedule_edit_controller.dart';
 import 'identity_coordinator.dart';
 import 'sync_coordinator.dart';
@@ -370,7 +369,7 @@ class TimeProvider
   final Duration _feishuCalendarDebounce;
   final Duration _feishuRetryDelay;
   final FeishuCalendarSyncService _feishuSyncService;
-  late final FeishuSyncQueue _feishuQueue;
+  late final FeishuSyncCoordinator _feishu;
   final bool? _identityModePlatformOverride;
   final bool? _googleCalendarSyncPlatformOverride;
   final bool? _googleCalendarSignedInOverride;
@@ -761,7 +760,7 @@ class TimeProvider
   /// 身份切换时停掉所有旧身份的定时任务与待同步欠账。
   void _invalidateIdentityScopedOperations() {
     _googleSyncGeneration++;
-    _feishuQueue.resetForIdentityChange();
+    _feishu.resetForIdentityChange();
     _debounceTimer?.cancel();
     _saveCoordinator.cancelDebounce();
     _debounceTimer = null;
@@ -1034,7 +1033,7 @@ class TimeProvider
     _scheduleAutoRefreshTimer?.cancel();
     _categoriesGiteeTimer?.cancel();
     _targetsGiteeTimer?.cancel();
-    _feishuQueue.dispose();
+    _feishu.dispose();
     _googleAuthSubscription?.cancel();
     _reporter.dispose();
     _category.dispose();
@@ -1348,7 +1347,7 @@ class TimeProvider
         pullCategories: ({force = false}) async {
           await pullCategoriesFromGitee(force: force);
         },
-        requeueFeishuRetries: () => _feishuQueue.requeueRetriesAndFlush(),
+        requeueFeishuRetries: () => _feishu.requeueRetriesAndFlush(),
         saveData: _saveData,
         flushPendingGitee: _flushPendingScheduleGiteeSync,
         cancelScheduleGiteeTimer: () {
@@ -1775,14 +1774,19 @@ class TimeProvider
       cacheMaxDays: _remoteViewCacheMaxDays,
     );
     _lastKnownToday = localDayOf(_currentDate);
-    _feishuQueue = FeishuSyncQueue(
+    _feishu = FeishuSyncCoordinator(
+      effects: FeishuSyncEffects(
+        currentKind: () => _hasSelectedScheduleUser ? _scheduleUser : null,
+        currentDate: () => _currentDate,
+        dateKeyOf: _getDateKey,
+        generateInitialSlots: _generateInitialSlots,
+        isAlive: () => !_isDisposed,
+        remoteViewEnabled: () => _remoteViewEnabled,
+        onStateChanged: notifyListeners,
+      ),
       pusher: _feishuSyncService,
       log: _appLogService,
-      currentKind: () => _hasSelectedScheduleUser ? _scheduleUser : null,
-      slotsForDate: (dateKey) => _days[dateKey],
-      isAlive: () => !_isDisposed,
-      remoteViewEnabled: () => _remoteViewEnabled,
-      onStateChanged: notifyListeners,
+      days: _days,
       debounce: _feishuCalendarDebounce,
       retryDelay: _feishuRetryDelay,
     );
@@ -1873,7 +1877,7 @@ class TimeProvider
       _ensureScheduleAutoRefreshTimer();
       // 启动时的飞书自检：先继承同一身份的授权（含自动同步开关），
       // 再补推上次没推成功的日期，最后给令牌续期。
-      unawaited(_bootstrapFeishuCalendar());
+      unawaited(_feishu.bootstrap());
       // 仅在用户明确选择 Google 模式后恢复会话；手动模式绝不触发 Google。
       if (_usesMobileIdentityFlow &&
           _identityMode == AppIdentityMode.google &&
@@ -2315,72 +2319,27 @@ class TimeProvider
   // --- 飞书日历同步（单向：时间块 → 飞书） ---
   //
   // 队列、失败重试、授权失效停推、启动自检都在 FeishuSyncQueue 里；
-  // 这里只剩状态转发和手动补同步两个入口。
+  // 门面只保留状态转发与手动补同步入口的委托。
 
-  bool get feishuAutoSyncEnabled => _feishuQueue.autoSyncEnabled;
-
-  DiaryKind? get _feishuKind => _hasSelectedScheduleUser ? _scheduleUser : null;
+  bool get feishuAutoSyncEnabled => _feishu.autoSyncEnabled;
 
   Future<void> setFeishuAutoSyncEnabled(bool enabled) =>
-      _feishuQueue.setEnabled(enabled);
+      _feishu.setEnabled(enabled);
 
   /// 设置页从同步仓库拉回授权后调用。
-  Future<void> refreshFeishuAutoSyncFromStore() =>
-      _feishuQueue.refreshFromStore();
+  Future<void> refreshFeishuAutoSyncFromStore() => _feishu.refreshFromStore();
 
   /// 重新授权成功后调用：解除停推，把磁盘上留着的待推日期重新排上。
-  Future<void> resumeFeishuSyncAfterAuth() => _feishuQueue.resumeAfterAuth();
-
-  /// 本地编辑后排队；真正推送由队列防抖后触发。
-  void _markFeishuCalendarPending(String dateKey, {String reason = '本地编辑'}) =>
-      _feishuQueue.markPending(dateKey, reason: reason);
+  Future<void> resumeFeishuSyncAfterAuth() => _feishu.resumeAfterAuth();
 
   void _markFeishuPendingAfterRemoteApply(String dateKey) =>
-      _feishuQueue.markPendingAfterRemoteApply(dateKey);
+      _feishu.markPendingAfterRemoteApply(dateKey);
 
-  Future<void> _bootstrapFeishuCalendar() => _feishuQueue.bootstrap();
+  Future<FeishuSyncSummary?> syncFeishuRecentDays({int days = 7}) =>
+      _feishu.syncRecentDays(days: days);
 
-  /// 手动补同步最近 [days] 天（含今天）。
-  Future<FeishuSyncSummary?> syncFeishuRecentDays({int days = 7}) async {
-    final kind = _feishuKind;
-    if (kind == null) return null;
-    final today = DateTime(
-      _currentDate.year,
-      _currentDate.month,
-      _currentDate.day,
-    );
-    final slotsByDate = <String, List<TimeSlot>>{};
-    for (var i = 0; i < days; i++) {
-      final date = today.subtract(Duration(days: i));
-      final key = _getDateKey(date);
-      slotsByDate[key] = _days[key] ?? _generateInitialSlots();
-    }
-    return _feishuSyncService.syncDates(
-      kind: kind,
-      slotsByDate: slotsByDate,
-    );
-  }
-
-  /// 手动补同步所有有记录的日期，以及以前同步过、后来被清空的日期。
-  Future<FeishuSyncSummary?> syncFeishuAllRecordedDays() async {
-    final kind = _feishuKind;
-    if (kind == null) return null;
-    final synced = (await FeishuCredentialStore.loadSyncedDates(kind)).toSet();
-    final slotsByDate = <String, List<TimeSlot>>{};
-    for (final key in <String>{..._days.dateKeys, ...synced}) {
-      final slots = _days[key];
-      if (slots == null) {
-        slotsByDate[key] = _generateInitialSlots();
-      } else if (synced.contains(key) || slots.any((slot) => slot.recorded)) {
-        slotsByDate[key] = slots;
-      }
-    }
-    if (slotsByDate.isEmpty) return null;
-    return _feishuSyncService.syncDates(
-      kind: kind,
-      slotsByDate: slotsByDate,
-    );
-  }
+  Future<FeishuSyncSummary?> syncFeishuAllRecordedDays() =>
+      _feishu.syncAllRecordedDays();
 
   // --- Gitee 日程同步 ---
 
@@ -2540,7 +2499,7 @@ class TimeProvider
     }
     _syncDirty = true;
     _markScheduleGiteePending(key);
-    _markFeishuCalendarPending(key);
+    _feishu.markPending(key);
   }
 
 
