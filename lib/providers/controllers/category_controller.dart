@@ -300,6 +300,174 @@ class CategoryController extends ChangeNotifier {
     return labels;
   }
 
+  /// 返回分类编辑的明确结果。
+  CategoryMutationResult updateCategoryWithResult(
+    int index,
+    Category newCategory, {
+    Map<String, String> subCategoryRenames = const {},
+    Category? expectedCategory,
+  }) {
+    if (!effects.allowMutation()) {
+      return CategoryMutationResult.blocked(
+        effects.mutationBlockedMessage() ?? '事件暂时无法修改，请稍后重试',
+      );
+    }
+    if (index < 0 || index >= state.category.categories.length) {
+      return const CategoryMutationResult.invalidIndex('事件不存在');
+    }
+
+    final oldCategory = state.category.categories[index];
+    if (expectedCategory != null &&
+        (oldCategory.id != expectedCategory.id ||
+            oldCategory.updatedAt != expectedCategory.updatedAt ||
+            oldCategory.name != expectedCategory.name ||
+            oldCategory.color != expectedCategory.color ||
+            oldCategory.archived != expectedCategory.archived ||
+            !_stringListEquals(
+                oldCategory.subCategories, expectedCategory.subCategories) ||
+            !_stringListEquals(oldCategory.hiddenSubCategories,
+                expectedCategory.hiddenSubCategories))) {
+      return const CategoryMutationResult.blocked('事件已在别处修改，请重新打开后再编辑');
+    }
+    if (newCategory.id.isNotEmpty && newCategory.id != oldCategory.id) {
+      return const CategoryMutationResult.invalidIndex('事件已发生变化，请重新打开后再编辑');
+    }
+    // 归档状态只由 setCategoryArchived 修改；编辑对话框构造的新对象默认
+    // 未归档，这里沿用旧值，避免保存名称/子事件时把归档事件悄悄恢复。
+    final updated = newCategory.copyWith(
+      id: newCategory.id.isEmpty ? oldCategory.id : newCategory.id,
+      archived: oldCategory.archived,
+    );
+    final categoryId = oldCategory.id;
+    final normalized = CategoryState.normalize(updated);
+    final validationError = categoryValidationError(
+      normalized,
+      editingIndex: index,
+    );
+    if (validationError != null) {
+      return CategoryMutationResult.validationError(validationError);
+    }
+
+    final oldActiveSubs = <String>{
+      ...oldCategory.subCategories,
+      ...oldCategory.hiddenSubCategories,
+    };
+    final newActiveSubs = <String>{
+      ...normalized.subCategories,
+      ...normalized.hiddenSubCategories,
+    };
+    final explicitRenames = <String, String>{};
+    final renamedDestinations = <String>{};
+    for (final entry in subCategoryRenames.entries) {
+      final oldName = entry.key.trim();
+      final newName = entry.value.trim();
+      if (!oldActiveSubs.contains(oldName) ||
+          !newActiveSubs.contains(newName) ||
+          !renamedDestinations.add(newName)) {
+        return const CategoryMutationResult.validationError(
+            '子事件已发生变化，请重新打开后再编辑');
+      }
+      if (oldName != newName) explicitRenames[oldName] = newName;
+    }
+
+    for (final entry in explicitRenames.entries) {
+      if (entry.key == oldCategory.name || entry.value == normalized.name) {
+        return const CategoryMutationResult.validationError(
+            '子事件名称与父事件相同，无法安全区分历史记录');
+      }
+      final knownCategoryIds = {
+        for (final category in state.category.categories) category.id,
+        for (final relation in state.deletedRelations) relation.categoryId,
+      };
+      // 日历导入块有独立来源标记，不属于分类历史，也不会被改名传播。
+      final ambiguousHistory = state.days.days.any((slots) => slots.any(
+            (slot) =>
+                slot.recorded &&
+                !slot.isFromCalendar &&
+                slot.label == entry.key &&
+                (slot.categoryId == null ||
+                    slot.categoryId!.isEmpty ||
+                    !knownCategoryIds.contains(slot.categoryId)),
+          ));
+      if (ambiguousHistory) {
+        return CategoryMutationResult.validationError(
+            '存在无法确定所属父事件的“${entry.key}”同名历史记录，无法确认它是否属于“${oldCategory.name}”。为避免误改其他事件的历史，本次改名未保存，请先核对这些记录后再试');
+      }
+      // 若目标名称由另一个原子事件占用，只有它也明确改名时才能安全交换。
+      // 否则历史记录、目标和模板将无法区分两者，不能静默合并。
+      if (!explicitRenames.containsKey(entry.value)) {
+        final occupied = oldActiveSubs.contains(entry.value) ||
+            state.deletedRelations.any((relation) =>
+                relation.categoryId == categoryId &&
+                relation.eventName == entry.value) ||
+            state.days.days.any((slots) => slots.any((slot) =>
+                slot.categoryId == categoryId && slot.label == entry.value)) ||
+            state.target.targets.any((target) =>
+                target.categoryId == categoryId &&
+                target.name == entry.value) ||
+            state.template.templates.any((template) => template.slots.any(
+                (slot) =>
+                    slot.categoryId == categoryId &&
+                    slot.label == entry.value));
+        if (occupied) {
+          return CategoryMutationResult.validationError(
+              '“${entry.value}”已有其他事件的历史数据，请使用其他名称');
+        }
+      }
+    }
+
+    final labelRenames = <String, String>{...explicitRenames};
+    if (oldCategory.name != normalized.name) {
+      labelRenames[oldCategory.name] = normalized.name;
+      renameDeletedRelationsParent(
+        categoryId,
+        oldCategory.name,
+        normalized.name,
+      );
+      removeDeletedRelationsForEvent(normalized.name,
+          categoryId: categoryId, isParentEvent: true);
+    }
+    effects.propagateCategoryRename(categoryId, labelRenames);
+    for (final sub in oldActiveSubs.difference(newActiveSubs)) {
+      if (!explicitRenames.containsKey(sub)) {
+        upsertDeletedRelation(
+          categoryId: categoryId,
+          parentName: normalized.name,
+          eventName: sub,
+          isParentEvent: false,
+        );
+      }
+    }
+    for (final sub in newActiveSubs) {
+      removeDeletedRelationsForEvent(sub,
+          categoryId: categoryId, isParentEvent: false);
+    }
+
+    state.category.replaceAt(
+      index,
+      normalized,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    effects.markCategoriesChanged();
+    effects.markCategoriesPending();
+    invalidateCaches();
+    effects.scheduleSave();
+    _notify();
+    return const CategoryMutationResult.success();
+  }
+
+  /// 兼容旧调用方；新代码请使用 [updateCategoryWithResult]。
+  bool updateCategory(int index, Category newCategory) =>
+      updateCategoryWithResult(index, newCategory).isSuccess;
+
+  static bool _stringListEquals(List<String> left, List<String> right) {
+    if (left.length != right.length) return false;
+    for (var i = 0; i < left.length; i++) {
+      if (left[i] != right[i]) return false;
+    }
+    return true;
+  }
+
   void _notify() {
     if (!effects.isAlive() || !effects.isInitialLoadFinished()) return;
     super.notifyListeners();

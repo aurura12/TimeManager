@@ -10,6 +10,7 @@ ScheduleDomainEffects _effects(
   List<String> log, {
   bool allow = true,
   bool loaded = true,
+  void Function(String categoryId, Map<String, String> renames)? propagate,
 }) =>
     ScheduleDomainEffects(
       isAlive: () => true,
@@ -18,6 +19,10 @@ ScheduleDomainEffects _effects(
       mutationBlockedMessage: () => '现在不能改',
       markCategoriesChanged: () => log.add('changed'),
       markCategoriesPending: () => log.add('pending'),
+      propagateCategoryRename: (categoryId, renames) {
+        log.add('propagate');
+        propagate?.call(categoryId, renames);
+      },
       scheduleSave: () => log.add('save'),
     );
 
@@ -149,6 +154,92 @@ void main() {
     expect(controller.resolveCategoryIdForLabel('阅读'), 'id-专注');
   });
 
+  test('编辑改名把重命名映射交给跨域钩子，控制器自己不写槽位', () {
+    final state = ScheduleDomainState();
+    final log = <String>[];
+    Map<String, String>? propagated;
+    final controller = CategoryController(
+      state: state,
+      effects: _effects(log, propagate: (_, renames) => propagated = renames),
+    );
+    controller.addCategoryWithResult(_category('专注', subs: ['阅读']));
+    final slot = state.days.ensure('2026-01-01')[0]
+      ..recorded = true
+      ..label = '阅读'
+      ..categoryId = 'id-专注';
+
+    final result = controller.updateCategoryWithResult(
+      0,
+      _category('专注', subs: ['精读']),
+      subCategoryRenames: {'阅读': '精读'},
+    );
+
+    expect(result.isSuccess, isTrue, reason: result.error);
+    expect(propagated, {'阅读': '精读'});
+    expect(log.sublist(3), ['propagate', 'changed', 'pending', 'save']);
+    // 槽位改写属于跨域副作用，假实现不执行时原值必须保持。
+    expect(slot.label, '阅读');
+    expect(controller.categories.single.subCategories, ['精读']);
+  });
+
+  test('子事件改成父事件同名时拒绝保存', () {
+    final state = ScheduleDomainState();
+    final log = <String>[];
+    final controller =
+        CategoryController(state: state, effects: _effects(log));
+    controller.addCategoryWithResult(_category('专注', subs: ['阅读']));
+
+    final result = controller.updateCategoryWithResult(
+      0,
+      _category('专注', subs: ['专注精读']),
+      subCategoryRenames: {'阅读': '专注精读'},
+    );
+
+    expect(result.isSuccess, isTrue);
+    final conflict = controller.updateCategoryWithResult(
+      0,
+      _category('专注', subs: ['专注']),
+      subCategoryRenames: {'专注精读': '专注'},
+    );
+    expect(conflict.status, CategoryMutationStatus.validationError);
+  });
+
+  test('编辑时沿用旧归档状态，不因对话框默认值被恢复', () {
+    final state = ScheduleDomainState();
+    final log = <String>[];
+    final controller =
+        CategoryController(state: state, effects: _effects(log));
+    controller.addCategoryWithResult(_category('专注'));
+    controller.setCategoryArchived('id-专注', true);
+
+    final result = controller.updateCategoryWithResult(
+      0,
+      controller.categories.single.copyWith(name: '专注阅读'),
+    );
+
+    expect(result.isSuccess, isTrue);
+    expect(controller.categories.single.archived, isTrue);
+    expect(controller.categories.single.name, '专注阅读');
+  });
+
+  test('expectedCategory 过期时拒绝覆盖', () {
+    final state = ScheduleDomainState();
+    final log = <String>[];
+    final controller =
+        CategoryController(state: state, effects: _effects(log));
+    controller.addCategoryWithResult(_category('专注'));
+    final stale = controller.categories.single;
+
+    controller.updateCategoryWithResult(0, stale.copyWith(name: '专注A'));
+    final result = controller.updateCategoryWithResult(
+      0,
+      stale.copyWith(name: '专注B'),
+      expectedCategory: stale,
+    );
+
+    expect(result.status, CategoryMutationStatus.blocked);
+    expect(controller.categories.single.name, '专注A');
+  });
   test('未加载完成时不广播，但状态照常写入', () {
     final state = ScheduleDomainState();
     final controller = CategoryController(

@@ -9,6 +9,7 @@ class ScheduleDomainEffects {
     required this.mutationBlockedMessage,
     required this.markCategoriesChanged,
     required this.markCategoriesPending,
+    required this.propagateCategoryRename,
     required this.scheduleSave,
   });
 
@@ -29,6 +30,10 @@ class ScheduleDomainEffects {
 
   /// 分类需要推到 Gitee。
   final void Function() markCategoriesPending;
+
+  /// 改名向槽位/目标/模板/撤销快照传播（跨域写，必须在状态层完成）。
+  final void Function(String categoryId, Map<String, String> renames)
+      propagateCategoryRename;
 
   /// 立即落盘（内部会串行化并合并等待中的编辑）。
   final void Function() scheduleSave;
