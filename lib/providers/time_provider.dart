@@ -47,7 +47,7 @@ import '../services/schedule_day_push.dart';
 import '../services/category_id_remap.dart';
 import '../services/category_rename_propagation.dart';
 import '../services/schedule_diff_message.dart';
-import '../services/schedule_overwrite_journal.dart';
+import '../services/schedule_overwrite_transaction.dart';
 import '../services/local_store.dart';
 import '../services/schedule_save_writer.dart';
 import '../services/schedule_save_plan.dart';
@@ -470,7 +470,11 @@ class TimeProvider
   final Future<bool> Function()? _scheduleSnapshotJournalRemoveOverride;
   String? _lastScheduleOverwriteFailure;
   String? get lastScheduleOverwriteFailure => _lastScheduleOverwriteFailure;
-  bool _scheduleOverwriteJournalCleanupPending = false;
+  /// 覆盖日志的清理欠账由事务服务持有，Provider 只沿用原有字段名读写。
+  bool get _scheduleOverwriteJournalCleanupPending =>
+      _overwriteJournal.cleanupPending;
+
+  late final ScheduleOverwriteTransaction _overwriteJournal;
   // Cleanup is the one phase where the committed snapshot must not be
   // followed by an identity or revision change. Public mutations reject for
   // the whole overwrite transaction; journal removal remains cleanup-only.
@@ -1604,6 +1608,18 @@ class TimeProvider
     _reporter = ScheduleSyncReporter(
       isAlive: () => !_isDisposed,
       onChanged: notifyListeners,
+    );
+    _overwriteJournal = ScheduleOverwriteTransaction(
+      openStore: _store,
+      journalKey: _scheduleOverwriteJournalKey,
+      isAlive: () => !_isDisposed,
+      hasInitializationFailed: () => _initializationFailed,
+      onSnapshotWrite: _scheduleSnapshotWriteObserver,
+      onJournalPhase: _scheduleSnapshotJournalPhaseObserver,
+      onAmbiguousState: _markInitializationFailed,
+      onError: _recordAppError,
+      onStatus: _reporter.addScheduleStatus,
+      removeJournalOverride: _scheduleSnapshotJournalRemoveOverride,
     );
     _lastKnownToday = localDayOf(_currentDate);
     _feishuQueue = FeishuSyncQueue(
@@ -4053,7 +4069,7 @@ class TimeProvider
       if (!persisted ||
           !overwriteIsStillValid() ||
           _slotsRevision != startSlotsRevision) {
-        if (persisted) await _rollbackCommittedScheduleOverwrite();
+        if (persisted) await _overwriteJournal.rollbackCommitted();
         _reporter.failProgress(
           '覆盖拉取失败：本地保存未完成',
           completed: canonicalPaths.length,
@@ -4071,11 +4087,11 @@ class TimeProvider
       } catch (e, stackTrace) {
         debugPrint('覆盖快照提交阶段失败: $e');
         _recordAppError('覆盖快照提交阶段失败', e, stackTrace);
-        await _rollbackCommittedScheduleOverwrite();
+        await _overwriteJournal.rollbackCommitted();
         return false;
       }
       if (!overwriteIsStillValid() || _slotsRevision != startSlotsRevision) {
-        await _rollbackCommittedScheduleOverwrite();
+        await _overwriteJournal.rollbackCommitted();
         return false;
       }
 
@@ -4111,7 +4127,7 @@ class TimeProvider
       final committedSlotsRevision = _slotsRevision;
       bool finalized;
       try {
-        finalized = await _finalizeScheduleOverwriteJournal(
+        finalized = await _overwriteJournal.finalize(
           isStillValid: () =>
               overwriteIsStillValid() &&
               _slotsRevision == committedSlotsRevision,
@@ -7422,7 +7438,7 @@ class TimeProvider
     if (!canPersist()) return false;
     if (mode == _ScheduleSaveMode.normal &&
         snapshot == null &&
-        !await _prepareSchedulePersistence()) {
+        !await _overwriteJournal.prepare()) {
       return false;
     }
     if (!canPersist()) return false;
@@ -7616,50 +7632,10 @@ class TimeProvider
   /// next startup unable to tell whether the committed data is recoverable.
   /// Retry cleanup first, and leave the whole save untouched if it is still
   /// ambiguous.
-  Future<bool> _prepareSchedulePersistence() async {
-    if (!_scheduleOverwriteJournalCleanupPending) return true;
-    try {
-      final prefs = await _store();
-      if (_isDisposed || _initializationFailed) return false;
-      final encoded = prefs.getString(_scheduleOverwriteJournalKey);
-      if (encoded == null) {
-        _scheduleOverwriteJournalCleanupPending = false;
-        return true;
-      }
-      final journal = ScheduleOverwriteJournal.fromEncoded(encoded);
-      if (journal == null ||
-          journal.phase != ScheduleOverwriteJournal.committed ||
-          !_schedulePreferencesMatch(prefs, journal.after)) {
-        _markInitializationFailed('覆盖日程提交日志与本地数据不一致');
-        return false;
-      }
-      if (!await _removeScheduleOverwriteJournal(prefs)) {
-        _reporter.addScheduleStatus('覆盖日程清理未完成，已暂停本地保存');
-        return false;
-      }
-      if (_isDisposed || _initializationFailed) return false;
-      _scheduleOverwriteJournalCleanupPending = false;
-      return true;
-    } catch (e, stackTrace) {
-      debugPrint('覆盖日程提交日志重试清理失败: $e');
-      _recordAppError('覆盖日程提交日志重试清理失败', e, stackTrace);
-      _reporter.addScheduleStatus('覆盖日程清理未完成，已暂停本地保存');
-      return false;
-    }
-  }
-
-  /// Persist an overwrite candidate through the same [_ongoingSave] chain as
-  /// normal saves. Every await is guarded so an edit or identity switch that
-  /// occurs while this request waits cannot advance the candidate further.
-  ///
-  /// These four keys describe one schedule snapshot. Unlike ordinary dirty
-  /// saves, a partial overwrite cannot be retained: on any failed write or
-  /// validity check, restore and verify the complete old snapshot.
+  /// 覆盖写入走同一条 [_ongoingSave] 链；失败的候选不能部分保留，
+  /// 由事务服务整组恢复旧快照。
   Future<bool> _saveScheduleSnapshot(_ScheduleSaveSnapshot snapshot) async {
     if (!snapshot.isStillValid()) return false;
-    final prefs = await _store();
-    if (!snapshot.isStillValid()) return false;
-
     final slotsJson = <String, dynamic>{};
     snapshot.dailySlots.forEach((dateKey, daySlots) {
       final recorded = ScheduleDayStore.encodeDay(daySlots);
@@ -7670,359 +7646,17 @@ class TimeProvider
       ...snapshot.googlePendingDates,
     }.toList()
       ..sort();
-    final giteeDates = snapshot.giteePendingDates.toList()..sort();
-    final googleDates = snapshot.googlePendingDates.toList()..sort();
-
-    final replacement = <String, Object?>{
-      _identityDataKey('daily_slots'): json.encode(slotsJson),
-      _identityDataKey('pending_gitee_sync_dates'): giteeDates,
-      _identityDataKey('pending_google_sync_dates'): googleDates,
-      _identityDataKey('pending_sync_dates'): allPendingDates,
-    };
-    final previous = _captureSchedulePreferences(prefs, replacement.keys);
-    final replacementSnapshot = SchedulePreferencesSnapshot(replacement);
-    final preparedJournal = ScheduleOverwriteJournal(
-      phase: ScheduleOverwriteJournal.prepared,
-      before: previous,
-      after: replacementSnapshot,
+    return _overwriteJournal.writeSnapshot(
+      {
+        _identityDataKey('daily_slots'): json.encode(slotsJson),
+        _identityDataKey('pending_gitee_sync_dates'):
+            snapshot.giteePendingDates.toList()..sort(),
+        _identityDataKey('pending_google_sync_dates'):
+            snapshot.googlePendingDates.toList()..sort(),
+        _identityDataKey('pending_sync_dates'): allPendingDates,
+      },
+      isStillValid: snapshot.isStillValid,
     );
-    var journalWritten = false;
-    Future<void> rollbackOrBlock(ScheduleOverwriteJournal journal) async {
-      if (_isDisposed) return;
-      if (!await _rollbackScheduleOverwriteJournal(prefs, journal)) {
-        _markInitializationFailed('覆盖日程回滚无法确认本地数据，请重启应用恢复');
-      }
-    }
-
-    try {
-      // The journal write itself can have an ambiguous platform outcome. Mark
-      // the attempt before awaiting so a thrown/false result is compensated.
-      journalWritten = true;
-      if (!await _writeScheduleOverwriteJournal(prefs, preparedJournal)) {
-        await rollbackOrBlock(preparedJournal);
-        return false;
-      }
-      for (final entry in replacement.entries) {
-        if (!snapshot.isStillValid()) {
-          await rollbackOrBlock(preparedJournal);
-          return false;
-        }
-        // A platform exception can occur after its persistent side effect, so
-        // mark the attempt before awaiting and compensate on every failure.
-        if (!await _writeSchedulePreference(prefs, entry.key, entry.value) ||
-            !snapshot.isStillValid()) {
-          await rollbackOrBlock(preparedJournal);
-          return false;
-        }
-      }
-      if (!snapshot.isStillValid() ||
-          !_schedulePreferencesMatch(prefs, replacementSnapshot)) {
-        await rollbackOrBlock(preparedJournal);
-        return false;
-      }
-
-      // The committed marker is written before the in-memory replacement.
-      // A process death after this point must keep the new disk snapshot,
-      // rather than let startup restore the old one.
-      final committedJournal = preparedJournal.withPhase(
-        ScheduleOverwriteJournal.committed,
-      );
-      if (!await _writeScheduleOverwriteJournal(prefs, committedJournal)) {
-        await rollbackOrBlock(preparedJournal);
-        return false;
-      }
-      _scheduleSnapshotJournalPhaseObserver?.call(
-        ScheduleOverwriteJournal.committed,
-      );
-      if (!snapshot.isStillValid()) {
-        await rollbackOrBlock(committedJournal);
-        return false;
-      }
-
-      // Keep the committed journal until the caller has published the same
-      // replacement into memory.  Cleanup is deliberately a separate phase.
-      return true;
-    } catch (e, stackTrace) {
-      debugPrint('覆盖快照写入失败: $e');
-      _recordAppError('覆盖快照写入失败', e, stackTrace);
-    }
-
-    if (journalWritten) {
-      final journal = ScheduleOverwriteJournal.fromEncoded(
-        prefs.getString(_scheduleOverwriteJournalKey) ?? '',
-      );
-      if (journal != null) {
-        await rollbackOrBlock(journal);
-      }
-    }
-    return false;
-  }
-
-  Future<bool> _writeScheduleOverwriteJournal(
-    LocalStore prefs,
-    ScheduleOverwriteJournal journal,
-  ) async {
-    final encoded = journal.encode();
-    final written = await prefs.setString(
-      _scheduleOverwriteJournalKey,
-      encoded,
-    );
-    if (_isDisposed) return false;
-    return written && prefs.getString(_scheduleOverwriteJournalKey) == encoded;
-  }
-
-  bool _schedulePreferencesMatch(
-    LocalStore prefs,
-    SchedulePreferencesSnapshot snapshot,
-  ) {
-    return snapshot.values.entries.every(
-      (entry) => _schedulePreferenceValuesEqual(
-        prefs.get(entry.key),
-        entry.value,
-      ),
-    );
-  }
-
-  Future<bool> _rollbackScheduleOverwriteJournal(
-    LocalStore prefs,
-    ScheduleOverwriteJournal journal,
-  ) async {
-    final prepared = journal.phase == ScheduleOverwriteJournal.prepared
-        ? journal
-        : journal.withPhase(ScheduleOverwriteJournal.prepared);
-    try {
-      if (journal.phase == ScheduleOverwriteJournal.committed &&
-          !_schedulePreferencesMatch(prefs, journal.after)) {
-        debugPrint('覆盖快照回滚前发现磁盘已不是 committed 快照，保留恢复日志');
-        return false;
-      }
-      // Never restore old values while a committed marker is visible.  If the
-      // process stops during compensation, startup must know to restore old.
-      if (!await _writeScheduleOverwriteJournal(prefs, prepared)) {
-        return false;
-      }
-      if (!await _restoreSchedulePreferences(prefs, prepared.before)) {
-        debugPrint('覆盖快照回滚失败，保留恢复日志');
-        return false;
-      }
-      if (!_schedulePreferencesMatch(prefs, prepared.before)) {
-        debugPrint('覆盖快照回滚后磁盘校验失败，保留恢复日志');
-        return false;
-      }
-      final removed = await prefs.remove(_scheduleOverwriteJournalKey);
-      if (!removed || prefs.containsKey(_scheduleOverwriteJournalKey)) {
-        debugPrint('覆盖快照恢复后无法清理恢复日志');
-        return false;
-      }
-      return true;
-    } catch (e, stackTrace) {
-      debugPrint('覆盖快照回滚失败: $e');
-      _recordAppError('覆盖快照回滚失败', e, stackTrace);
-      return false;
-    }
-  }
-
-  Future<bool> _rollbackCommittedScheduleOverwrite() async {
-    if (_isDisposed) return false;
-    try {
-      final prefs = await _store();
-      if (_isDisposed) return false;
-      final encoded = prefs.getString(_scheduleOverwriteJournalKey);
-      if (encoded == null) return false;
-      final journal = ScheduleOverwriteJournal.fromEncoded(encoded);
-      if (journal == null ||
-          journal.phase != ScheduleOverwriteJournal.committed ||
-          !_schedulePreferencesMatch(prefs, journal.after)) {
-        return false;
-      }
-      final rolledBack =
-          await _rollbackScheduleOverwriteJournal(prefs, journal);
-      if (_isDisposed) return false;
-      if (!rolledBack) {
-        _markInitializationFailed('覆盖日程回滚无法确认本地数据，请重启应用恢复');
-      }
-      return rolledBack;
-    } catch (e, stackTrace) {
-      debugPrint('覆盖快照提交后回滚失败: $e');
-      _recordAppError('覆盖快照提交后回滚失败', e, stackTrace);
-      return false;
-    }
-  }
-
-  Future<bool> _finalizeScheduleOverwriteJournal({
-    bool Function()? isStillValid,
-  }) async {
-    if (_isDisposed) return false;
-    LocalStore? prefs;
-    ScheduleOverwriteJournal? journal;
-    try {
-      prefs = await _store();
-      if (_isDisposed) return false;
-      if (_initializationFailed) {
-        _scheduleOverwriteJournalCleanupPending = true;
-        return false;
-      }
-      final encoded = prefs.getString(_scheduleOverwriteJournalKey);
-      if (encoded == null) return true;
-      journal = ScheduleOverwriteJournal.fromEncoded(encoded);
-      if (journal == null ||
-          journal.phase != ScheduleOverwriteJournal.committed ||
-          !_schedulePreferencesMatch(prefs, journal.after)) {
-        debugPrint('覆盖快照提交日志无法验证，保留日志供启动恢复');
-        _markInitializationFailed('覆盖日程提交日志与本地数据不一致');
-        return false;
-      }
-      if (isStillValid != null && !isStillValid()) {
-        _scheduleOverwriteJournalCleanupPending = true;
-        return false;
-      }
-      final removed = await _removeScheduleOverwriteJournal(prefs);
-      if (_isDisposed) return false;
-      if (!removed) {
-        _scheduleOverwriteJournalCleanupPending = true;
-        if (!await _retainCommittedScheduleOverwriteJournal(prefs, journal)) {
-          _markInitializationFailed('覆盖日程提交日志无法保留，请重启应用恢复');
-        }
-        debugPrint('覆盖快照提交后无法清理日志，保留 committed 日志');
-        return false;
-      }
-      // A mutation request may have been rejected while the real remove was
-      // awaiting.  The key is already gone, so do not recreate the journal;
-      // report failure while leaving the committed snapshot owned by the
-      // original identity and recoverable on restart.
-      if (isStillValid != null && !isStillValid()) {
-        _scheduleOverwriteJournalCleanupPending = false;
-        return false;
-      }
-      // The new schedule is already committed in memory and on disk.  Once
-      // the remove has been confirmed, cleanup is complete even if the user
-      // edits or switches identity while the platform await was in flight.
-      // Never recreate a journal after a successful remove: doing so could
-      // fail after the key has been deleted and leave an unrecoverable state.
-      _scheduleOverwriteJournalCleanupPending = false;
-      return true;
-    } catch (e, stackTrace) {
-      debugPrint('覆盖快照提交后清理日志失败，保留 committed 日志: $e');
-      _recordAppError('覆盖快照提交后清理日志失败，保留 committed 日志', e, stackTrace);
-      if (_isDisposed) return false;
-      _scheduleOverwriteJournalCleanupPending = true;
-      if (prefs != null && journal != null) {
-        if (!await _retainCommittedScheduleOverwriteJournal(prefs, journal)) {
-          _markInitializationFailed('覆盖日程提交日志无法保留，请重启应用恢复');
-        }
-      }
-      return false;
-    }
-  }
-
-  Future<bool> _retainCommittedScheduleOverwriteJournal(
-    LocalStore prefs,
-    ScheduleOverwriteJournal journal,
-  ) async {
-    try {
-      return await _writeScheduleOverwriteJournal(prefs, journal);
-    } catch (e, stackTrace) {
-      debugPrint('覆盖快照提交日志保留失败: $e');
-      _recordAppError('覆盖快照提交日志保留失败', e, stackTrace);
-      return false;
-    }
-  }
-
-  Future<bool> _removeScheduleOverwriteJournal(LocalStore prefs) async {
-    final removed = _scheduleSnapshotJournalRemoveOverride == null
-        ? await prefs.remove(_scheduleOverwriteJournalKey)
-        : await _scheduleSnapshotJournalRemoveOverride!();
-    return removed && !prefs.containsKey(_scheduleOverwriteJournalKey);
-  }
-
-  SchedulePreferencesSnapshot _captureSchedulePreferences(
-    LocalStore prefs,
-    Iterable<String> keys,
-  ) {
-    final values = <String, Object?>{};
-    for (final key in keys) {
-      final value = prefs.get(key);
-      values[key] = value is List ? List<Object?>.from(value) : value;
-    }
-    return SchedulePreferencesSnapshot(values);
-  }
-
-  Future<bool> _writeSchedulePreference(
-    LocalStore prefs,
-    String key,
-    Object? value,
-  ) async {
-    final written = switch (value) {
-      String value => await prefs.setString(key, value),
-      List<Object?> value =>
-        await prefs.setStringList(key, value.cast<String>()),
-      _ => false,
-    };
-    if (_isDisposed) return false;
-    if (written) _scheduleSnapshotWriteObserver?.call(key);
-    return written && _schedulePreferenceValuesEqual(prefs.get(key), value);
-  }
-
-  Future<bool> _restoreSchedulePreferences(
-    LocalStore prefs,
-    SchedulePreferencesSnapshot snapshot,
-  ) async {
-    var restored = true;
-    for (final entry in snapshot.values.entries) {
-      if (_isDisposed) return false;
-      try {
-        final didRestore = entry.value == null
-            ? await prefs.remove(entry.key)
-            : await _writeSchedulePreference(prefs, entry.key, entry.value);
-        if (_isDisposed) return false;
-        if (!didRestore ||
-            !_schedulePreferenceValuesEqual(
-                prefs.get(entry.key), entry.value)) {
-          restored = false;
-        }
-      } catch (e, stackTrace) {
-        debugPrint('恢复覆盖快照 ${entry.key} 失败: $e');
-        _recordAppError('恢复覆盖快照失败（${entry.key}）', e, stackTrace);
-        restored = false;
-      }
-    }
-    return restored;
-  }
-
-  bool _schedulePreferenceValuesEqual(Object? left, Object? right) {
-    if (left is List && right is List) {
-      if (left.length != right.length) return false;
-      for (var index = 0; index < left.length; index++) {
-        if (left[index] != right[index]) return false;
-      }
-      return true;
-    }
-    return left == right;
-  }
-
-  Future<void> _recoverScheduleOverwriteJournal(LocalStore prefs) async {
-    if (_isDisposed) return;
-    final encoded = prefs.getString(_scheduleOverwriteJournalKey);
-    if (encoded == null) return;
-    final journal = ScheduleOverwriteJournal.fromEncoded(encoded);
-    if (journal == null) {
-      throw StateError('覆盖日程恢复日志格式无效');
-    }
-
-    if (journal.phase == ScheduleOverwriteJournal.committed) {
-      // A committed journal is the source of truth after a crash between
-      // memory publication and cleanup.  Never roll it back to old values.
-      if (!_schedulePreferencesMatch(prefs, journal.after)) {
-        throw StateError('覆盖日程已提交日志与磁盘快照不一致');
-      }
-    } else if (!await _restoreSchedulePreferences(prefs, journal.before)) {
-      throw StateError('覆盖日程恢复日志无法恢复');
-    }
-    if (_isDisposed) return;
-    if (!await prefs.remove(_scheduleOverwriteJournalKey) ||
-        prefs.containsKey(_scheduleOverwriteJournalKey)) {
-      throw StateError('覆盖日程恢复日志无法清理');
-    }
   }
 
   Future<void> _refreshHomeWidget() async {
@@ -8413,7 +8047,7 @@ class TimeProvider
   Future<void> _loadData() async {
     final prefs = await _store();
     if (_isDisposed) return;
-    await _recoverScheduleOverwriteJournal(prefs);
+    await _overwriteJournal.recover(prefs);
     if (_isDisposed) return;
     _clearLoadedIdentityData();
 
