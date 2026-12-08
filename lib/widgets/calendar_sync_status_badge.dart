@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/sync_center_state.dart';
-import '../providers/time_provider.dart';
+import '../contracts/sync_actions.dart';
+import '../contracts/sync_status_view.dart';
 import '../screens/sync_center_screen.dart';
 import '../services/google_calendar_service.dart';
 
@@ -17,7 +18,8 @@ class CalendarSyncStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<TimeProvider>();
+    final provider = context.watch<SyncStatusView>();
+    final actions = context.read<SyncActions>();
     final enabled = provider.googleCalendarSyncEnabled;
     final loggedIn = GoogleCalendarService.isSignedIn;
     final needsReconnect = GoogleCalendarService.needsCalendarReconnect;
@@ -78,7 +80,7 @@ class CalendarSyncStatusBadge extends StatelessWidget {
             child: InkWell(
               onTap: () => _onTap(
                 context,
-                provider,
+                actions,
                 enabled,
                 loggedIn,
                 needsReconnect,
@@ -126,7 +128,7 @@ class CalendarSyncStatusBadge extends StatelessWidget {
 
   Future<void> _onTap(
     BuildContext context,
-    TimeProvider provider,
+    SyncActions provider,
     bool enabled,
     bool loggedIn,
     bool needsReconnect,
@@ -153,7 +155,7 @@ class CalendarSyncStatusBadge extends StatelessWidget {
     }
   }
 
-  Future<void> _reconnect(BuildContext context, TimeProvider provider) async {
+  Future<void> _reconnect(BuildContext context, SyncActions provider) async {
     if (!GoogleCalendarService.isConfigured) {
       if (!context.mounted) return;
       showAppSnackBar(context, '请先在 google_sign_in_config.dart 配置 OAuth 客户端 ID');

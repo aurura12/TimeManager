@@ -32,6 +32,9 @@ abstract interface class ScheduleQuery implements Listenable {
   /// 当前日期是否可重做。
   bool get canRedo;
 
+  /// 指定日期 key 的槽位；尚未加载时返回 null。
+  List<TimeSlot>? getSlotsForDate(String dateKey);
+
   /// 当前为什么不能编辑（同步中/身份切换/覆盖事务）。null 表示可编辑。
   String? get scheduleEditBlockedReason;
 }

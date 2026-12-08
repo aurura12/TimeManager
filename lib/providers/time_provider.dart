@@ -1236,6 +1236,7 @@ class TimeProvider
   List<TimeSlot> get slots => _edit.slots;
 
   /// 获取指定日期的时间块列表
+  @override
   List<TimeSlot>? getSlotsForDate(String dateKey) =>
       _edit.getSlotsForDate(dateKey);
 

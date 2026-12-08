@@ -9,7 +9,7 @@ import '../widgets/calendar_sync_status_badge.dart';
 import '../widgets/day_change_boundary.dart';
 import '../widgets/main_tab_activity.dart';
 import '../widgets/main_tab_navigation.dart';
-import '../providers/time_provider.dart';
+import '../contracts/statistics_query.dart';
 import '../utils/platform_features.dart';
 import 'event_detail_screen.dart';
 
@@ -81,7 +81,7 @@ class ProfileScreenState extends State<ProfileScreen>
     if (!MainTabActivity.isActiveOf(context)) {
       return _lastBuiltPage ?? const SizedBox.shrink();
     }
-    final provider = Provider.of<TimeProvider>(context);
+    final provider = context.watch<StatisticsQuery>();
     final tabs = context.watch<MainTabProvider>();
     final hiddenTabs =
         tabs.order.where(tabs.hiddenTabs.contains).toList(growable: false);
@@ -203,7 +203,7 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   /// 单列：手机版与桌面窄档共用，顺序与手机版一致。
-  List<Widget> _buildStackedBody(TimeProvider provider) {
+  List<Widget> _buildStackedBody(StatisticsQuery provider) {
     final tabIndex = _tabController.index;
     return [
       _buildTrendChart(provider),
@@ -224,7 +224,7 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   /// 宽档：时段选择收窄左对齐，趋势图与概览卡并排，统计区保持整宽。
-  List<Widget> _buildDesktopBody(TimeProvider provider) {
+  List<Widget> _buildDesktopBody(StatisticsQuery provider) {
     final tabIndex = _tabController.index;
     return [
       Align(
@@ -582,7 +582,7 @@ class ProfileScreenState extends State<ProfileScreen>
 
   // 核心：双曲线折线图组件
   Widget _buildTrendChart(
-    TimeProvider provider, {
+    StatisticsQuery provider, {
     double height = AppSizes.profileTrendChartHeight,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -766,7 +766,7 @@ class ProfileScreenState extends State<ProfileScreen>
 
   // 概览卡片
   Widget _buildSummaryCards(
-    TimeProvider provider,
+    StatisticsQuery provider,
     int tabIndex, {
     bool stacked = false,
   }) {
@@ -838,7 +838,7 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   // 详细列表
-  Widget _buildDetailList(TimeProvider provider, int tabIndex) {
+  Widget _buildDetailList(StatisticsQuery provider, int tabIndex) {
     final colorScheme = Theme.of(context).colorScheme;
     final rawStats = _getDataByTab(provider, tabIndex);
     // 将 Map 转换为 List 并按时长(value)降序排序
@@ -920,7 +920,7 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   // 饼状图统计
-  Widget _buildPieChart(TimeProvider provider, int tabIndex) {
+  Widget _buildPieChart(StatisticsQuery provider, int tabIndex) {
     final colorScheme = Theme.of(context).colorScheme;
     final rawStats = _getDataByTab(provider, tabIndex);
     final stats = rawStats.entries.toList()
@@ -1053,7 +1053,7 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   // 获取数据方法保持不变
-  Map<String, double> _getDataByTab(TimeProvider provider, int index) {
+  Map<String, double> _getDataByTab(StatisticsQuery provider, int index) {
     DateTime now = DateTime.now();
     DateTime start;
     if (index == 0) {
@@ -1090,7 +1090,7 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   // 趋势使用独立缓存，不替换分类统计当前日期区间的缓存。
-  List<DailyStatistics> _computeDaily30(TimeProvider provider) {
+  List<DailyStatistics> _computeDaily30(StatisticsQuery provider) {
     final now = DateTime.now();
     return provider.getDailyStatistics(
       DateTime(now.year, now.month, now.day - 29),

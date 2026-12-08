@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/category.dart';
-import '../providers/time_provider.dart';
+import '../contracts/category_sidebar_view.dart';
+import '../contracts/schedule_actions.dart';
+import '../contracts/schedule_query.dart';
 import '../services/app_identity_service.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -19,7 +21,9 @@ import 'time_wheel_sheet.dart';
 /// 撤销/落盘/同步链路。
 Future<bool> showMenuBarEventEditor(
   BuildContext context, {
-  required TimeProvider provider,
+  required ScheduleQuery query,
+  required CategorySidebarView categories,
+  required ScheduleActions actions,
   required DateTime date,
   DateTime? now,
 }) async {
@@ -33,7 +37,9 @@ Future<bool> showMenuBarEventEditor(
       borderRadius: BorderRadius.vertical(top: AppRadius.rCard),
     ),
     builder: (_) => _MenuBarEventEditor(
-      provider: provider,
+      query: query,
+      categories: categories,
+      actions: actions,
       date: date,
       now: now ?? DateTime.now(),
     ),
@@ -43,12 +49,16 @@ Future<bool> showMenuBarEventEditor(
 
 class _MenuBarEventEditor extends StatefulWidget {
   const _MenuBarEventEditor({
-    required this.provider,
+    required this.query,
+    required this.categories,
+    required this.actions,
     required this.date,
     required this.now,
   });
 
-  final TimeProvider provider;
+  final ScheduleQuery query;
+  final CategorySidebarView categories;
+  final ScheduleActions actions;
   final DateTime date;
   final DateTime now;
 
@@ -75,7 +85,7 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
       _endMinute = menuBarMinutesPerDay;
     }
     _name = TextEditingController();
-    final categories = widget.provider.activeCategories;
+    final categories = widget.categories.activeCategories;
     _categoryId = categories.isEmpty ? null : categories.first.id;
   }
 
@@ -86,7 +96,7 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
   }
 
   Category? get _selectedCategory {
-    final categories = widget.provider.activeCategories;
+    final categories = widget.categories.activeCategories;
     for (final category in categories) {
       if (category.id == _categoryId) return category;
     }
@@ -131,7 +141,7 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
 
   void _save() {
     if (_saving) return;
-    final provider = widget.provider;
+    final provider = widget.query;
     final blocked = provider.scheduleEditBlockedReason;
     if (blocked != null) {
       setState(() => _error = blocked);
@@ -162,7 +172,7 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
     final indices = <int>{
       for (var index = startIndex; index < endIndex; index++) index,
     };
-    provider.assignCategoryToSlots(
+    widget.actions.assignCategoryToSlots(
       indices,
       category,
       subLabel: name.isEmpty ? null : name,
@@ -178,8 +188,8 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
       return;
     }
 
-    final dateKey = provider.dateKeyFor(widget.date);
-    final version = provider.editVersionOn(dateKey);
+    final dateKey = widget.actions.dateKeyFor(widget.date);
+    final version = widget.actions.editVersionOn(dateKey);
     final label = name.isEmpty ? category.name : name;
     final range = formatMenuBarRange(_startMinute, _endMinute);
     showAppUndoSnackBar(
@@ -187,7 +197,7 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
       message: '已添加 $range $label',
       identityToken: AppIdentityService.identityStamp,
       onUndo: () async {
-        if (!provider.undoLastChangeOnDate(dateKey, expectedVersion: version)) {
+        if (!widget.actions.undoLastChangeOnDate(dateKey, expectedVersion: version)) {
           throw StateError('已有新的修改，撤销已失效');
         }
       },
@@ -197,11 +207,11 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final provider = widget.provider;
+    final provider = widget.query;
     final scheme = Theme.of(context).colorScheme;
     final surfaces = AppSurfaces.of(context);
-    final allCategories = provider.categories;
-    final categories = provider.activeCategories;
+    final allCategories = widget.categories.categories;
+    final categories = widget.categories.activeCategories;
     final selected = _selectedCategory;
     final blocked = provider.scheduleEditBlockedReason;
     final summary = buildMenuBarSummary(

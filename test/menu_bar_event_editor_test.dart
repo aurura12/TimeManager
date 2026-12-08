@@ -88,7 +88,9 @@ Future<void> _openEditor(
           builder: (context) => TextButton(
             onPressed: () => showMenuBarEventEditor(
               context,
-              provider: provider,
+              query: provider,
+              categories: provider,
+              actions: provider,
               date: date,
               now: now,
             ),

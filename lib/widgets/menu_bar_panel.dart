@@ -9,7 +9,10 @@ import 'package:provider/provider.dart';
 
 import '../models/category.dart';
 import '../providers/menu_bar_provider.dart';
-import '../providers/time_provider.dart';
+import '../contracts/category_sidebar_view.dart';
+import '../contracts/schedule_actions.dart';
+import '../contracts/schedule_query.dart';
+import '../contracts/shell_status_view.dart';
 import '../services/app_identity_service.dart';
 import '../services/menu_bar_target_store.dart';
 import '../theme/app_theme.dart';
@@ -195,13 +198,18 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     context.read<MenuBarProvider?>()?.requestQuit();
   }
 
-  void _write(TimeProvider provider, Category category, String? subLabel) {
+  void _write(
+    ScheduleQuery query,
+    ScheduleActions actions,
+    Category category,
+    String? subLabel,
+  ) {
     // 用户已经开始新的拖选：旧转盘的延迟写入直接丢弃，避免写到错误的范围。
     if (_pointerDown) return;
     final start = _selectionStart;
     final end = _selectionEnd;
     if (start == null || end == null) return;
-    final blocked = provider.scheduleEditBlockedReason;
+    final blocked = query.scheduleEditBlockedReason;
     if (blocked != null) {
       showAppSnackBar(context, blocked);
       return;
@@ -209,14 +217,14 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     final from = math.min(start, end);
     final to = math.max(start, end);
     final date = DateTime(_now.year, _now.month, _now.day);
-    final dateKey = provider.dateKeyFor(date);
-    provider.assignCategoryToSlots(
+    final dateKey = actions.dateKeyFor(date);
+    actions.assignCategoryToSlots(
       <int>{for (var index = from; index <= to; index++) index},
       category,
       subLabel: subLabel,
       date: date,
     );
-    final version = provider.editVersionOn(dateKey);
+    final version = actions.editVersionOn(dateKey);
     final label = subLabel ?? category.name;
     final range = formatMenuBarRange(from * 10, (to + 1) * 10);
     _clearSelection();
@@ -235,7 +243,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
       message: '已记录 $range $label',
       identityToken: AppIdentityService.identityStamp,
       onUndo: () async {
-        if (!provider.undoLastChangeOnDate(dateKey, expectedVersion: version)) {
+        if (!actions.undoLastChangeOnDate(dateKey, expectedVersion: version)) {
           throw StateError('已有新的修改，撤销已失效');
         }
       },
@@ -311,17 +319,19 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
 
   @override
   Widget build(BuildContext context) {
-    // 允许宿主没有注册 TimeProvider（部分测试/启动失败页）：按空数据渲染。
-    final provider = context.watch<TimeProvider?>();
+    final query = context.watch<ScheduleQuery>();
+    final categoryView = context.watch<CategorySidebarView>();
+    final shell = context.watch<ShellStatusView>();
+    final actions = context.read<ScheduleActions>();
     final today = DateTime(_now.year, _now.month, _now.day);
-    final categories = provider?.categories ?? const <Category>[];
+    final categories = categoryView.categories;
     final summary = buildMenuBarSummary(
-      slots: provider?.slotsForDate(today) ?? const [],
+      slots: query.slotsForDate(today),
       now: _now,
       categories: categories,
     );
-    final blocked = provider?.scheduleEditBlockedReason;
-    final loading = provider == null || !provider.isInitialLoadFinished;
+    final blocked = query.scheduleEditBlockedReason;
+    final loading = !shell.isInitialLoadFinished;
     final dialVisible =
         !loading && blocked == null && _hasSelection && !_pointerDown;
 
@@ -348,11 +358,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
           dial: dialVisible
               ? MenuBarTargetDial(
                   key: ValueKey<String>('menu-bar-dial-$_selectionSerial'),
-                  categories: provider.activeCategories,
+                  categories: categoryView.activeCategories,
                   initialTarget: _rememberedTarget,
                   enabled: blocked == null,
                   onWrite: (category, subLabel) =>
-                      _write(provider, category, subLabel),
+                      _write(query, actions, category, subLabel),
                 )
               : null,
           onOpenMainWindow: _openMainWindow,

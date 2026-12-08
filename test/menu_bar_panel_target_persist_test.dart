@@ -6,7 +6,10 @@ import 'package:google_sign_in_platform_interface/google_sign_in_platform_interf
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/category.dart';
+import 'package:time_manager/contracts/category_sidebar_view.dart';
+import 'package:time_manager/contracts/schedule_actions.dart';
 import 'package:time_manager/contracts/schedule_query.dart';
+import 'package:time_manager/contracts/shell_status_view.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/services/menu_bar_target_store.dart';
 import 'package:time_manager/theme/app_theme.dart';
@@ -82,8 +85,10 @@ Future<TimeProvider> _createProvider(WidgetTester tester) async {
 Widget _panel(TimeProvider provider) {
   return MultiProvider(
     providers: [
-      ChangeNotifierProvider<TimeProvider?>.value(value: provider),
       ListenableProvider<ScheduleQuery>.value(value: provider),
+      ListenableProvider<CategorySidebarView>.value(value: provider),
+      ListenableProvider<ShellStatusView>.value(value: provider),
+      InheritedProvider<ScheduleActions>.value(value: provider),
     ],
     child: MaterialApp(
       theme: AppTheme.light(),

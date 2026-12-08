@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import '../utils/platform_features.dart';
 
 import '../models/on_this_day_entry.dart';
-import '../providers/time_provider.dart';
+import '../contracts/schedule_query.dart';
 import '../services/diary_search_service.dart';
 import '../services/on_this_day_service.dart';
 import '../theme/app_theme.dart';
@@ -38,7 +38,7 @@ class _OnThisDayScreenState extends State<OnThisDayScreen> {
   }
 
   Future<void> _load() async {
-    final provider = context.read<TimeProvider>();
+    final provider = context.read<ScheduleQuery>();
     setState(() => _loading = true);
     try {
       // 等待日记索引就绪（首次进入时提升日记命中率，最多 15 秒超时）

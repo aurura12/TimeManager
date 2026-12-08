@@ -7,7 +7,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/diary_kind.dart';
 import '../models/feishu_calendar_models.dart';
-import '../providers/time_provider.dart';
+import '../contracts/settings_status_view.dart';
+import '../contracts/sync_actions.dart';
 import '../services/app_identity_service.dart';
 import '../services/feishu_auth_sync.dart';
 import '../services/feishu_calendar_constants.dart';
@@ -115,9 +116,9 @@ class _FeishuCalendarSettingsScreenState
     // 另一台设备开着自动同步时，这一页会把开关一起继承过来，但此时
     // TimeProvider 的缓存可能还是「没读过」。同步刷新一次，否则开关
     // 显示为开着、实际推送仍被跳过。
-    final provider = context.read<TimeProvider?>();
-    if (provider != null) {
-      await provider.refreshFeishuAutoSyncFromStore();
+    final actions = context.read<SyncActions>();
+    if (true) {
+      await actions.refreshFeishuAutoSyncFromStore();
     }
   }
 
@@ -264,7 +265,7 @@ class _FeishuCalendarSettingsScreenState
       _pasteController.clear();
       showAppSnackBar(context, '飞书日历已连接');
       // 授权失效期间暂停的待推日期现在可以补推了。
-      unawaited(context.read<TimeProvider>().resumeFeishuSyncAfterAuth());
+      unawaited(context.read<SyncActions>().resumeFeishuSyncAfterAuth());
       await _load();
     } else {
       showAppSnackBar(context, result.message ?? '授权失败');
@@ -306,12 +307,12 @@ class _FeishuCalendarSettingsScreenState
     await _load();
   }
 
-  Future<void> _toggleAutoSync(TimeProvider provider, bool value) async {
+  Future<void> _toggleAutoSync(SyncActions provider, bool value) async {
     setState(() => _autoSync = value);
     await provider.setFeishuAutoSyncEnabled(value);
   }
 
-  Future<void> _syncRecentDays(TimeProvider provider) async {
+  Future<void> _syncRecentDays(SyncActions provider) async {
     final summary = await provider.syncFeishuRecentDays();
     if (!mounted) return;
     if (summary == null) {
@@ -322,7 +323,7 @@ class _FeishuCalendarSettingsScreenState
     await _load();
   }
 
-  Future<void> _syncAllDays(TimeProvider provider) async {
+  Future<void> _syncAllDays(SyncActions provider) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -365,7 +366,9 @@ class _FeishuCalendarSettingsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<TimeProvider>();
+    // 用可监听的设置视图触发重建，写操作单独从动作面取。
+    final actions = context.read<SyncActions>();
+    context.watch<SettingsStatusView>();
     return Scaffold(
       appBar: AppBar(title: const Text('飞书日历同步')),
       body: _loading
@@ -389,7 +392,7 @@ class _FeishuCalendarSettingsScreenState
                       _buildCredentialsCard(context),
                       const SizedBox(height: AppSpacing.lg),
                       if (_connected) ...[
-                        _buildSyncCard(context, provider),
+                        _buildSyncCard(context, actions),
                         const SizedBox(height: AppSpacing.lg),
                         _buildDisconnectTile(context),
                         const SizedBox(height: AppSpacing.lg),
@@ -630,7 +633,7 @@ class _FeishuCalendarSettingsScreenState
     );
   }
 
-  Widget _buildSyncCard(BuildContext context, TimeProvider provider) {
+  Widget _buildSyncCard(BuildContext context, SyncActions provider) {
     return ListenableBuilder(
       listenable: _sync,
       builder: (context, _) {

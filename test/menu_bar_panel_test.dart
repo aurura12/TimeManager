@@ -3,7 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:time_manager/models/time_slot.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'package:time_manager/utils/menu_bar_summary.dart';
+import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/widgets/menu_bar_panel.dart';
+
+import 'support/contract_providers.dart';
 
 TimeSlot _slot(int hour, int minute10, String label) {
   return TimeSlot(
@@ -264,8 +267,12 @@ void main() {
     expect(find.text('今日已记录 20分钟'), findsOneWidget);
   });
 
-  testWidgets('没有 TimeProvider 时显示加载态', (tester) async {
-    await _pump(tester, const MenuBarPanel());
+  testWidgets('门面未就绪时显示加载态', (tester) async {
+    // 注册一个刚开始加载的门面：契约齐全但 isInitialLoadFinished 尚为 false。
+    await _pump(
+      tester,
+      contractsFor(TimeProvider(), child: const MenuBarPanel()),
+    );
     await tester.pump();
 
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
