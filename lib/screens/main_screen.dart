@@ -11,7 +11,11 @@ import '../providers/main_tab_provider.dart';
 import '../providers/menu_bar_provider.dart';
 import '../providers/desktop_layout_provider.dart';
 import '../providers/on_this_day_popup_provider.dart';
-import '../providers/time_provider.dart';
+import '../contracts/schedule_actions.dart';
+import '../contracts/schedule_query.dart';
+import '../contracts/shell_status_view.dart';
+import '../contracts/sync_actions.dart';
+import '../contracts/sync_status_view.dart';
 import '../services/app_log_service.dart';
 import '../services/diary_auto_sync_service.dart';
 import '../services/diary_local_store.dart';
@@ -79,7 +83,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   void openRecordAtDate(DateTime date) {
     if (!mounted) return;
     _hiddenTabHistory?.remove();
-    _timeProvider.goToDate(date);
+    _scheduleActions.goToDate(date);
     if (_mainTabProvider.visibleTabs.contains(MainTabId.record)) {
       _onItemTapped(MainTabId.record);
     } else {
@@ -111,7 +115,10 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   bool _reminderSourceReady = false; // 时间块数据是否已就绪（用于识别就绪边沿）
   static const _lastShownDateKey = 'on_this_day_last_shown_date';
 
-  late final TimeProvider _timeProvider;
+  late final ScheduleQuery _query;
+  late final ShellStatusView _shell;
+  late final ScheduleActions _scheduleActions;
+  late final SyncActions _syncActions;
   late final MainTabProvider _mainTabProvider;
   late final OnThisDayPopupProvider? _onThisDayPopup;
   late final SyncStatusCoordinator? _syncCoordinator;
@@ -124,7 +131,10 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
 
     // 在 initState 保存 Provider 引用，dispose 中不再使用 context（树已不稳定）
-    _timeProvider = context.read<TimeProvider>();
+    _query = context.read<ScheduleQuery>();
+    _shell = context.read<ShellStatusView>();
+    _scheduleActions = context.read<ScheduleActions>();
+    _syncActions = context.read<SyncActions>();
     _syncCoordinator = context.read<SyncStatusCoordinator?>();
     // 可空泛型：没有注册该 Provider 的宿主（部分测试）按默认「自动弹出」处理。
     _onThisDayPopup = context.read<OnThisDayPopupProvider?>();
@@ -134,8 +144,8 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     _menuBar?.addListener(_onMenuBarStateChanged);
     // 日记上传不依赖日记页是否打开：冷启动和回前台都补推一次遗留草稿。
     _diaryAutoSync = DiaryAutoSyncService();
-    _timeProvider.addListener(_tryShowOnThisDay);
-    _timeProvider.addListener(_seedTimeBlockReminderPlan);
+    _shell.addListener(_tryShowOnThisDay);
+    _shell.addListener(_seedTimeBlockReminderPlan);
     // 从「仅手动查看」切回自动弹出时，当天若还没弹过就立刻补一次。
     _onThisDayPopup?.addListener(_tryShowOnThisDay);
     _tabBuilders = {
@@ -176,8 +186,8 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     final hiddenTabHistory = _hiddenTabHistory;
     _hiddenTabHistory = null;
     hiddenTabHistory?.remove();
-    _timeProvider.removeListener(_tryShowOnThisDay);
-    _timeProvider.removeListener(_seedTimeBlockReminderPlan);
+    _shell.removeListener(_tryShowOnThisDay);
+    _shell.removeListener(_seedTimeBlockReminderPlan);
     _onThisDayPopup?.removeListener(_tryShowOnThisDay);
     _menuBar?.removeListener(_onMenuBarStateChanged);
     _mainTabProvider.removeListener(_onTabSettingsChanged);
@@ -202,12 +212,12 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       // App 回到前台时检查日期变化：跨午夜时允许当天再次弹出
       _tryShowOnThisDay();
-      unawaited(_timeProvider.onAppResumed());
+      unawaited(_syncActions.onAppResumed());
       unawaited(_refreshReminders());
       // 后台期间可能写过日记（或被系统杀掉前没来得及上传），回前台补推一次。
       unawaited(_diaryAutoSync.flush(coordinator: _syncCoordinator));
     } else if (isAppBackgroundedLifecycleState(state)) {
-      _timeProvider.onAppBackgrounded();
+      _syncActions.onAppBackgrounded();
     }
   }
 
@@ -268,8 +278,8 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   /// 退出「查看对方日程」。不用定时器，避免测试与后台常驻负担。
   void _seedTimeBlockReminderPlan() {
     if (!mounted) return;
-    final ready = _timeProvider.isInitialLoadFinished &&
-        _timeProvider.isTimeBlockReminderSourceReady;
+    final ready =
+        _shell.isInitialLoadFinished && _shell.isTimeBlockReminderSourceReady;
     if (!ready) {
       _reminderSourceReady = false;
       return;
@@ -300,8 +310,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     _onThisDayChecking = true;
     try {
-      final provider = _timeProvider;
-      if (!provider.isInitialLoadFinished) {
+      if (!_shell.isInitialLoadFinished) {
         return; // 数据未就绪，等 notifyListeners 再触发
       }
 
@@ -323,7 +332,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
       // 收集三数据源（时间记录 + 日记 + 出行），任一有数据就弹
       final entries = await OnThisDayService.collectEntries(
-        slotsForDate: provider.getSlotsForDate,
+        slotsForDate: _query.getSlotsForDate,
       );
       if (!mounted) return;
       if (entries.isEmpty) {
@@ -481,11 +490,11 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     _ensureTabBuilt(selectedTab);
     final options = _buildTabPages();
     final scheduleSyncProgress =
-        context.select<TimeProvider, ScheduleSyncProgress?>(
+        context.select<SyncStatusView, ScheduleSyncProgress?>(
             (p) => p.scheduleSyncProgress);
     // 数据层故障统一挂在壳层：底部标签允许隐藏「记录」页，横幅放在记录页里会看不到
     final failure = context.select<
-        TimeProvider,
+        ShellStatusView,
         ({
           bool initFailed,
           String? initMessage,
@@ -572,7 +581,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                       title: '本地保存失败，最近的修改可能丢失',
                       message: failure.saveMessage,
                       actionLabel: '重试保存',
-                      onAction: () => _retryLocalSave(_timeProvider),
+                      onAction: () => _retryLocalSave(_syncActions),
                     ),
                   Expanded(
                     // 切 Tab 只淡入新页面：IndexedStack 的子树与 key 都不动，
@@ -620,7 +629,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   }
 
   /// 「重试保存」：失败时给一次明确反馈，成功则由 Provider 广播让横幅消失。
-  Future<void> _retryLocalSave(TimeProvider provider) async {
+  Future<void> _retryLocalSave(SyncActions provider) async {
     final saved = await provider.retryLocalSave();
     if (saved || !mounted) return;
     showAppSnackBar(

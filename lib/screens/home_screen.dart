@@ -8,7 +8,14 @@ import '../models/category.dart';
 import '../models/schedule_template.dart';
 import '../models/sync_center_state.dart';
 import '../models/time_slot_resize.dart';
-import '../providers/time_provider.dart';
+import '../contracts/category_actions.dart';
+import '../models/category_labels.dart';
+import '../contracts/category_sidebar_view.dart';
+import '../contracts/schedule_actions.dart';
+import '../contracts/schedule_query.dart';
+import '../contracts/sync_actions.dart';
+import '../contracts/sync_status_view.dart';
+import '../contracts/template_actions.dart';
 import '../providers/desktop_layout_provider.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -38,6 +45,30 @@ import '../utils/local_day_range.dart';
 import '../utils/timeline_geometry.dart';
 
 
+/// 首页需要的五个契约：读日程 / 读同步 / 读分类 / 写日程 / 写分类 / 写模板。
+///
+/// 用一个纯数据容器串起来，是为了让页面内原有的 `provider.xxx` 调用点
+/// 只改前缀、不重排逻辑；容器本身不带状态，也不参与重建。
+class _HomePorts {
+  const _HomePorts({
+    required this.query,
+    required this.sync,
+    required this.syncActions,
+    required this.categoryView,
+    required this.schedule,
+    required this.categories,
+    required this.templates,
+  });
+
+  final ScheduleQuery query;
+  final SyncStatusView sync;
+  final SyncActions syncActions;
+  final CategorySidebarView categoryView;
+  final ScheduleActions schedule;
+  final CategoryActions categories;
+  final TemplateActions templates;
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.clock});
 
@@ -56,7 +87,7 @@ class HomeScreenState extends State<HomeScreen> {
   double? _categoryDragWidth;
   int _categoryResizeVersion = 0;
   StreamSubscription? _syncSubscription;
-  late final TimeProvider _timeProvider;
+  late final _HomePorts _ports;
   late DateTime _observedDate;
 
   /// 本次新增、需要播放一次入场动画的分类。
@@ -91,15 +122,15 @@ class HomeScreenState extends State<HomeScreen> {
   bool get _isBrushMode => _brushCategoryId != null;
 
   /// 按 id 找当前刷子事件；事件可能在刷子模式开着时被删掉，找不到就返回 null。
-  Category? _findBrushCategory(TimeProvider provider) {
-    for (final category in provider.categories) {
+  Category? _findBrushCategory(_HomePorts provider) {
+    for (final category in provider.categoryView.categories) {
       if (category.id == _brushCategoryId) return category;
     }
     return null;
   }
 
   /// 刷子卡片上显示的当前事件名
-  String _currentBrushLabel(TimeProvider provider) {
+  String _currentBrushLabel(_HomePorts provider) {
     final name = _findBrushCategory(provider)?.name;
     if (name == null) return '未知事件';
     return _brushSubLabel == null ? name : '$name · $_brushSubLabel';
@@ -112,16 +143,23 @@ class HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     // 初始滚动到配置的开始时间
-    final timeProvider = Provider.of<TimeProvider>(context, listen: false);
-    _timeProvider = timeProvider;
-    _observedDate = timeProvider.currentDate;
-    timeProvider.addListener(_handleProviderDateChanged);
+    _ports = _HomePorts(
+      query: context.read<ScheduleQuery>(),
+      sync: context.read<SyncStatusView>(),
+      syncActions: context.read<SyncActions>(),
+      categoryView: context.read<CategorySidebarView>(),
+      schedule: context.read<ScheduleActions>(),
+      categories: context.read<CategoryActions>(),
+      templates: context.read<TemplateActions>(),
+    );
+    _observedDate = _ports.query.currentDate;
+    _ports.query.addListener(_handleProviderDateChanged);
     _scrollController.addListener(_syncGridScroll);
     // 首帧先滚到「现在」，晚上打开不用再手动找位置。
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrentTime());
 
     // 监听同步状态并显示提示
-    _syncSubscription = timeProvider.syncStatusStream.listen((message) {
+    _syncSubscription = _ports.sync.syncStatusStream.listen((message) {
       // 详细日程横幅已经展示 Gitee 的结果，避免再弹一次底部 SnackBar。
       final isScheduleSyncMessage = message == "日程同步成功" ||
           message.startsWith("日程同步失败") ||
@@ -142,7 +180,7 @@ class HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _syncSubscription?.cancel();
-    _timeProvider.removeListener(_handleProviderDateChanged);
+    _ports.query.removeListener(_handleProviderDateChanged);
     _scrollController.removeListener(_syncGridScroll);
     _scrollController.dispose();
     _gridScrollController.dispose();
@@ -154,7 +192,7 @@ class HomeScreenState extends State<HomeScreen> {
   /// 日期也可能由壳层的回前台检查推进，而不是由记录页自己切换。
   /// 所有日期变化都先清理旧选择，避免后续事件分配写进原来的日期。
   void _handleProviderDateChanged() {
-    final currentDate = _timeProvider.currentDate;
+    final currentDate = _ports.query.currentDate;
     if (_isSameDay(_observedDate, currentDate)) return;
     final wasToday = isSameLocalDay(_observedDate, _now);
     _observedDate = currentDate;
@@ -291,8 +329,8 @@ class HomeScreenState extends State<HomeScreen> {
 
   /// 拖拽时间块边界后提交：一次手势只写一次，撤销栈也只多一条。
   void _handleResizeTimeBlock(TimeSlotResizeRequest request) {
-    final provider = context.read<TimeProvider>();
-    if (!provider.resizeTimeBlock(request)) return;
+    final provider = _ports;
+    if (!provider.schedule.resizeTimeBlock(request)) return;
     if (!mounted) return;
     // 松手提交成功一次稍重的确认；被 stale 校验拒绝时不震
     playHaptic(context, HapticStrength.light);
@@ -306,7 +344,7 @@ class HomeScreenState extends State<HomeScreen> {
         !_isSameDay(selectionDate, request.date)) {
       return;
     }
-    final slots = provider.slotsForDate(request.date);
+    final slots = provider.query.slotsForDate(request.date);
     final stillRecorded = index >= 0 &&
         index < slots.length &&
         slots[index].recorded &&
@@ -320,8 +358,8 @@ class HomeScreenState extends State<HomeScreen> {
   /// 刻意不弹「已删除 + 撤销」提示条：双击删一格是高频动作，每删一次都在
   /// 底部压一条提示很吵。要撤回用顶栏的撤销按钮 / Ctrl+Z，撤销栈照旧。
   void _removeSlot(int index, {DateTime? date}) {
-    final provider = context.read<TimeProvider>();
-    if (!provider.removeEventFromSlot(index, date: date)) return;
+    final provider = _ports;
+    if (!provider.schedule.removeEventFromSlot(index, date: date)) return;
     if (!mounted) return;
     playHaptic(context, HapticStrength.light);
   }
@@ -388,7 +426,7 @@ class HomeScreenState extends State<HomeScreen> {
     }
 
     if (_selectionStart != null && _selectionEnd != null) {
-      final provider = context.read<TimeProvider>();
+      final provider = _ports;
       if (subLabel == null) {
         _assignCategory(category, provider);
       } else {
@@ -439,10 +477,10 @@ class HomeScreenState extends State<HomeScreen> {
     setState(_endBrushStroke);
 
     if (indices.isEmpty || date == null) return;
-    final provider = context.read<TimeProvider>();
+    final provider = _ports;
     final category = _findBrushCategory(provider);
     if (category == null) return;
-    provider.assignCategoryToSlots(
+    provider.schedule.assignCategoryToSlots(
       indices,
       category,
       subLabel: subLabel,
@@ -457,16 +495,16 @@ class HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final timeProvider = context.read<TimeProvider>();
+    final timeProvider = _ports;
     final currentDate =
-        context.select<TimeProvider, DateTime>((p) => p.currentDate);
+        context.select<ScheduleQuery, DateTime>((p) => p.currentDate);
     // Windows 三列视图：以选中日为中间，左右各一天
     final prevDate = currentDate.subtract(const Duration(days: 1));
     final nextDate = currentDate.add(const Duration(days: 1));
     final isRemoteViewEnabled =
-        context.select<TimeProvider, bool>((p) => p.isRemoteViewEnabled);
+        context.select<SyncStatusView, bool>((p) => p.isRemoteViewEnabled);
     final hasDetailedScheduleProgress = context
-        .select<TimeProvider, bool>((p) => p.scheduleSyncProgress != null);
+        .select<SyncStatusView, bool>((p) => p.scheduleSyncProgress != null);
     final colorScheme = Theme.of(context).colorScheme;
     final surfaces = AppSurfaces.of(context);
     final desktopLayout = context.watch<DesktopLayoutProvider?>();
@@ -487,16 +525,16 @@ class HomeScreenState extends State<HomeScreen> {
         actions: [
           HomeAppBarActions(
             remoteViewEnabled: isRemoteViewEnabled,
-            canUndo: timeProvider.canUndo,
-            canRedo: timeProvider.canRedo,
-            remoteSyncStream: timeProvider.scheduleGiteeSyncStream,
+            canUndo: timeProvider.query.canUndo,
+            canRedo: timeProvider.query.canRedo,
+            remoteSyncStream: timeProvider.sync.scheduleGiteeSyncStream,
             onSearch: _openGlobalSearch,
-            onUndo: timeProvider.undo,
-            onRedo: timeProvider.redo,
+            onUndo: timeProvider.schedule.undo,
+            onRedo: timeProvider.schedule.redo,
             onToggleRemoteView: () {
               // 对方日程是只读的，刷子留在上面只会变成"拖了没反应"
               _leaveBrushAndClearSelection();
-              timeProvider.toggleRemoteScheduleView();
+              timeProvider.syncActions.toggleRemoteScheduleView();
             },
             onKeyboardHelp: _showKeyboardShortcutHelp,
             onOpenSyncCenter: _openSyncCenter,
@@ -750,7 +788,7 @@ class HomeScreenState extends State<HomeScreen> {
                         key: const ValueKey('category-panel'),
                         width: sidebarWidth,
                         child: Selector<
-                            TimeProvider,
+                            CategorySidebarView,
                             ({
                               int categoriesRevision,
                               int templatesRevision,
@@ -759,10 +797,10 @@ class HomeScreenState extends State<HomeScreen> {
                           selector: (_, p) => (
                             categoriesRevision: p.categoriesRevision,
                             templatesRevision: p.templatesRevision,
-                            currentDate: p.currentDate,
+                            currentDate: currentDate,
                           ),
                           builder: (context, data, _) => CategorySidebar(
-                            provider: timeProvider,
+                            provider: timeProvider.categoryView,
                             brushMode: _isBrushMode,
                             brushLabel: _currentBrushLabel(timeProvider),
                             brushCategoryId: _brushCategoryId,
@@ -789,8 +827,8 @@ class HomeScreenState extends State<HomeScreen> {
                               onOpenArchived: () => Navigator.of(context).push(
                                 MaterialPageRoute(
                                   builder: (context) => ArchivedEventsScreen(
-                                      view: timeProvider,
-                                      actions: timeProvider),
+                                      view: timeProvider.categoryView,
+                                      actions: timeProvider.categories),
                                 ),
                               ),
                               onEnteringAnimationDone: _clearEnteringCategory,
@@ -803,10 +841,10 @@ class HomeScreenState extends State<HomeScreen> {
                                   _onCopyYesterday(timeProvider),
                               onVoiceInput: () => VoiceScheduleSheet.show(
                                 context,
-                                query: timeProvider,
-                                categories: timeProvider,
-                                actions: timeProvider,
-                                baseDate: timeProvider.currentDate,
+                                query: timeProvider.query,
+                                categories: timeProvider.categoryView,
+                                actions: timeProvider.schedule,
+                                baseDate: timeProvider.query.currentDate,
                               ),
                             ),
                           ),
@@ -817,7 +855,7 @@ class HomeScreenState extends State<HomeScreen> {
                 }),
               ),
               StreamBuilder<String>(
-                stream: timeProvider.syncStatusStream,
+                stream: timeProvider.sync.syncStatusStream,
                 builder: (context, snapshot) {
                   final status = snapshot.data ?? "IDLE";
                   if (!hasDetailedScheduleProgress && status == "SYNCING") {
@@ -855,7 +893,7 @@ class HomeScreenState extends State<HomeScreen> {
                     initialDate: currentDate,
                     onDateSelected: (selected) {
                       _leaveBrushAndClearSelection();
-                      timeProvider.goToDate(selected);
+                      timeProvider.schedule.goToDate(selected);
                       setState(() {
                         _isDatePickerVisible = false;
                       });
@@ -888,11 +926,11 @@ class HomeScreenState extends State<HomeScreen> {
       onDayChanged: _handleDayChanged,
       builder: (_) => DesktopShortcutHost(
         autofocus: true,
-        onUndo: timeProvider.undo,
-        onRedo: timeProvider.redo,
+        onUndo: timeProvider.schedule.undo,
+        onRedo: timeProvider.schedule.redo,
         isAvailable: (action) => switch (action) {
-          DesktopShortcutActionType.undo => timeProvider.canUndo,
-          DesktopShortcutActionType.redo => timeProvider.canRedo,
+          DesktopShortcutActionType.undo => timeProvider.query.canUndo,
+          DesktopShortcutActionType.redo => timeProvider.query.canRedo,
           _ => true,
         },
         onPreviousDay: _goToPreviousDay,
@@ -911,7 +949,7 @@ class HomeScreenState extends State<HomeScreen> {
   /// 待分配选择 / 刷子状态，避免下一次点击把数据写进昨天。
   void _handleDayChanged(DateTime previousDay, DateTime today) {
     if (!mounted) return;
-    context.read<TimeProvider>().advanceToTodayIfNeeded(now: today);
+    _ports.schedule.advanceToTodayIfNeeded(now: today);
   }
 
   Widget _buildTimeLabelRow(int h) {
@@ -1040,7 +1078,7 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
 
-  void _assignCategory(Category cat, TimeProvider provider) {
+  void _assignCategory(Category cat, _HomePorts provider) {
     if (_selectionStart != null && _selectionEnd != null) {
       int s =
           _selectionStart! < _selectionEnd! ? _selectionStart! : _selectionEnd!;
@@ -1050,7 +1088,7 @@ class HomeScreenState extends State<HomeScreen> {
       for (int i = s; i <= e; i++) {
         rangeIndices.add(i);
       }
-      provider.assignCategoryToSlots(rangeIndices, cat, date: _selectionDate);
+      provider.schedule.assignCategoryToSlots(rangeIndices, cat, date: _selectionDate);
       setState(() {
         _selectionStart = null;
         _selectionEnd = null;
@@ -1066,7 +1104,7 @@ class HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _assignSubCategory(Category cat, String subCat, TimeProvider provider) {
+  void _assignSubCategory(Category cat, String subCat, _HomePorts provider) {
     if (_selectionStart != null && _selectionEnd != null) {
       int s =
           _selectionStart! < _selectionEnd! ? _selectionStart! : _selectionEnd!;
@@ -1076,7 +1114,7 @@ class HomeScreenState extends State<HomeScreen> {
       for (int i = s; i <= e; i++) {
         rangeIndices.add(i);
       }
-      provider.assignCategoryToSlots(rangeIndices, cat,
+      provider.schedule.assignCategoryToSlots(rangeIndices, cat,
           subLabel: subCat, date: _selectionDate);
       setState(() {
         _selectionStart = null;
@@ -1093,7 +1131,7 @@ class HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _showTemporaryEventDialog(TimeProvider provider) {
+  void _showTemporaryEventDialog(_HomePorts provider) {
     if (_selectionStart == null || _selectionEnd == null) {
       showAppSnackBar(
         context,
@@ -1128,7 +1166,7 @@ class HomeScreenState extends State<HomeScreen> {
               onPressed: () {
                 final name = nameController.text.trim();
                 if (name.isNotEmpty &&
-                    name == TimeProvider.deletedCategoryName) {
+                    name == deletedCategoryName) {
                   showAppSnackBar(
                     context,
                     '“已删除”为系统保留名称，不能作为临时事件名称',
@@ -1151,12 +1189,12 @@ class HomeScreenState extends State<HomeScreen> {
     ).whenComplete(() => nameController.dispose());
   }
 
-  void _showCategoryDialog(BuildContext context, TimeProvider provider,
+  void _showCategoryDialog(BuildContext context, _HomePorts provider,
       {int? index, Category? existingCat}) {
     showCategoryEditDialog(
       context,
-      provider,
-      provider,
+      provider.categoryView,
+      provider.categories,
       index: index,
       existingCategory: existingCat,
       onCategoryCreated: (categoryId) {
@@ -1182,22 +1220,20 @@ class HomeScreenState extends State<HomeScreen> {
   void _goToPreviousDay() {
     if (!mounted) return;
     _leaveBrushAndClearSelection();
-    context.read<TimeProvider>().previousDay();
+    _ports.schedule.previousDay();
   }
 
   void _goToNextDay() {
     if (!mounted) return;
     _leaveBrushAndClearSelection();
-    context.read<TimeProvider>().nextDay();
+    _ports.schedule.nextDay();
   }
 
   void _goToToday() {
     if (!mounted) return;
     _leaveBrushAndClearSelection();
     final now = DateTime.now();
-    context
-        .read<TimeProvider>()
-        .goToDate(DateTime(now.year, now.month, now.day));
+    _ports.schedule.goToDate(DateTime(now.year, now.month, now.day));
   }
 
   void _openGlobalSearch(
@@ -1260,22 +1296,22 @@ class HomeScreenState extends State<HomeScreen> {
     setState(() => _isDatePickerVisible = true);
   }
 
-  void _onTemplateTap(ScheduleTemplate template, TimeProvider provider) =>
-      handleTemplateTap(context, template, provider);
+  void _onTemplateTap(ScheduleTemplate template, _HomePorts provider) =>
+      handleTemplateTap(context, template, provider.templates);
 
-  void _onCopyYesterday(TimeProvider provider) =>
-      handleCopyYesterday(context, provider);
+  void _onCopyYesterday(_HomePorts provider) =>
+      handleCopyYesterday(context, provider.templates);
 
-  void _showTemplateManageSheet(TimeProvider provider) =>
-      showTemplateManageSheet(context, provider, provider);
+  void _showTemplateManageSheet(_HomePorts provider) =>
+      showTemplateManageSheet(context, provider.templates, provider.categoryView);
 
   /// 即时删除分类，提示条提供撤销入口。
   ///
   /// 删除会级联移除引用该分类的目标，撤销时一并恢复（以 updatedAt
   /// 提到当前时间的方式胜过远端墓碑）。
   void _deleteCategory(
-      BuildContext context, int index, Category cat, TimeProvider provider) {
-    final snapshot = provider.deleteCategory(index);
+      BuildContext context, int index, Category cat, _HomePorts provider) {
+    final snapshot = provider.categories.deleteCategory(index);
     if (snapshot == null) return;
     playHaptic(context, HapticStrength.light);
     final hasCascade = snapshot.cascadeDeletedTargets.isNotEmpty;
@@ -1284,7 +1320,7 @@ class HomeScreenState extends State<HomeScreen> {
       message: hasCascade ? '已删除“${cat.name}”及其关联目标' : '已删除“${cat.name}”',
       identityToken: AppIdentityService.identityStamp,
       onUndo: () async {
-        if (!provider.undoDeleteCategory(snapshot)) {
+        if (!provider.categories.undoDeleteCategory(snapshot)) {
           throw StateError('分类已重建，无法撤销');
         }
       },
@@ -1292,7 +1328,7 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
   void _showCategoryContextMenu(
-      Offset position, int index, Category cat, TimeProvider provider) async {
+      Offset position, int index, Category cat, _HomePorts provider) async {
     final action = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(
@@ -1306,14 +1342,14 @@ class HomeScreenState extends State<HomeScreen> {
         PopupMenuItem(
           value: 'toggle',
           child:
-              Text(provider.getCategoryExpandState(cat.id) ? '折叠子事件' : '展开子事件'),
+              Text(provider.categoryView.getCategoryExpandState(cat.id) ? '折叠子事件' : '展开子事件'),
         ),
-        if (cat.name != TimeProvider.temporaryCategoryName)
+        if (cat.name != temporaryCategoryName)
           const PopupMenuItem(
             value: 'archive',
             child: Text('归档事件'),
           ),
-        if (cat.name != TimeProvider.temporaryCategoryName)
+        if (cat.name != temporaryCategoryName)
           PopupMenuItem(
             value: 'delete',
             child: Text('删除事件',
@@ -1329,10 +1365,10 @@ class HomeScreenState extends State<HomeScreen> {
       case 'edit':
         _showCategoryDialog(context, provider, index: index, existingCat: cat);
       case 'toggle':
-        provider.setCategoryExpandState(
-            cat.id, !provider.getCategoryExpandState(cat.id));
+        provider.categoryView.setCategoryExpandState(
+            cat.id, !provider.categoryView.getCategoryExpandState(cat.id));
       case 'archive':
-        if (provider.setCategoryArchived(cat.id, true)) {
+        if (provider.categories.setCategoryArchived(cat.id, true)) {
           if (_brushCategoryId == cat.id) _leaveBrushAndClearSelection();
           showAppSnackBar(context, '已归档「${cat.name}」');
         }

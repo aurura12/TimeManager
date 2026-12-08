@@ -13,6 +13,8 @@ import 'package:time_manager/providers/main_tab_provider.dart';
 import 'package:time_manager/providers/desktop_layout_provider.dart';
 import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/providers/time_provider.dart';
+
+import 'support/contract_providers.dart';
 import 'package:time_manager/screens/home_screen.dart';
 import 'package:time_manager/screens/main_screen.dart';
 import 'package:time_manager/services/on_this_day_service.dart';
@@ -154,13 +156,15 @@ Future<TimeProvider> _pumpHome(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
-        ListenableProvider<ScheduleQuery>.value(value: provider),
         ChangeNotifierProvider(create: (_) => DesktopLayoutProvider()),
       ],
-      child: MaterialApp(
-        theme: theme ?? AppTheme.light(),
-        // 固定到 00:10，让"滚到现在"落在顶部，测试里的 0/2/6 号槽位仍在视口内。
-        home: HomeScreen(clock: () => DateTime(2026, 1, 1, 0, 10)),
+      child: contractsFor(
+        provider,
+        child: MaterialApp(
+          theme: theme ?? AppTheme.light(),
+          // 固定到 00:10，让"滚到现在"落在顶部，测试里的 0/2/6 号槽位仍在视口内。
+          home: HomeScreen(clock: () => DateTime(2026, 1, 1, 0, 10)),
+        ),
       ),
     ),
   );
@@ -739,10 +743,15 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider<TimeProvider>.value(value: provider),
-          ListenableProvider<ScheduleQuery>.value(value: provider),
           ChangeNotifierProvider(create: (_) => MainTabProvider()),
         ],
-        child: MaterialApp(theme: AppTheme.light(), home: const MainScreen()),
+        child: contractsFor(
+          provider,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const MainScreen(),
+          ),
+        ),
       ),
     );
     await _pumpUntilReady(tester, provider);

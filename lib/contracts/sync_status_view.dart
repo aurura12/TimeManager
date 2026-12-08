@@ -24,4 +24,7 @@ abstract interface class SyncStatusView implements Listenable {
 
   /// Google 日历同步开关的当前值。
   bool get googleCalendarSyncEnabled;
+
+  /// 日程（Gitee）同步专线的状态流，顶栏横幅用。
+  Stream<String> get scheduleGiteeSyncStream;
 }

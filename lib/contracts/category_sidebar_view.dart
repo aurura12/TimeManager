@@ -30,6 +30,12 @@ abstract interface class CategorySidebarView implements Listenable {
   /// 设置某个分类的子事件展开态。
   void setCategoryExpandState(String categoryId, bool isExpanded);
 
+  /// 分类列表版本号：分类或子事件变化时递增。
+  int get categoriesRevision;
+
+  /// 模板条版本号：模板增删改时递增。
+  int get templatesRevision;
+
   /// 分类排序（含桌面网格与移动端列表）。
   void reorderCategories(int oldIndex, int newIndex);
 }

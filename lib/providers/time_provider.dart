@@ -1027,7 +1027,9 @@ class TimeProvider
   // --- 增量保存脏标记 ---
   int get _categoriesRevision => _domain.categoriesRevision;
   set _categoriesRevision(int value) => _domain.categoriesRevision = value;
+  @override
   int get categoriesRevision => _categoriesRevision;
+  @override
   int get templatesRevision => _templatesRevision;
   /// 保存脏标记、槽位改动集合与修订号统一由记账对象持有，
   /// 用到的地方直接读 [_saveTracker]，门面不再做同名字段桥接。
@@ -1262,6 +1264,7 @@ class TimeProvider
 
   /// 安全解析 JSON 中的整数，避免 `as int` 对 null/非数字值崩溃
 
+  @override
   void previousDay() {
     if (!_allowScheduleNavigation()) return;
     _currentDate = _currentDate.subtract(const Duration(days: 1));
@@ -1271,6 +1274,7 @@ class TimeProvider
     _pullOwnScheduleOnDateChange();
   }
 
+  @override
   void nextDay() {
     if (!_allowScheduleNavigation()) return;
     _currentDate = _currentDate.add(const Duration(days: 1));
@@ -1290,6 +1294,7 @@ class TimeProvider
     _pullOwnScheduleOnDateChange();
   }
 
+  @override
   bool advanceToTodayIfNeeded({DateTime? now}) =>
       _foreground.advanceToTodayIfNeeded(now: now);
 
@@ -1388,6 +1393,7 @@ class TimeProvider
 
   // --- Gitee 日程同步 ---
 
+  @override
   Stream<String> get scheduleGiteeSyncStream => _reporter.scheduleStatusStream;
 
   /// 目标"本身"发生变化（新增/改名/改类别/删除）时调用。

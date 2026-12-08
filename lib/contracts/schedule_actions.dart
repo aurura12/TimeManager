@@ -36,4 +36,10 @@ abstract interface class ScheduleActions {
   int editVersionOn(String dateKey);
 
   bool undoLastChangeOnDate(String dateKey, {int? expectedVersion});
+
+  bool advanceToTodayIfNeeded({DateTime? now});
+
+  void previousDay();
+
+  void nextDay();
 }
