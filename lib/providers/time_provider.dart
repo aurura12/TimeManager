@@ -52,7 +52,7 @@ import '../services/local_store.dart';
 import '../services/schedule_save_writer.dart';
 import '../services/schedule_save_plan.dart';
 import '../services/schedule_save_tracker.dart';
-import '../services/preference_decoder.dart';
+import '../services/schedule_loader.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
 import '../services/schedule_sync_reporter.dart';
@@ -8023,49 +8023,30 @@ class TimeProvider
     if (_isDisposed) return;
     _clearLoadedIdentityData();
 
-    // 1. 加载分类
-    final loadedCategories = PreferenceDecoder.categories(
-      prefs.getStringList(_identityDataKey('categories')),
+    final loaded = ScheduleLoader(
+      store: prefs,
+      dataKey: _identityDataKey,
+      desktop: isDesktopPlatform,
       nowMs: DateTime.now().millisecondsSinceEpoch,
       onError: _recordAppError,
-    );
-    _categories = List<Category>.from(loadedCategories.categories);
-    if (loadedCategories.needsMigration) _categoriesDirty = true;
+    ).load();
 
-    // 分类删除墓碑（id → 删除时间戳）与文档时间戳
-    _deletedCategories.addAll(PreferenceDecoder.deletedTimestamps(
-      prefs.getString(_identityDataKey('deleted_categories')),
-      label: '分类',
-      onError: _recordAppError,
-    ));
-
-    _deletedRelations.addAll(PreferenceDecoder.deletedRelations(
-      prefs.getStringList(_identityDataKey('deleted_relations')),
-      onError: _recordAppError,
-    ));
-    _categoriesDocUpdatedAt =
-        prefs.getInt(_identityDataKey('categories_doc_updated_at')) ?? 0;
+    // 1. 加载分类
+    _categories = List<Category>.from(loaded.categories);
+    if (loaded.categoriesNeedMigration) _categoriesDirty = true;
+    _deletedCategories.addAll(loaded.deletedCategories);
+    _deletedRelations.addAll(loaded.deletedRelations);
+    _categoriesDocUpdatedAt = loaded.categoriesDocUpdatedAt;
 
     // 2. 加载目标同步元数据和目标
-    _deletedTargets.addAll(PreferenceDecoder.deletedTimestamps(
-      prefs.getString(_identityDataKey('deleted_targets')),
-      label: '目标',
-      onError: _recordAppError,
-    ));
-    _targetsDocUpdatedAt =
-        prefs.getInt(_identityDataKey('targets_doc_updated_at')) ?? 0;
-
-    final loadedTargets = PreferenceDecoder.targets(
-      prefs.getStringList(_identityDataKey('targets')),
-      nowMs: DateTime.now().millisecondsSinceEpoch,
-      onError: _recordAppError,
-    );
-    if (loadedTargets.shouldReplace) {
+    _deletedTargets.addAll(loaded.deletedTargets);
+    _targetsDocUpdatedAt = loaded.targetsDocUpdatedAt;
+    if (loaded.targetsShouldReplace) {
       _targets
         ..clear()
-        ..addAll(loadedTargets.targets);
+        ..addAll(loaded.targets);
     }
-    if (loadedTargets.needsMigration) _targetsDirty = true;
+    if (loaded.targetsNeedMigration) _targetsDirty = true;
     if (_targetsDocUpdatedAt <= 0 && _targets.isNotEmpty) {
       _targetsDocUpdatedAt = _targets.fold<int>(
         0,
@@ -8075,42 +8056,27 @@ class TimeProvider
     }
 
     // 3. 加载时间块
-    // 3. 加载时间块
-    final slotsJson = PreferenceDecoder.slots(
-      prefs.getString(_identityDataKey('daily_slots')),
-      onError: _recordAppError,
-    );
-    // 只有解析成功才清空并写入，避免解析失败后留下半空状态，
+    // 只有解析成功才替换，避免解析失败后留下半空状态，
     // 被下一次保存把未解析的日期从磁盘抹掉。
-    if (slotsJson != null) {
-      _days.clear();
-      final migratedDates = _days.loadDays(
-        slotsJson,
-        onError: _recordAppError,
-      );
+    final days = loaded.days;
+    if (days != null) {
+      _days.replaceAll(days);
       // 历史空标签坏记录已还原为删除状态：标脏这些日期，让下一次保存
       // 落盘为 del:true 墓碑，而非继续保留 l:null。
-      if (migratedDates.isNotEmpty) {
-        for (final dk in migratedDates) {
-          _markSlotsDirty(dk);
+      if (loaded.repairedDates.isNotEmpty) {
+        for (final dateKey in loaded.repairedDates) {
+          _markSlotsDirty(dateKey);
         }
-        final migratedSummary = StringBuffer('加载日程时修复了历史空标签记录：')
-          ..write(migratedDates.length)
-          ..write(' 天（')
-          ..write(migratedDates.join(','))
-          ..write('）');
         _appLogService.info(
-          migratedSummary.toString(),
+          '加载日程时修复了历史空标签记录：${loaded.repairedDates.length} 天'
+          '（${loaded.repairedDates.join(',')}）',
           source: 'schedule_sync',
         );
       }
     }
 
     // 4. 日程模板
-    final templates = PreferenceDecoder.templates(
-      prefs.getString(_identityDataKey('schedule_templates')),
-      onError: _recordAppError,
-    );
+    final templates = loaded.templates;
     if (templates != null) {
       _templates
         ..clear()
@@ -8118,42 +8084,21 @@ class TimeProvider
     }
 
     // 5. 已忽略的 Google 日历导入
-    final ignored = PreferenceDecoder.ignoredCalendarImports(
-      prefs.getString(_identityDataKey('ignored_calendar_imports')),
-      onError: _recordAppError,
-    );
+    final ignored = loaded.ignoredImports;
     if (ignored != null) {
       _ignoredCalendarImports
         ..clear()
         ..addAll(ignored);
     }
 
-    // 6. 待同步日期
-    final legacyPending =
-        (prefs.getStringList(_identityDataKey('pending_sync_dates')) ?? [])
-            .map(_normalizeDateKey)
-            .toSet();
-    final storedGiteePending = prefs.getStringList(
-      _identityDataKey('pending_gitee_sync_dates'),
-    );
-    final storedGooglePending =
-        prefs.getStringList(_identityDataKey('pending_google_sync_dates'));
-    final legacyState = PendingSyncState.fromLegacy(
-      legacyPending,
-      desktop: isDesktopPlatform,
-    );
+    // 6. 待同步日期与身份归属
     _pendingSyncState.replace(
-      giteeDates:
-          (storedGiteePending ?? legacyState.giteeDates).map(_normalizeDateKey),
-      googleDates: (storedGooglePending ?? legacyState.googleDates)
-          .map(_normalizeDateKey),
+      giteeDates: loaded.giteePendingDates,
+      googleDates: loaded.googlePendingDates,
     );
     _pendingGiteeOwnerByDate
       ..clear()
-      ..addAll(PreferenceDecoder.pendingOwners(
-        prefs.getString(_identityDataKey('pending_gitee_sync_owners')),
-        pendingDates: _pendingSyncState.giteeDates,
-      ));
+      ..addAll(loaded.pendingOwners);
     _googleCalendarSyncEnabled = !_supportsGoogleCalendarSync ||
             (_usesMobileIdentityFlow && _identityMode != AppIdentityMode.google)
         ? false
@@ -8163,10 +8108,7 @@ class TimeProvider
     }
 
     // 7. 分类展开状态（key 为 Category ID）
-    final expandStates = PreferenceDecoder.categoryExpandStates(
-      prefs.getString(_identityDataKey('category_expand_states')),
-      onError: _recordAppError,
-    );
+    final expandStates = loaded.expandStates;
     if (expandStates != null) {
       _categoryExpandStates = expandStates;
     }
