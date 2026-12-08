@@ -69,6 +69,7 @@ import '../services/target_stats_service.dart';
 import '../utils/schedule_view_dates.dart';
 import '../utils/local_day_range.dart';
 import '../utils/schedule_date_key.dart';
+import 'controllers/domain_state.dart';
 
 import '../contracts/schedule_query.dart';
 import '../contracts/category_sidebar_view.dart';
@@ -1333,7 +1334,10 @@ class TimeProvider
     }
   }
 
-  final PendingSyncState _pendingSyncState = PendingSyncState();
+  /// 各域共享的唯一状态容器；本类只保留同名桥接，避免一次性改掉全部引用。
+  final ScheduleDomainState _domain = ScheduleDomainState();
+
+  PendingSyncState get _pendingSyncState => _domain.pending;
   Set<String> get pendingGiteeSyncDates => _pendingSyncState.giteeDates;
   Set<String> get pendingGoogleSyncDates => _pendingSyncState.googleDates;
   Set<String> get pendingSyncDates => _pendingSyncState.visibleDates(
@@ -1346,7 +1350,7 @@ class TimeProvider
   // 分类域的状态（列表 / 墓碑 / 文档时间 / 脏标记 / 归属身份 / 展开态）由
   // 纯状态类持有。下面是桥接：Provider 内部与备份快照仍按原字段名访问，
   // 所以这次拆分不改任何调用点，等领域编排搬完再换成直接访问。
-  final CategoryState _categoryState = CategoryState();
+  CategoryState get _categoryState => _domain.category;
   List<Category> get _categories => _categoryState.categories;
   set _categories(List<Category> value) => _categoryState.categories = value;
   Map<String, int> get _deletedCategories => _categoryState.deletedCategories;
@@ -1377,7 +1381,7 @@ class TimeProvider
 
   // 存储模型对象 Map
   /// 每日槽位存储；生成、编解码都在 store 里，本类只管何时读写它。
-  final ScheduleDayStore _days = ScheduleDayStore();
+  ScheduleDayStore get _days => _domain.days;
 
   // 本地数据初始加载是否已结束（无论成败都会置位，供依赖数据就绪的特性使用）
   bool _isInitialLoadFinished = false;
@@ -1413,11 +1417,12 @@ class TimeProvider
   String? get localSaveFailureMessage => _localSaveFailureMessage;
 
   /// 用户在 App 内删除的 Google 日历导入（按日期），不再自动拉回
-  final Map<String, Set<String>> _ignoredCalendarImports = {};
+  Map<String, Set<String>> get _ignoredCalendarImports =>
+      _domain.ignoredCalendarImports;
 
   // 目标域的状态（列表 / 墓碑 / 文档时间 / 脏标记 / 归属身份）由纯状态类持有。
   // 下面的私有 getter/setter 是桥接：Provider 内部与备份快照仍按原字段名访问。
-  final TargetState _targetState = TargetState();
+  TargetState get _targetState => _domain.target;
   List<Target> get _targets => _targetState.targets;
   Map<String, int> get _deletedTargets => _targetState.deletedTargets;
   int get _targetsDocUpdatedAt => _targetState.docUpdatedAt;
@@ -1451,7 +1456,7 @@ class TimeProvider
   ///
   /// 下面的私有 getter/setter 是桥接：Provider 内部、备份快照与恢复仍按原字段名
   /// 访问，所以这次拆分不改任何调用点。等领域逻辑搬完再换成直接访问。
-  final ScheduleTemplateState _templateState = ScheduleTemplateState();
+  ScheduleTemplateState get _templateState => _domain.template;
   List<ScheduleTemplate> get _templates => _templateState.templates;
   bool get _templatesDirty => _templateState.dirty;
   set _templatesDirty(bool value) => _templateState.dirty = value;
@@ -1468,11 +1473,7 @@ class TimeProvider
   int get categoriesRevision => _categoriesRevision;
   int get templatesRevision => _templatesRevision;
   /// 保存脏标记统一由记账对象持有，下面保留原字段名做桥接。
-  late final ScheduleSaveTracker _saveTracker = ScheduleSaveTracker(
-    categories: _categoryState,
-    targets: _targetState,
-    templates: _templateState,
-  );
+  ScheduleSaveTracker get _saveTracker => _domain.saveTracker;
 
   int get _slotsRevision => _saveTracker.slotsRevision;
   set _slotsRevision(int value) => _saveTracker.slotsRevision = value;
@@ -1525,8 +1526,14 @@ class TimeProvider
   );
 
   // --- 标签到分类ID映射缓存 ---
-  Map<String, String>? _labelCategoryIdCache;
-  Map<String, Category>? _categoryIdMapCache;
+  Map<String, String>? get _labelCategoryIdCache =>
+      _domain.labelCategoryIdCache;
+  set _labelCategoryIdCache(Map<String, String>? value) =>
+      _domain.labelCategoryIdCache = value;
+  Map<String, Category>? get _categoryIdMapCache =>
+      _domain.categoryIdMapCache;
+  set _categoryIdMapCache(Map<String, Category>? value) =>
+      _domain.categoryIdMapCache = value;
 
   /// 同步过程对外的状态与进度播报。
   late final ScheduleSyncReporter _reporter;
@@ -1905,7 +1912,7 @@ class TimeProvider
   DateTime get currentDate => _currentDate;
 
   /// 槽位编辑与撤销历史。本类只保留校验、落盘、同步标记这些编排职责。
-  final ScheduleEditor _editor = ScheduleEditor();
+  ScheduleEditor get _editor => _domain.editor;
 
   @override
   List<TimeSlot> get slots {
@@ -3462,7 +3469,8 @@ class TimeProvider
   bool _targetsGiteePending = false;
 
   /// 已删除事件的本地父子关系快照；不参与远端分类文档同步。
-  final List<DeletedEventRelation> _deletedRelations = [];
+  List<DeletedEventRelation> get _deletedRelations =>
+      _domain.deletedRelations;
 
   /// 全量同步所有日期的日程到 Gitee
   Future<SyncOperationResult?> syncAllSchedulesToGitee() async {
