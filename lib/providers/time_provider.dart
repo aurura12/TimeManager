@@ -55,7 +55,8 @@ import 'controllers/schedule_edit_effects.dart';
 import 'category_sync_coordinator.dart';
 import 'target_sync_coordinator.dart';
 import 'feishu_sync_coordinator.dart';
-import 'foreground_refresh_coordinator.dart';
+import 'auto_refresh_coordinator.dart';
+import 'day_boundary_coordinator.dart';
 import 'controllers/schedule_edit_controller.dart';
 import 'identity_coordinator.dart';
 import 'sync_coordinator.dart';
@@ -1298,22 +1299,22 @@ class TimeProvider
 
   @override
   bool advanceToTodayIfNeeded({DateTime? now}) =>
-      _foreground.advanceToTodayIfNeeded(now: now);
+      _dayBoundary.advanceToTodayIfNeeded(now: now);
 
   void _pullOwnScheduleOnDateChange() =>
-      _foreground.pullOwnScheduleOnDateChange();
+      _dayBoundary.pullOwnScheduleOnDateChange();
 
   void _ensureScheduleAutoRefreshTimer() =>
-      _foreground.ensureAutoRefreshTimer();
+      _autoRefresh.ensureAutoRefreshTimer();
 
-  void _stopScheduleAutoRefreshTimer() => _foreground.stopAutoRefreshTimer();
+  void _stopScheduleAutoRefreshTimer() => _autoRefresh.stopAutoRefreshTimer();
 
   /// 前台轮询定时器是否还活着。仅供测试观察生命周期，不要用于业务判断。
   @visibleForTesting
-  bool get hasScheduleAutoRefreshTimer => _foreground.hasAutoRefreshTimer;
+  bool get hasScheduleAutoRefreshTimer => _autoRefresh.hasAutoRefreshTimer;
 
   Future<bool> refreshSchedulesFromRemoteInBackground() =>
-      _foreground.refreshSchedulesFromRemote();
+      _autoRefresh.refreshSchedulesFromRemote();
 
   @override
   void toggleSlot(int index) => _edit.toggleSlot(index);
@@ -1415,11 +1416,12 @@ class TimeProvider
   late final TargetSyncCoordinator _targetSync;
   late final CategorySyncCoordinator _categorySync;
   late final SchedulePersistenceService _persistence;
-  late final ForegroundRefreshCoordinator _foreground;
+  late final DayBoundaryCoordinator _dayBoundary;
+  late final AutoRefreshCoordinator _autoRefresh;
   Timer? get _scheduleGiteeTimer => _giteePush.timer;
   set _scheduleGiteeTimer(Timer? value) => _giteePush.timer = value;
   bool get _scheduleGiteeSyncing => _giteePush.syncing;
-  Timer? get _scheduleAutoRefreshTimer => _foreground.autoRefreshTimer;
+  Timer? get _scheduleAutoRefreshTimer => _autoRefresh.autoRefreshTimer;
   bool get _scheduleSyncChecking => _giteeBatch.syncChecking;
   set _scheduleSyncChecking(bool value) => _giteeBatch.syncChecking = value;
 
@@ -1429,7 +1431,7 @@ class TimeProvider
 
   /// 正在执行的后台轮询。切后台时的"有意补推"要等它释放同步锁后再执行。
   Future<bool>? get _scheduleAutoRefreshInFlight =>
-      _foreground.autoRefreshInFlight;
+      _autoRefresh.autoRefreshInFlight;
 
   /// 切后台时那次"有意补推"是否还没真正执行（被轮询的同步锁挡掉了）。
   /// 置位后允许轮询收尾在后台补做一次，避免慢网络下这次补推被永久丢掉。

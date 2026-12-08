@@ -34,7 +34,7 @@ void _assembleTimeProvider(TimeProvider self) {
       markGiteePending: self._pendingSyncState.markGitee,
       clearGiteePending: self._pendingSyncState.clearGitee,
       setSyncDirty: () => self._saveTracker.syncDirty = true,
-      setBackgroundFlushOwed: (value) => self._foreground.backgroundFlushOwed = value,
+      setBackgroundFlushOwed: (value) => self._autoRefresh.backgroundFlushOwed = value,
       reportPending: self._reportSyncPending,
       markSlotsDirty: self._markSlotsDirty,
       invalidateTargetDate: (dateKey) =>
@@ -230,8 +230,8 @@ void _assembleTimeProvider(TimeProvider self) {
       hasPendingTargets: () => self.hasPendingTargetsGiteeUpload,
       appForeground: () => self._isAppForeground,
       setAppForeground: (value) => self._isAppForeground = value,
-      backgroundFlushOwed: () => self._foreground.backgroundFlushOwed,
-      setBackgroundFlushOwed: (value) => self._foreground.backgroundFlushOwed = value,
+      backgroundFlushOwed: () => self._autoRefresh.backgroundFlushOwed,
+      setBackgroundFlushOwed: (value) => self._autoRefresh.backgroundFlushOwed = value,
       autoRefreshInFlight: () => self._scheduleAutoRefreshInFlight,
       stopAutoRefreshTimer: self._stopScheduleAutoRefreshTimer,
       ensureAutoRefreshTimer: self._ensureScheduleAutoRefreshTimer,
@@ -701,8 +701,39 @@ void _assembleTimeProvider(TimeProvider self) {
     editor: self._editor,
     cache: self._remoteViewCache,
   );
-  self._foreground = ForegroundRefreshCoordinator(
-    effects: ForegroundRefreshEffects(
+  self._dayBoundary = DayBoundaryCoordinator(
+    effects: DayBoundaryEffects(
+      isDisposed: () => self._isDisposed,
+      initializationFailed: () => self._initializationFailed,
+      initialLoadFinished: () => self._isInitialLoadFinished,
+      scheduleUserLoadFinished: () => self._scheduleUserLoadFinished,
+      allowScheduleNavigation: self._allowScheduleNavigation,
+      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      currentDate: () => self._currentDate,
+      dateKeyOf: self._getDateKey,
+      goToDate: self.goToDate,
+      onScheduleCommitted: () => self._onScheduleCommitted?.call(),
+      bumpPullRevision: () => ++self._schedulePullRevision,
+      remoteViewEnabled: () => self._remoteViewEnabled,
+      pullRemoteViewSchedules:
+          ({required requestRevision, required showProgress}) =>
+              self._pullRemoteViewSchedules(
+        requestRevision: requestRevision,
+        showProgress: showProgress,
+      ),
+      scheduleDatesForView: scheduleDatesForView,
+      usesDesktopScheduleView: () => self._usesDesktopScheduleView,
+      pullScheduleDate: (date,
+              {required requestRevision, required showProgress}) =>
+          self.pullScheduleFromGitee(
+        date: date,
+        requestRevision: requestRevision,
+        showProgress: showProgress,
+      ),
+    ),
+  );
+  self._autoRefresh = AutoRefreshCoordinator(
+    effects: AutoRefreshEffects(
       isDisposed: () => self._isDisposed,
       initializationFailed: () => self._initializationFailed,
       initialLoadFinished: () => self._isInitialLoadFinished,
@@ -722,17 +753,14 @@ void _assembleTimeProvider(TimeProvider self) {
           self._scheduleIdentityMutationInProgress,
       hasScheduleSyncInFlight: () => self.hasScheduleSyncInFlight,
       isAnyScheduleSyncBlocked: () => self._isAnyScheduleSyncBlocked,
-      allowScheduleNavigation: self._allowScheduleNavigation,
-      usesDesktopScheduleView: () => self._usesDesktopScheduleView,
       canContinueScheduleSync: self._canContinueScheduleSync,
       currentDate: () => self._currentDate,
       dateKeyOf: self._getDateKey,
       normalizeDateKey: TimeProvider._normalizeDateKey,
       scheduleDatesForView: scheduleDatesForView,
-      goToDate: self.goToDate,
+      usesDesktopScheduleView: () => self._usesDesktopScheduleView,
       syncChecking: () => self._scheduleSyncChecking,
       setSyncChecking: (value) => self._scheduleSyncChecking = value,
-      pullRevision: () => self._schedulePullRevision,
       bumpPullRevision: () => ++self._schedulePullRevision,
       pendingGiteeDates: () => self.pendingGiteeSyncDates,
       pendingGiteeOwners: () => self._pendingGiteeOwnerByDate,
@@ -749,18 +777,11 @@ void _assembleTimeProvider(TimeProvider self) {
         requestRevision: requestRevision,
         showProgress: showProgress,
       ),
-      pullRemoteViewSchedules:
-          ({required requestRevision, required showProgress}) =>
-              self._pullRemoteViewSchedules(
-        requestRevision: requestRevision,
-        showProgress: showProgress,
-      ),
       setSyncDirty: () => self._saveTracker.syncDirty = true,
       saveData: self._saveData,
       notify: self.notifyListeners,
       logInfo: (message, {source = 'App'}) =>
           self._appLogService.info(message, source: source),
-      onScheduleCommitted: () => self._onScheduleCommitted?.call(),
       autoRefreshInterval: () => self._scheduleAutoRefreshInterval,
     ),
     days: self._days,

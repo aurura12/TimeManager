@@ -555,30 +555,57 @@ void main() {
     );
   });
 
-  test('前台刷新与跨日推进由协调器持有，门面只转发', () {
+  test('前台刷新拆成跨日推进与自动刷新，门面只转发', () {
     final facade = File('lib/providers/time_provider.dart').readAsStringSync();
     expect(
       facade,
       isNot(contains('Future<bool> _runScheduleBackgroundRefresh() async {')),
-      reason: '后台轻量刷新应留在 ForegroundRefreshCoordinator',
+      reason: '后台轻量刷新应留在 AutoRefreshCoordinator',
     );
     expect(
       facade,
       isNot(contains('bool advanceToTodayIfNeeded({DateTime? now}) {')),
-      reason: '跨日推进应留在协调器',
+      reason: '跨日推进应留在 DayBoundaryCoordinator',
     );
-    expect(facade, contains('ForegroundRefreshCoordinator'));
+    expect(facade, contains('DayBoundaryCoordinator'));
+    expect(facade, contains('AutoRefreshCoordinator'));
 
-    final coordinator = File(
-      'lib/providers/foreground_refresh_coordinator.dart',
-    ).readAsStringSync();
-    expect(coordinator, contains('advanceToTodayIfNeeded'));
-    expect(coordinator, contains('refreshSchedulesFromRemote'));
+    final day =
+        File('lib/providers/day_boundary_coordinator.dart').readAsStringSync();
+    final auto =
+        File('lib/providers/auto_refresh_coordinator.dart').readAsStringSync();
+    expect(day, contains('advanceToTodayIfNeeded'));
+    expect(auto, contains('refreshSchedulesFromRemote'));
+    for (final source in [day, auto]) {
+      expect(
+        source,
+        isNot(contains('time_provider.dart')),
+        reason: '协调器不得反向依赖门面',
+      );
+    }
     expect(
-      coordinator,
-      isNot(contains('time_provider.dart')),
-      reason: '协调器不得反向依赖门面',
+      File('lib/providers/foreground_refresh_coordinator.dart').existsSync(),
+      isFalse,
+      reason: '旧的前台刷新合并文件已被两个职责单一的实现取代',
     );
+  });
+
+  test('跨日推进端口 ≤25，自动刷新端口 ≤40', () {
+    for (final entry in {
+      'lib/providers/day_boundary_coordinator.dart': ('DayBoundaryEffects', 25),
+      'lib/providers/auto_refresh_coordinator.dart': ('AutoRefreshEffects', 40),
+    }.entries) {
+      final source = File(entry.key).readAsStringSync();
+      final start = source.indexOf('class ${entry.value.$1}');
+      final end = source.indexOf('\n}', start);
+      final body = source.substring(start, end);
+      final ports = RegExp(r'\bthis\.(\w+)').allMatches(body).length;
+      expect(
+        ports,
+        lessThanOrEqualTo(entry.value.$2),
+        reason: '${entry.value.$1} 有 $ports 个端口，超过 ${entry.value.$2} 个应再按职责拆',
+      );
+    }
   });
 
   test('日程编辑 controller 不自带通知通道', () {
