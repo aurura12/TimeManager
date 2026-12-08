@@ -51,6 +51,7 @@ import '../services/schedule_overwrite_transaction.dart';
 import '../services/local_store.dart';
 import '../services/schedule_save_writer.dart';
 import '../services/schedule_save_plan.dart';
+import '../services/schedule_save_coordinator.dart';
 import '../services/schedule_save_tracker.dart';
 import '../services/schedule_loader.dart';
 import '../services/schedule_day_store.dart';
@@ -376,10 +377,10 @@ class TimeProvider
       category_labels.isReservedCategoryLabel(label);
 
   Timer? _debounceTimer;
-  Timer? _localSaveTimer;
   final Duration _localSaveDebounce;
-  Future<bool>? _ongoingSave;
-  int _saveRequestRevision = 0;
+
+  /// 防抖、串行化、覆盖欠账与失败横幅由独立服务持有；门面只保留公开签名。
+  late final ScheduleSaveCoordinator _saveCoordinator;
   bool _isDisposed = false;
 
   DateTime _currentDate = DateTime.now();
@@ -428,7 +429,6 @@ class TimeProvider
   // the whole overwrite transaction; journal removal remains cleanup-only.
   bool _scheduleOverwriteCleanupInProgress = false;
   bool _scheduleIdentityMutationInProgress = false;
-  bool _deferredScheduleSaveRequested = false;
   int _googleSyncGeneration = 0;
 
   /// 由同步中心发起的模块同步由控制器统一上报结果；用集合记录具体模块，
@@ -746,8 +746,7 @@ class TimeProvider
     }
     _scheduleIdentityMutationInProgress = true;
     try {
-      if ((_localSaveTimer != null || _ongoingSave != null) &&
-          !await _saveData()) {
+      if (_saveCoordinator.hasPendingWork && !await _saveData()) {
         return;
       }
       prefs = await _store();
@@ -968,8 +967,7 @@ class TimeProvider
     _googleSyncGeneration++;
     _feishuQueue.resetForIdentityChange();
     _debounceTimer?.cancel();
-    _localSaveTimer?.cancel();
-    _localSaveTimer = null;
+    _saveCoordinator.cancelDebounce();
     _debounceTimer = null;
     _scheduleGiteeTimer?.cancel();
     _scheduleGiteeTimer = null;
@@ -1357,12 +1355,9 @@ class TimeProvider
   /// 最近一次落盘是否失败（只在会有界面反馈的状态下置位，见
   /// [_shouldReportLocalSaveFailure]）。失败时脏标记仍然保留，下一次编辑会重试；
   /// 但用户如果就此退出，最后几次修改会丢，所以要主动提示。
-  static const String _localSaveFailureText = '本地数据保存失败，最近的修改可能丢失';
-
-  bool _localSaveFailed = false;
-  String? _localSaveFailureMessage;
-  bool get hasLocalSaveFailure => _localSaveFailed;
-  String? get localSaveFailureMessage => _localSaveFailureMessage;
+  /// 状态本身由保存协调器持有，门面只转发给横幅。
+  bool get hasLocalSaveFailure => _saveCoordinator.hasFailure;
+  String? get localSaveFailureMessage => _saveCoordinator.failureMessage;
 
   /// 用户在 App 内删除的 Google 日历导入（按日期），不再自动拉回
   Map<String, Set<String>> get _ignoredCalendarImports =>
@@ -1452,7 +1447,7 @@ class TimeProvider
     _isDisposed = true;
     _googleSyncGeneration++;
     _debounceTimer?.cancel();
-    _localSaveTimer?.cancel();
+    _saveCoordinator.dispose();
     _scheduleGiteeTimer?.cancel();
     _scheduleAutoRefreshTimer?.cancel();
     _categoriesGiteeTimer?.cancel();
@@ -1600,6 +1595,21 @@ class TimeProvider
       onError: _recordAppError,
       onStatus: _reporter.addScheduleStatus,
       removeJournalOverride: _scheduleSnapshotJournalRemoveOverride,
+    );
+    _saveCoordinator = ScheduleSaveCoordinator(
+      debounce: _localSaveDebounce,
+      isReady: () => _isScheduleReady,
+      isPersistenceBlocked: () => _isSchedulePersistenceBlocked,
+      isAppForeground: () => _isAppForeground,
+      isOverwriteInProgress: () => _scheduleOverwriteInProgress,
+      isDisposed: () => _isDisposed,
+      canContinueRemoteView: _canContinueRemoteViewPersistence,
+      prepareOverwrite: _overwriteJournal.prepare,
+      shouldReportFailure: _shouldReportLocalSaveFailure,
+      onFailureStateChanged: notifyListeners,
+      onError: (error, stackTrace) =>
+          _recordAppError('本地数据保存失败', error, stackTrace),
+      saveDataOverride: _saveDataOverride,
     );
     _lastKnownToday = localDayOf(_currentDate);
     _feishuQueue = FeishuSyncQueue(
@@ -3663,11 +3673,9 @@ class TimeProvider
 
     final selectedUserCode = _scheduleUser.code;
     _scheduleOverwriteInProgress = true;
-    if (_localSaveTimer != null) {
-      _localSaveTimer!.cancel();
-      _localSaveTimer = null;
-      // 覆盖成功后时间块已落盘；失败时仍须保存覆盖前尚未落盘的编辑。
-      _deferredScheduleSaveRequested = true;
+    // 覆盖成功后时间块已落盘；失败时仍须保存覆盖前尚未落盘的编辑。
+    if (_saveCoordinator.cancelDebounce()) {
+      _saveCoordinator.markDeferred();
     }
     _appLogService.info(
       '覆盖拉取开始（身份 $selectedUserCode）',
@@ -3939,8 +3947,7 @@ class TimeProvider
       if (_scheduleOverwriteInProgress) {
         _scheduleOverwriteInProgress = false;
         _scheduleOverwriteCleanupInProgress = false;
-        final shouldFlush = _deferredScheduleSaveRequested;
-        _deferredScheduleSaveRequested = false;
+        final shouldFlush = _saveCoordinator.consumeDeferred();
         if (!_isDisposed && shouldFlush && !_initializationFailed) {
           unawaited(_saveData());
         }
@@ -6776,23 +6783,7 @@ class TimeProvider
   }
 
   void _scheduleDataSave() {
-    if (!_isScheduleReady || _isSchedulePersistenceBlocked) return;
-    if (_scheduleOverwriteInProgress) {
-      _deferredScheduleSaveRequested = true;
-      return;
-    }
-    // 防抖期间也产生了新保存意图：旧保存不能清掉新增日期的同步队列等脏标记。
-    _saveRequestRevision++;
-    _localSaveTimer?.cancel();
-    if (!_isAppForeground || _localSaveDebounce == Duration.zero) {
-      _localSaveTimer = null;
-      unawaited(_saveData());
-      return;
-    }
-    _localSaveTimer = Timer(_localSaveDebounce, () {
-      _localSaveTimer = null;
-      unawaited(_saveData());
-    });
+    _saveCoordinator.scheduleDataSave(saveData: _saveData);
   }
 
   Future<bool> _saveDataForRemoteViewTransition(int epoch) {
@@ -6811,21 +6802,6 @@ class TimeProvider
       !_isSchedulePersistenceBlocked &&
       !_scheduleOverwriteInProgress;
 
-  void _markLocalSaveFailed(String message) {
-    if (_isDisposed) return;
-    final wasFailed = _localSaveFailed;
-    _localSaveFailed = true;
-    _localSaveFailureMessage = message;
-    if (!wasFailed) notifyListeners();
-  }
-
-  void _clearLocalSaveFailure() {
-    if (_isDisposed || !_localSaveFailed) return;
-    _localSaveFailed = false;
-    _localSaveFailureMessage = null;
-    notifyListeners();
-  }
-
   /// 「重试保存」入口：立刻把还欠着的改动再写一次。
   ///
   /// 失败时脏标记保留，成功后会广播并让横幅消失。
@@ -6836,73 +6812,22 @@ class TimeProvider
     _ScheduleSaveMode mode = _ScheduleSaveMode.normal,
     int? remoteViewTransitionEpoch,
   }) async {
-    // 所有需要等待落盘的调用都绕过防抖，并一并保存尚在等待的普通编辑。
-    _localSaveTimer?.cancel();
-    _localSaveTimer = null;
     if (_categoriesDirty || _targetsDirty) _invalidateStatisticsCache();
-    bool canPersist() {
-      if (mode == _ScheduleSaveMode.remoteViewTransition) {
-        return remoteViewTransitionEpoch != null &&
-            _canContinueRemoteViewPersistence(remoteViewTransitionEpoch);
-      }
-      return !_isSchedulePersistenceBlocked;
-    }
-
-    if (!_isScheduleReady) return false;
-    if (mode == _ScheduleSaveMode.normal &&
-        snapshot == null &&
-        _scheduleOverwriteInProgress) {
-      _deferredScheduleSaveRequested = true;
-      return false;
-    }
-    if (!canPersist()) return false;
-    if (mode == _ScheduleSaveMode.normal &&
-        snapshot == null &&
-        !await _overwriteJournal.prepare()) {
-      return false;
-    }
-    if (!canPersist()) return false;
-    if (_saveDataOverride != null) {
-      final saved = await _saveDataOverride!();
-      if (saved) {
-        _clearLocalSaveFailure();
-      } else if (_shouldReportLocalSaveFailure()) {
-        _markLocalSaveFailed(_localSaveFailureText);
-      }
-      return saved && canPersist();
-    }
-    final previous = _ongoingSave;
-    final requestRevision = ++_saveRequestRevision;
-    // 串行化保存：等待上一个保存完成后再启动本次，
-    // 避免并发读写导致整包写回时互相覆盖丢数据。
-    final save = (previous ?? Future<bool>.value(true))
-        .catchError((_) => false) // 上一个保存失败不阻断本次
-        .then(
-          (_) => _saveDataImpl(
-            requestRevision,
-            snapshot,
-            mode: mode,
-            remoteViewTransitionEpoch: remoteViewTransitionEpoch,
-          ),
-        );
-    _ongoingSave = save;
-    try {
-      final saved = await save;
-      if (saved) {
-        _clearLocalSaveFailure();
-      } else if (_shouldReportLocalSaveFailure()) {
-        _markLocalSaveFailed(_localSaveFailureText);
-      }
-      return saved;
-    } catch (e, stackTrace) {
-      _recordAppError('本地数据保存失败', e, stackTrace);
-      if (_shouldReportLocalSaveFailure()) {
-        _markLocalSaveFailed(_localSaveFailureText);
-      }
-      return false;
-    } finally {
-      if (_ongoingSave == save) _ongoingSave = null;
-    }
+    // 所有需要等待落盘的调用都绕过防抖，并一并保存尚在等待的普通编辑；
+    // 防抖、串行化、覆盖欠账与失败横幅统一交给协调器。
+    return _saveCoordinator.save(
+      ScheduleSaveRequest(
+        hasSnapshot: snapshot != null,
+        isRemoteViewTransition: mode == _ScheduleSaveMode.remoteViewTransition,
+        remoteViewTransitionEpoch: remoteViewTransitionEpoch,
+      ),
+      perform: (requestRevision) => _saveDataImpl(
+        requestRevision,
+        snapshot,
+        mode: mode,
+        remoteViewTransitionEpoch: remoteViewTransitionEpoch,
+      ),
+    );
   }
 
   Future<bool> _saveDataImpl(
@@ -6923,7 +6848,8 @@ class TimeProvider
     if (mode == _ScheduleSaveMode.normal &&
         snapshot == null &&
         _scheduleOverwriteInProgress) {
-      _deferredScheduleSaveRequested = true;
+      // 覆盖在 prepare 之后、真正写入之前开始：欠账留给事务结束时补。
+      _saveCoordinator.markDeferred();
       return false;
     }
     if (snapshot != null) {
@@ -6996,7 +6922,7 @@ class TimeProvider
     _saveTracker.applyReport(
       report,
       dirty,
-      requestStillCurrent: _saveRequestRevision == requestRevision,
+      requestStillCurrent: _saveCoordinator.isRequestCurrent(requestRevision),
     );
 
     final slotsChanged = report.completedSection(ScheduleSaveSection.slots);
@@ -7012,7 +6938,7 @@ class TimeProvider
     return true;
   }
 
-  /// 覆盖写入走同一条 [_ongoingSave] 链；失败的候选不能部分保留，
+  /// 覆盖写入走与增量保存同一条串行链；失败的候选不能部分保留，
   /// 由事务服务整组恢复旧快照。
   Future<bool> _saveScheduleSnapshot(_ScheduleSaveSnapshot snapshot) async {
     if (!snapshot.isStillValid()) return false;
@@ -7135,8 +7061,7 @@ class TimeProvider
         _scheduleMutationBlockedMessage() ?? '当前状态不允许导入备份',
       );
     }
-    if ((_localSaveTimer != null || _ongoingSave != null) &&
-        !await _saveData()) {
+    if (_saveCoordinator.hasPendingWork && !await _saveData()) {
       throw StateError('导入前保存本地编辑失败，已保留原有数据');
     }
     final snapshot = await _BackupImportSnapshot.capture(this);
