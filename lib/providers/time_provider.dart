@@ -18,7 +18,6 @@ import '../models/target_progress.dart';
 import '../models/time_point_status.dart';
 import '../models/schedule_template.dart';
 import '../models/schedule_template_state.dart';
-import '../models/calendar_block.dart';
 import '../models/search_result.dart';
 import '../models/voice_schedule_draft.dart';
 import '../models/pending_sync_state.dart';
@@ -36,7 +35,6 @@ import '../services/category_document_merge.dart';
 import '../services/category_sync_dependencies.dart';
 import '../services/target_document_merge.dart';
 import '../services/target_sync_dependencies.dart';
-import '../services/pending_google_day_sync.dart';
 import '../services/app_log_service.dart';
 import '../services/schedule_check_planner.dart';
 import '../services/schedule_day_pull.dart';
@@ -59,7 +57,6 @@ import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
 import '../services/schedule_sync_reporter.dart';
 import '../services/schedule_sync_baseline.dart';
-import '../services/calendar_block_merge.dart';
 import '../models/diary_kind.dart';
 import '../services/app_identity_service.dart';
 import '../services/sync_status_coordinator.dart';
@@ -76,6 +73,7 @@ import 'controllers/schedule_edit_effects.dart';
 import 'controllers/schedule_edit_controller.dart';
 import 'identity_coordinator.dart';
 import 'sync_coordinator.dart';
+import 'google_calendar_sync_coordinator.dart';
 import '../models/category_mutation_result.dart';
 import '../models/deleted_snapshots.dart';
 
@@ -378,7 +376,10 @@ class TimeProvider
   static bool isReservedCategoryLabel(String label) =>
       category_labels.isReservedCategoryLabel(label);
 
-  Timer? _debounceTimer;
+  /// Google 同步状态由协调器持有，门面保留同名桥接供同步门禁与身份切换使用。
+  late final GoogleCalendarSyncCoordinator _googleSync;
+  Timer? get _debounceTimer => _googleSync.debounceTimer;
+  set _debounceTimer(Timer? value) => _googleSync.debounceTimer = value;
   final Duration _localSaveDebounce;
 
   /// 防抖、串行化、覆盖欠账与失败横幅由独立服务持有；门面只保留公开签名。
@@ -391,7 +392,7 @@ class TimeProvider
   /// 必须在构造函数第一时刻赋值：它是「跨日基线」，不能等第一次用到时
   /// 才从可能已经被用户改过的 [_currentDate] 推导。
   late DateTime _lastKnownToday;
-  bool _isSyncing = false; // 添加同步锁标志，防止并发同步导致重复
+  bool get _isSyncing => _googleSync.isSyncing;
   final Duration _scheduleGiteeDebounce;
 
   /// 前台日程自动刷新间隔。null 表示关闭（测试默认关闭，生产在 main.dart 显式开启）。
@@ -449,7 +450,6 @@ class TimeProvider
   String get _scheduleSyncScope =>
       _hasSelectedScheduleUser ? _scheduleUser.code : 'unbound';
 
-  String get _googleSyncScope => AppIdentityService.googleUser?.id ?? 'none';
 
   int get _pendingScheduleUploadCount => <String>{
         ..._pendingScheduleGiteeDateKeys,
@@ -687,6 +687,33 @@ class TimeProvider
       _syncCoordinator.syncModuleForCenter(module);
 
   Future<void> syncAll() => _syncCoordinator.syncAll();
+
+  bool get canSyncToCalendar => _googleSync.canSyncToCalendar;
+
+  void _scheduleCalendarSync() => _googleSync.scheduleCalendarSync();
+
+  Future<SyncOperationResult?> synchronizeCalendar({bool delay = false}) =>
+      _googleSync.synchronizeCalendar(delay: delay);
+
+  Future<SyncOperationResult?> synchronizeAllPendingCalendars() =>
+      _googleSync.synchronizeAllPendingCalendars();
+
+  Future<void> pullGoogleCalendarForCurrentDate() =>
+      _googleSync.pullGoogleCalendarForCurrentDate();
+
+  Future<bool> pullGoogleCalendarForDate(
+    DateTime date, {
+    bool notify = true,
+    int? syncGeneration,
+  }) =>
+      _googleSync.pullGoogleCalendarForDate(
+        date,
+        notify: notify,
+        syncGeneration: syncGeneration,
+      );
+
+  Future<void> _dismissCalendarImportAt(int index, {DateTime? date}) =>
+      _googleSync.dismissCalendarImportAt(index, date: date);
 
   Future<bool> setGoogleCalendarSyncEnabled(bool enabled) =>
       _identity.setGoogleCalendarSyncEnabled(enabled);
@@ -1043,6 +1070,57 @@ class TimeProvider
     _reporter = ScheduleSyncReporter(
       isAlive: () => !_isDisposed,
       onChanged: notifyListeners,
+    );
+    _googleSync = GoogleCalendarSyncCoordinator(
+      effects: GoogleCalendarSyncEffects(
+        isDisposed: () => _isDisposed,
+        initialLoadFinished: () => _isInitialLoadFinished,
+        scheduleUserLoadFinished: () => _scheduleUserLoadFinished,
+        initializationFailed: () => _initializationFailed,
+        scheduleReady: () => _isScheduleReady,
+        identityMutationInProgress: () => _scheduleIdentityMutationInProgress,
+        overwriteInProgress: () => _scheduleOverwriteInProgress,
+        overwriteCleanupInProgress: () => _scheduleOverwriteCleanupInProgress,
+        overwriteJournalCleanupPending: () =>
+            _scheduleOverwriteJournalCleanupPending,
+        remoteViewTransitionInProgress: () =>
+            _remoteViewTransitionInProgress,
+        remoteViewEnabled: () => _remoteViewEnabled,
+        googleCalendarSyncEnabled: () => googleCalendarSyncEnabled,
+        googleSignedIn: () => _isGoogleCalendarSignedIn,
+        googleSyncGeneration: () => _googleSyncGeneration,
+        currentDate: () => _currentDate,
+        dateKeyOf: _getDateKey,
+        pendingGoogleDates: () => pendingGoogleSyncDates,
+        markGooglePending: _pendingSyncState.markGoogle,
+        clearGooglePending: _pendingSyncState.clearGoogle,
+        setSyncDirty: () => _syncDirty = true,
+        setCalendarDirty: () => _calendarDirty = true,
+        markSlotsDirty: _markSlotsDirty,
+        invalidateTargetDate: (dateKey) =>
+            _stats.invalidateTargetDate(dateKey),
+        notify: notifyListeners,
+        addStatus: _reporter.addStatus,
+        addScheduleStatus: _reporter.addScheduleStatus,
+        reportSyncBegin: _reportSyncBegin,
+        reportSyncResult: _reportSyncResult,
+        reportDisabled: () => _statusCoordinator?.reportDisabled(
+          SyncModule.googleCalendar,
+          'Google 日历同步已关闭',
+        ),
+        reportError: _recordAppError,
+        saveData: _saveData,
+        pushGoogleDay: (slots, date) =>
+            (_scheduleSyncDependencies.pushGoogleDay ??
+                    GoogleCalendarService.syncSlotsToGoogle)(slots, date),
+        pullGoogleDay: (date) =>
+            (_scheduleSyncDependencies.pullGoogleDay ??
+                    GoogleCalendarService.fetchExternalEvents)(date),
+      ),
+      days: _days,
+      editor: _editor,
+      ignoredCalendarImports: _ignoredCalendarImports,
+      debounce: _googleCalendarDebounce,
     );
     _identity = ScheduleIdentityCoordinator(
       effects: ScheduleIdentityEffects(
@@ -1913,14 +1991,6 @@ class TimeProvider
   }) =>
       _edit.applyVoiceSchedule(draft, mode: mode);
 
-  /// 是否已登录可同步的 Google 日历账号
-  bool get canSyncToCalendar =>
-      googleCalendarSyncEnabled && GoogleCalendarService.isSignedIn;
-
-  /// 走防抖自动同步（待同步标记由调用方在 _saveData 前写入）
-  void _scheduleCalendarSync() {
-    synchronizeCalendar(delay: true);
-  }
 
   // --- 飞书日历同步（单向：时间块 → 飞书） ---
   //
@@ -2030,7 +2100,7 @@ class TimeProvider
   Future<SyncOperationResult>? _scheduleCheckFuture;
   bool _scheduleOverwriteInProgress = false;
   int _scheduleMergePullsInProgress = 0;
-  int _googleCalendarPullsInProgress = 0;
+  int get _googleCalendarPullsInProgress => _googleSync.pullsInProgress;
   final Set<String> _pendingScheduleGiteeDateKeys = {};
   final Map<String, int> _scheduleGiteeDateRevisions = {};
   ScheduleSyncProgress? get scheduleSyncProgress => _reporter.progress;
@@ -4981,495 +5051,9 @@ class TimeProvider
     _saveData();
   }
 
-  bool _hasLocalScheduleStateForGoogleSync(String dateKey) {
-    return _days[dateKey]?.any(
-          (slot) =>
-              !slot.isFromCalendar && (slot.recorded || slot.deletedAt != null),
-        ) ??
-        false;
-  }
-
-  /// 应用切到后台：取消防抖计时、立即把本地数据与待同步标记写入磁盘
 
   // 合并后的同步方法
   // delay: true 表示自动同步（带防抖），false 表示手动同步（立即执行）
-  Future<SyncOperationResult?> synchronizeCalendar({bool delay = false}) async {
-    if (!_isInitialLoadFinished ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed ||
-        _scheduleIdentityMutationInProgress ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled ||
-        !googleCalendarSyncEnabled) {
-      if (!delay) {
-        _reporter.addStatus('Google 日历同步已关闭');
-        _statusCoordinator?.reportDisabled(
-          SyncModule.googleCalendar,
-          'Google 日历同步已关闭',
-        );
-      }
-      return delay
-          ? null
-          : const SyncOperationResult.disabled('Google 日历同步已关闭');
-    }
-    if (_scheduleOverwriteInProgress) {
-      return delay
-          ? null
-          : const SyncOperationResult.busy('已有日历同步任务正在进行，请稍后再试');
-    }
-    final syncGeneration = _googleSyncGeneration;
-    if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
-
-    Future<SyncOperationResult> executeSync() async {
-      if (_isDisposed ||
-          _initializationFailed ||
-          _scheduleIdentityMutationInProgress ||
-          _scheduleOverwriteJournalCleanupPending ||
-          _remoteViewTransitionInProgress ||
-          _remoteViewEnabled ||
-          syncGeneration != _googleSyncGeneration ||
-          _isSyncing ||
-          _scheduleOverwriteInProgress) {
-        return const SyncOperationResult.skipped('Google 日历同步已取消');
-      }
-
-      if (!_isGoogleCalendarSignedIn) {
-        final result = SyncOperationResult.offline(
-          GoogleCalendarService.needsCalendarReconnect
-              ? '日历未连接，请在设置中重新连接'
-              : '未登录 Google 账号，无法同步',
-          pendingUploadCount: pendingGoogleSyncDates.length,
-        );
-        _reportSyncResult(
-          SyncModule.googleCalendar,
-          result,
-          scope: _googleSyncScope,
-          source: 'Google 日历',
-        );
-        if (!delay) {
-          final msg = GoogleCalendarService.needsCalendarReconnect
-              ? '日历未连接，请在设置中重新连接'
-              : '未登录 Google 账号，无法同步';
-          _reporter.addStatus(msg);
-        }
-        return result;
-      }
-
-      final currentKey = _getDateKey(_currentDate);
-      final hadPending = pendingGoogleSyncDates.contains(currentKey);
-      final hadLocalState = _hasLocalScheduleStateForGoogleSync(currentKey);
-      _isSyncing = true;
-      _reportSyncBegin(
-        SyncModule.googleCalendar,
-        scope: _googleSyncScope,
-        source: 'Google 日历',
-      );
-      SyncOperationResult cancellationResult() {
-        const result = SyncOperationResult.skipped('Google 日历同步已取消');
-        _reportSyncResult(
-          SyncModule.googleCalendar,
-          result,
-          scope: _googleSyncScope,
-          source: 'Google 日历',
-        );
-        return result;
-      }
-
-      try {
-        _reporter.addStatus("开始同步");
-        if (delay) await Future.delayed(const Duration(milliseconds: 500));
-        if (_isDisposed ||
-            _initializationFailed ||
-            _scheduleIdentityMutationInProgress ||
-            _scheduleOverwriteJournalCleanupPending ||
-            _remoteViewTransitionInProgress ||
-            _remoteViewEnabled ||
-            syncGeneration != _googleSyncGeneration ||
-            _scheduleOverwriteInProgress) {
-          return cancellationResult();
-        }
-
-        _reporter.addStatus("SYNCING");
-
-        bool pullOk = await pullGoogleCalendarForDate(
-          _currentDate,
-          notify: false,
-          syncGeneration: syncGeneration,
-        );
-        // The pull itself is asynchronous.  An overwrite can begin after the
-        // debounce check above, so guard immediately before the upload API.
-        if (_isDisposed ||
-            _initializationFailed ||
-            _scheduleIdentityMutationInProgress ||
-            _scheduleOverwriteJournalCleanupPending ||
-            _remoteViewTransitionInProgress ||
-            _remoteViewEnabled ||
-            syncGeneration != _googleSyncGeneration ||
-            _scheduleOverwriteInProgress) {
-          return cancellationResult();
-        }
-        if (!pullOk) {
-          if (hadPending || hadLocalState) {
-            _pendingSyncState.markGoogle(currentKey);
-            _syncDirty = true;
-          }
-          var result = SyncOperationResult.failed(
-            'Google 日历拉取失败，请稍后重试',
-            pendingUploadCount: pendingGoogleSyncDates.length,
-          );
-          if (!await _saveData()) {
-            result = SyncOperationResult.failed(
-              'Google 日历同步状态保存失败，请稍后重试',
-              pendingUploadCount: pendingGoogleSyncDates.length,
-            );
-          }
-          _reportSyncResult(
-            SyncModule.googleCalendar,
-            result,
-            scope: _googleSyncScope,
-            source: 'Google 日历',
-          );
-          if (!delay) _reporter.addStatus('从 Google 日历拉取失败');
-          return result;
-        }
-        final pushGoogleDay = _scheduleSyncDependencies.pushGoogleDay ??
-            GoogleCalendarService.syncSlotsToGoogle;
-        final success = await pushGoogleDay(slots, _currentDate);
-
-        if (_isDisposed ||
-            _initializationFailed ||
-            _scheduleOverwriteJournalCleanupPending ||
-            _remoteViewTransitionInProgress ||
-            _remoteViewEnabled ||
-            syncGeneration != _googleSyncGeneration ||
-            _scheduleOverwriteInProgress) {
-          return cancellationResult();
-        }
-
-        final completeSuccess = success && pullOk;
-        if (completeSuccess) {
-          if (pendingGoogleSyncDates.contains(currentKey)) {
-            _pendingSyncState.clearGoogle(currentKey);
-            _syncDirty = true;
-          }
-        } else if (hadPending || hadLocalState) {
-          // 即使本次是首次尝试，也要把已有本地状态或显式 pending 的日期
-          // 留下来，确保同步中心下一次重试仍然有确定的目标。
-          _pendingSyncState.markGoogle(currentKey);
-          _syncDirty = true;
-        }
-
-        var result = completeSuccess
-            ? SyncOperationResult.success(
-                message: 'Google 日历同步完成',
-                pendingUploadCount: pendingGoogleSyncDates.length,
-              )
-            : SyncOperationResult.failed(
-                success ? 'Google 日历拉取失败，请稍后重试' : 'Google 日历同步失败，请稍后重试',
-                pendingUploadCount: pendingGoogleSyncDates.length,
-              );
-        if (!await _saveData()) {
-          if (hadPending || hadLocalState) {
-            _pendingSyncState.markGoogle(currentKey);
-            _syncDirty = true;
-          }
-          result = SyncOperationResult.failed(
-            'Google 日历同步状态保存失败，请稍后重试',
-            pendingUploadCount: pendingGoogleSyncDates.length,
-          );
-        }
-
-        _reportSyncResult(
-          SyncModule.googleCalendar,
-          result,
-          scope: _googleSyncScope,
-          source: 'Google 日历',
-        );
-        if (!delay) {
-          _reporter.addStatus(
-            result.succeeded
-                ? '同步成功'
-                : (pullOk ? '同步失败，请稍后重试' : '从 Google 日历拉取失败'),
-          );
-        }
-
-        // 延迟重置状态
-        Future.delayed(const Duration(seconds: 3), () {
-          _reporter.addStatus("IDLE");
-        });
-        return result;
-      } catch (e, stackTrace) {
-        if (hadPending || hadLocalState) {
-          _pendingSyncState.markGoogle(currentKey);
-          _syncDirty = true;
-        }
-        _recordAppError('Google 日历同步失败', e, stackTrace);
-        final result = SyncOperationResult.failed(
-          'Google 日历同步失败：$e',
-          pendingUploadCount: pendingGoogleSyncDates.length,
-        );
-        _reportSyncResult(
-          SyncModule.googleCalendar,
-          result,
-          scope: _googleSyncScope,
-          source: 'Google 日历',
-        );
-        if (!delay) _reporter.addStatus('同步失败，请稍后重试');
-        return result;
-      } finally {
-        _isSyncing = false;
-      }
-    }
-
-    if (delay) {
-      _debounceTimer = Timer(_googleCalendarDebounce, () {
-        unawaited(executeSync().then<void>((_) {}));
-      });
-    } else {
-      return await executeSync();
-    }
-    return null;
-  }
-
-  /// 手动同步所有待同步日期（用于个人中心“待同步”按钮）
-  Future<SyncOperationResult?> synchronizeAllPendingCalendars() async {
-    if (!_isInitialLoadFinished ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed ||
-        _isDisposed ||
-        _scheduleIdentityMutationInProgress ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled ||
-        !googleCalendarSyncEnabled) {
-      _reporter.addStatus('Google 日历同步已关闭');
-      return googleCalendarSyncEnabled
-          ? const SyncOperationResult.skipped('Google 日历同步未执行')
-          : const SyncOperationResult.disabled('Google 日历同步已关闭');
-    }
-    if (_scheduleOverwriteInProgress) {
-      return const SyncOperationResult.busy('已有日历同步任务正在进行，请稍后再试');
-    }
-    if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
-
-    // 可能与自动同步并发：等待当前同步完成，避免手动点击被无声忽略
-    var waitedMs = 0;
-    while (_isSyncing && waitedMs < 10000) {
-      await Future.delayed(const Duration(milliseconds: 200));
-      waitedMs += 200;
-    }
-    if (_isDisposed ||
-        _initializationFailed ||
-        _scheduleIdentityMutationInProgress ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled ||
-        _isSyncing ||
-        _scheduleOverwriteInProgress) {
-      _reporter.addStatus("同步进行中，请稍后重试");
-      return const SyncOperationResult.busy('已有日历同步任务正在进行，请稍后再试');
-    }
-
-    if (!_isGoogleCalendarSignedIn) {
-      _reporter.addStatus("未登录 Google 账号，无法同步");
-      final result = SyncOperationResult.offline(
-        '未登录 Google 账号，无法同步',
-        pendingUploadCount: pendingGoogleSyncDates.length,
-      );
-      _reportSyncResult(
-        SyncModule.googleCalendar,
-        result,
-        scope: _googleSyncScope,
-        source: 'Google 日历',
-      );
-      return result;
-    }
-
-    final pendingKeys = PendingSyncState.orderDates(
-      {...pendingGoogleSyncDates, _getDateKey(_currentDate)},
-      priorityDate: _getDateKey(_currentDate),
-    );
-
-    _isSyncing = true;
-    SyncOperationResult cancellationResult() {
-      const result = SyncOperationResult.skipped('Google 日历同步已取消');
-      _reportSyncResult(
-        SyncModule.googleCalendar,
-        result,
-        scope: _googleSyncScope,
-        source: 'Google 日历',
-      );
-      return result;
-    }
-
-    try {
-      _reporter.addStatus("SYNCING");
-
-      var allSuccess = true;
-      final failedDates = <String>[];
-      for (final rawKey in pendingKeys) {
-        if (_isDisposed ||
-            _initializationFailed ||
-            _scheduleIdentityMutationInProgress ||
-            _scheduleOverwriteJournalCleanupPending ||
-            _remoteViewTransitionInProgress ||
-            _remoteViewEnabled ||
-            _scheduleOverwriteInProgress) {
-          return cancellationResult();
-        }
-        final dateKey = rawKey.trim();
-        final parts = dateKey.split('-');
-        if (parts.length != 3) continue;
-
-        final year = int.tryParse(parts[0]);
-        final month = int.tryParse(parts[1]);
-        final day = int.tryParse(parts[2]);
-        if (year == null || month == null || day == null) {
-          // 异常 key 直接清掉，避免状态永远卡在“待同步”
-          _pendingSyncState.clearGoogle(rawKey);
-          _syncDirty = true;
-          allSuccess = false;
-          failedDates.add(rawKey);
-          continue;
-        }
-
-        final date = DateTime(year, month, day);
-        final explicitlyPending = pendingGoogleSyncDates.contains(dateKey);
-        final hadLocalState = _hasLocalScheduleStateForGoogleSync(dateKey);
-        if (_isDisposed ||
-            _initializationFailed ||
-            _scheduleIdentityMutationInProgress ||
-            _scheduleOverwriteJournalCleanupPending ||
-            _scheduleOverwriteInProgress) {
-          return cancellationResult();
-        }
-        final result = await synchronizePendingGoogleDay(
-          days: _days,
-          dateKey: dateKey,
-          explicitlyPending: explicitlyPending,
-          pull: () => pullGoogleCalendarForDate(date, notify: false),
-          canContinue: () =>
-              _isInitialLoadFinished &&
-              !_isDisposed &&
-              !_initializationFailed &&
-              !_scheduleIdentityMutationInProgress &&
-              !_scheduleOverwriteJournalCleanupPending &&
-              !_remoteViewTransitionInProgress &&
-              !_remoteViewEnabled &&
-              !_scheduleOverwriteInProgress,
-          push: (slotsForDay) {
-            if (_isDisposed ||
-                _initializationFailed ||
-                _scheduleIdentityMutationInProgress ||
-                _scheduleOverwriteJournalCleanupPending ||
-                _remoteViewTransitionInProgress ||
-                _remoteViewEnabled ||
-                _scheduleOverwriteInProgress) {
-              return Future.value(false);
-            }
-            final pushGoogleDay = _scheduleSyncDependencies.pushGoogleDay ??
-                GoogleCalendarService.syncSlotsToGoogle;
-            return pushGoogleDay(slotsForDay, date);
-          },
-        );
-
-        if (_isDisposed ||
-            _initializationFailed ||
-            _scheduleIdentityMutationInProgress ||
-            _scheduleOverwriteJournalCleanupPending ||
-            _remoteViewTransitionInProgress ||
-            _remoteViewEnabled ||
-            _scheduleOverwriteInProgress) {
-          return cancellationResult();
-        }
-
-        final completeSuccess =
-            result.pullSucceeded && result.pushSucceeded == true;
-        if (completeSuccess) {
-          _pendingSyncState.clearGoogle(dateKey);
-          _syncDirty = true;
-        } else if (result.pushSucceeded == false || !result.pullSucceeded) {
-          allSuccess = false;
-          failedDates.add(dateKey);
-          if (explicitlyPending || hadLocalState) {
-            _pendingSyncState.markGoogle(dateKey);
-            _syncDirty = true;
-          }
-        }
-      }
-
-      if (_isDisposed ||
-          _initializationFailed ||
-          _scheduleIdentityMutationInProgress ||
-          _scheduleOverwriteJournalCleanupPending ||
-          _remoteViewTransitionInProgress ||
-          _remoteViewEnabled) {
-        return cancellationResult();
-      }
-      final saved = await _saveData();
-      if (_isDisposed ||
-          _initializationFailed ||
-          _scheduleIdentityMutationInProgress ||
-          _scheduleOverwriteJournalCleanupPending ||
-          _remoteViewTransitionInProgress ||
-          _remoteViewEnabled ||
-          !saved) {
-        final result = SyncOperationResult.failed(
-          'Google 日历同步状态保存失败，请稍后重试',
-          pendingUploadCount: pendingGoogleSyncDates.length,
-        );
-        _reportSyncResult(
-          SyncModule.googleCalendar,
-          result,
-          scope: _googleSyncScope,
-          source: 'Google 日历',
-        );
-        return result;
-      }
-      notifyListeners();
-      final isComplete = pendingGoogleSyncDates.isEmpty && allSuccess;
-      final operationResult = isComplete
-          ? const SyncOperationResult.success(message: 'Google 日历同步完成')
-          : SyncOperationResult.failed(
-              failedDates.isEmpty
-                  ? 'Google 日历同步未完成，请稍后重试'
-                  : 'Google 日历有 ${failedDates.length} 天同步失败，请稍后重试',
-              pendingUploadCount: pendingGoogleSyncDates.length,
-            );
-      if (isComplete) {
-        _reporter.addStatus("同步成功");
-      } else {
-        _reporter.addStatus("部分同步失败（剩余${pendingGoogleSyncDates.length}天）");
-      }
-      _reportSyncResult(
-        SyncModule.googleCalendar,
-        operationResult,
-        scope: _googleSyncScope,
-        source: 'Google 日历',
-      );
-      return operationResult;
-    } catch (e, stackTrace) {
-      _recordAppError('Google 日历批量同步失败', e, stackTrace);
-      final result = SyncOperationResult.failed(
-        'Google 日历同步失败：$e',
-        pendingUploadCount: pendingGoogleSyncDates.length,
-      );
-      _reportSyncResult(
-        SyncModule.googleCalendar,
-        result,
-        scope: _googleSyncScope,
-        source: 'Google 日历',
-      );
-      _reporter.addStatus('同步失败，请稍后重试');
-      return result;
-    } finally {
-      _isSyncing = false;
-      Future.delayed(const Duration(seconds: 3), () {
-        _reporter.addStatus("IDLE");
-      });
-    }
-  }
 
   // 移除指定时间块的事件
   /// 返回是否真的清掉了一格：只读 / 被阻塞 / 空格位都返回 false，
@@ -5502,238 +5086,9 @@ class TimeProvider
     return true;
   }
 
-  Future<void> _dismissCalendarImportAt(int index, {DateTime? date}) async {
-    if (!_isScheduleReady || _scheduleOverwriteCleanupInProgress) return;
-    final targetDate = date ?? _currentDate;
-    final dateKey = _getDateKey(targetDate);
-    final daySlots = slotsForDate(targetDate);
-
-    final label = daySlots[index].label ?? '';
-    int start = index;
-    while (start > 0 &&
-        daySlots[start - 1].isFromCalendar &&
-        daySlots[start - 1].label == label) {
-      start--;
-    }
-    int end = index + 1;
-    while (end < daySlots.length &&
-        daySlots[end].isFromCalendar &&
-        daySlots[end].label == label) {
-      end++;
-    }
-
-    final rangeStart = _slotIndexToDateTime(start, targetDate);
-    final rangeEnd = _slotIndexToDateTime(end, targetDate);
-    final eventId = daySlots[index].calendarEventId;
-    for (int i = 0; i < daySlots.length; i++) {
-      final sameEvent = eventId != null &&
-          eventId.isNotEmpty &&
-          daySlots[i].calendarEventId == eventId;
-      final inRange = i >= start &&
-          i < end &&
-          daySlots[i].isFromCalendar &&
-          daySlots[i].label == label;
-      if (sameEvent || inRange) {
-        _editor.clearSlotAt(daySlots, i, markDeleted: true);
-      }
-    }
-
-    _markSlotsDirty(dateKey); // 标记当前日期为脏
-    _calendarDirty = true; // 忽略列表也变了
-    _stats.invalidateTargetDate(dateKey); // 失效该日期的缓存
-    if (!_isDisposed) {
-      notifyListeners();
-    }
-
-    // Publish the tombstone immediately so callers see a synchronous local
-    // deletion.  The network deletion and any ignore marker are persisted in
-    // the continuation below.
-    final initialSave = _saveData();
-    var resolvedEventId = eventId;
-    if (resolvedEventId == null || resolvedEventId.isEmpty) {
-      resolvedEventId = await _resolveGoogleEventId(
-        label,
-        rangeStart,
-        rangeEnd,
-        targetDate,
-      );
-    }
-    if (_isDisposed ||
-        _initializationFailed ||
-        _scheduleOverwriteJournalCleanupPending) {
-      return;
-    }
-
-    var needsSecondSave = false;
-    if (resolvedEventId != null && resolvedEventId.isNotEmpty) {
-      final deleted = await GoogleCalendarService.deleteExternalEvent(
-        resolvedEventId,
-      );
-      if (_isDisposed ||
-          _initializationFailed ||
-          _scheduleOverwriteJournalCleanupPending) {
-        return;
-      }
-      if (!deleted) {
-        _ignoredCalendarImports
-            .putIfAbsent(dateKey, () => {})
-            .add(resolvedEventId);
-        needsSecondSave = true;
-        _reporter.addStatus("删除 Google 日历事件失败");
-      }
-    } else {
-      _ignoredCalendarImports.putIfAbsent(dateKey, () => {}).add(
-            _calendarBlockFingerprint(label, rangeStart, rangeEnd),
-          );
-      needsSecondSave = true;
-    }
-
-    final saved = await initialSave;
-    if (!saved ||
-        _isDisposed ||
-        _initializationFailed ||
-        _scheduleOverwriteJournalCleanupPending) {
-      return;
-    }
-    if (needsSecondSave) {
-      final ignoredSaved = await _saveData();
-      if (!ignoredSaved || _isDisposed) return;
-      notifyListeners();
-    }
-  }
-
-  Future<String?> _resolveGoogleEventId(String title, DateTime rangeStart,
-      DateTime rangeEnd, DateTime targetDate) async {
-    if (!_isScheduleReady || _scheduleOverwriteCleanupInProgress) return null;
-    final blocks = await GoogleCalendarService.fetchExternalEvents(targetDate);
-    if (blocks == null ||
-        _isDisposed ||
-        _initializationFailed ||
-        _scheduleOverwriteJournalCleanupPending) {
-      return null;
-    }
-
-    for (final block in blocks) {
-      if (block.title != title) continue;
-      if (block.eventId == null || block.eventId!.isEmpty) continue;
-      if (block.start.isAtSameMomentAs(rangeStart) &&
-          block.end.isAtSameMomentAs(rangeEnd)) {
-        return block.eventId;
-      }
-      if (!block.end.isAfter(rangeStart) || !block.start.isBefore(rangeEnd)) {
-        continue;
-      }
-      return block.eventId;
-    }
-    return null;
-  }
-
-  String _calendarBlockFingerprint(String title, DateTime start, DateTime end) {
-    return 'fp:$title|${start.millisecondsSinceEpoch}|${end.millisecondsSinceEpoch}';
-  }
-
-  bool _isCalendarBlockIgnored(String dateKey, CalendarBlock block) {
-    final ignored = _ignoredCalendarImports[dateKey];
-    if (ignored == null || ignored.isEmpty) return false;
-    if (block.eventId != null &&
-        block.eventId!.isNotEmpty &&
-        ignored.contains(block.eventId)) {
-      return true;
-    }
-    return ignored.contains(_calendarBlockFingerprint(
-      block.title,
-      block.start,
-      block.end,
-    ));
-  }
-
-  DateTime _slotIndexToDateTime(int index, [DateTime? date]) {
-    final d = date ?? _currentDate;
-    return DateTime(d.year, d.month, d.day, index ~/ 6, (index % 6) * 10);
-  }
 
   // --- Google 日历下拉 ---
 
-  Future<void> pullGoogleCalendarForCurrentDate() async {
-    if (!_isInitialLoadFinished ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled ||
-        !googleCalendarSyncEnabled) {
-      return;
-    }
-    await pullGoogleCalendarForDate(_currentDate);
-  }
-
-  /// 从 Google 拉取外部会议并合并到指定日期；未登录 Google 时返回 false
-  Future<bool> pullGoogleCalendarForDate(DateTime date,
-      {bool notify = true, int? syncGeneration}) async {
-    if (!_isInitialLoadFinished ||
-        !_scheduleUserLoadFinished ||
-        _initializationFailed ||
-        _isDisposed ||
-        _scheduleOverwriteJournalCleanupPending ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled ||
-        !googleCalendarSyncEnabled) {
-      return false;
-    }
-    if (syncGeneration != null && syncGeneration != _googleSyncGeneration) {
-      return false;
-    }
-    if (!_isGoogleCalendarSignedIn) return false;
-    if (_scheduleIdentityMutationInProgress ||
-        _scheduleOverwriteInProgress ||
-        _remoteViewTransitionInProgress ||
-        _remoteViewEnabled) {
-      return false;
-    }
-
-    _googleCalendarPullsInProgress++;
-    try {
-      final pullGoogleDay = _scheduleSyncDependencies.pullGoogleDay ??
-          GoogleCalendarService.fetchExternalEvents;
-      final blocks = await pullGoogleDay(date);
-      if (blocks == null ||
-          _isDisposed ||
-          _initializationFailed ||
-          _scheduleIdentityMutationInProgress ||
-          _scheduleOverwriteJournalCleanupPending ||
-          _remoteViewTransitionInProgress ||
-          _remoteViewEnabled ||
-          (syncGeneration != null && syncGeneration != _googleSyncGeneration) ||
-          _scheduleOverwriteInProgress) {
-        return false;
-      }
-      final dateKey = _getDateKey(date);
-      mergeCalendarBlocksIntoDay(
-        slots: _days.ensure(dateKey),
-        blocks: blocks,
-        day: date,
-        isIgnored: (block) => _isCalendarBlockIgnored(dateKey, block),
-      );
-      _markSlotsDirty(dateKey);
-      _stats.invalidateTargetDate(dateKey); // 失效该日期的缓存
-      final saved = await _saveData();
-      if (_isDisposed ||
-          _initializationFailed ||
-          _scheduleIdentityMutationInProgress ||
-          _scheduleOverwriteJournalCleanupPending ||
-          _remoteViewTransitionInProgress ||
-          _remoteViewEnabled ||
-          (syncGeneration != null && syncGeneration != _googleSyncGeneration) ||
-          _scheduleOverwriteInProgress ||
-          !saved) {
-        return false;
-      }
-      if (notify) notifyListeners();
-      return true;
-    } finally {
-      _googleCalendarPullsInProgress--;
-    }
-  }
 
   // --- 日程模板 ---
 
