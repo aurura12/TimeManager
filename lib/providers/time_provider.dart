@@ -724,7 +724,7 @@ class TimeProvider
     String dateKey, {
     required String userCode,
   }) =>
-      _giteeOverwrite.pullScheduleDay(token, dateKey, userCode: userCode);
+      _giteeOverwrite.dayPull.pullScheduleDay(token, dateKey, userCode: userCode);
 
   Future<bool> pullScheduleFromGitee({
     String? userCode,
@@ -733,7 +733,7 @@ class TimeProvider
     bool allowRemoteViewTransition = false,
     bool showProgress = true,
   }) =>
-      _giteeOverwrite.pullScheduleFromGitee(
+      _giteeOverwrite.dayPull.pullScheduleFromGitee(
         userCode: userCode,
         date: date,
         requestRevision: requestRevision,

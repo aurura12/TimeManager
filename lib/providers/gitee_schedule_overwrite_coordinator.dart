@@ -129,6 +129,9 @@ class GiteeScheduleOverwriteCoordinator {
   final ScheduleSyncDependencies dependencies;
   final ScheduleOverwriteTransaction journal;
 
+  late final ScheduleDayPullCoordinator dayPull =
+      ScheduleDayPullCoordinator(owner: this);
+
   bool overwriteInProgress = false;
   String? lastFailure;
   int mergePullsInProgress = 0;
@@ -450,6 +453,17 @@ class GiteeScheduleOverwriteCoordinator {
     }
   }
 
+}
+
+/// 单日 / 增量日程拉取：只负责拉取、合并与缓存，不参与覆盖事务。
+///
+/// 共享覆盖事务的互斥标记（overwriteInProgress / mergePullsInProgress /
+/// pullRevision），因此持有覆盖协调器的引用，而不是复制一份状态。
+class ScheduleDayPullCoordinator {
+  ScheduleDayPullCoordinator({required this.owner});
+
+  final GiteeScheduleOverwriteCoordinator owner;
+
   /// 拉取单日日程并与本地双向合并，返回是否成功。
   ///
   /// `changed` 表示本地内容是否真的被改动；`sha` 是正文实际对应的远端版本。
@@ -458,33 +472,33 @@ class GiteeScheduleOverwriteCoordinator {
     String dateKey, {
     required String userCode,
   }) async {
-    final existing = days[dateKey];
+    final existing = owner.days[dateKey];
     final localEntries = existing == null
         ? const <Map<String, dynamic>>[]
         : ScheduleDayStore.encodeDay(existing);
     final result = await pullScheduleDayInto(
-      dependencies: dependencies,
+      dependencies: owner.dependencies,
       token: token,
       dateKey: dateKey,
       userCode: userCode,
       localEntries: localEntries,
-      canContinue: () => effects.canContinueRemoteView(userCode),
+      canContinue: () => owner.effects.canContinueRemoteView(userCode),
     );
     switch (result.failure) {
       case ScheduleDayPullFailure.cancelled:
         return (success: false, changed: false, sha: null);
       case ScheduleDayPullFailure.notFound:
-        log.warning('日程拉取无数据：$dateKey', source: 'schedule_sync');
+        owner.log.warning('日程拉取无数据：$dateKey', source: 'schedule_sync');
         return (success: false, changed: false, sha: null);
       case ScheduleDayPullFailure.requestFailed:
-        log.warning(
+        owner.log.warning(
           '日程拉取失败：$dateKey${result.error == null ? '' : '，${result.error}'}',
           source: 'schedule_sync',
         );
         return (success: false, changed: false, sha: null);
       case ScheduleDayPullFailure.invalidRemote:
         // 远端含非法记录（如 l:null 空标签）：拒绝应用到本地，单日失败不中断整体。
-        log.warning(
+        owner.log.warning(
           '日程拉取拒绝：$dateKey 远端数据异常：${result.error}',
           source: 'schedule_sync',
         );
@@ -494,16 +508,16 @@ class GiteeScheduleOverwriteCoordinator {
     }
 
     // 拉取成功后才建当天槽位表，失败时不在内存里留下空日期。
-    final daySlots = days.ensure(dateKey);
+    final daySlots = owner.days.ensure(dateKey);
     ScheduleDayStore.applyEntries(daySlots, result.mergedEntries);
     // 远端只是重新提交了等价内容时：不标脏、不落盘、不通知、不写日志。
     if (!result.changed) {
       return (success: true, changed: false, sha: result.sha);
     }
-    effects.markSlotsDirty(dateKey);
-    effects.invalidateTargetDate(dateKey);
-    effects.markFeishuPending(dateKey);
-    log.info(
+    owner.effects.markSlotsDirty(dateKey);
+    owner.effects.invalidateTargetDate(dateKey);
+    owner.effects.markFeishuPending(dateKey);
+    owner.log.info(
       '日程拉取成功：$dateKey（远端 ${result.remoteEntryCount} 条，合并后 ${result.mergedEntries.length} 条）',
       source: 'schedule_sync',
     );
@@ -517,121 +531,121 @@ class GiteeScheduleOverwriteCoordinator {
     bool allowRemoteViewTransition = false,
     bool showProgress = true,
   }) async {
-    if (!effects.initialLoadFinished() ||
-        !effects.scheduleUserLoadFinished() ||
-        effects.initializationFailed() ||
-        effects.isDisposed() ||
-        effects.identityMutationInProgress() ||
-        effects.overwriteJournalCleanupPending() ||
+    if (!owner.effects.initialLoadFinished() ||
+        !owner.effects.scheduleUserLoadFinished() ||
+        owner.effects.initializationFailed() ||
+        owner.effects.isDisposed() ||
+        owner.effects.identityMutationInProgress() ||
+        owner.effects.overwriteJournalCleanupPending() ||
         // 后台轮询正在读写槽位/落盘时不能并发进入，否则会重复请求、
         // 交错保存、重复通知。轮询结束后会补一次切日拉取。
-        effects.scheduleSyncChecking() ||
-        ((effects.remoteViewTransitionInProgress() ||
-                effects.remoteViewEnabled()) &&
+        owner.effects.scheduleSyncChecking() ||
+        ((owner.effects.remoteViewTransitionInProgress() ||
+                owner.effects.remoteViewEnabled()) &&
             !allowRemoteViewTransition)) {
       return false;
     }
-    if (overwriteInProgress) return false;
-    if (!effects.hasSelectedScheduleUser()) {
-      reporter.addScheduleStatus('请先选择身份');
+    if (owner.overwriteInProgress) return false;
+    if (!owner.effects.hasSelectedScheduleUser()) {
+      owner.reporter.addScheduleStatus('请先选择身份');
       return false;
     }
-    final dateKey = effects.currentDateKey(date);
-    final code = userCode ?? effects.scheduleUserCode();
-    final selectedUserCode = effects.scheduleUserCode();
-    mergePullsInProgress++;
-    log.info('日程拉取开始：$dateKey（身份 $code）', source: 'schedule_sync');
+    final dateKey = owner.effects.currentDateKey(date);
+    final code = userCode ?? owner.effects.scheduleUserCode();
+    final selectedUserCode = owner.effects.scheduleUserCode();
+    owner.mergePullsInProgress++;
+    owner.log.info('日程拉取开始：$dateKey（身份 $code）', source: 'schedule_sync');
     if (showProgress) {
-      reporter.startProgress('正在拉取日程 $dateKey', total: 1);
+      owner.reporter.startProgress('正在拉取日程 $dateKey', total: 1);
     }
     try {
-      final token = await dependencies.loadToken();
-      if (!effects.canContinueRemoteView(
+      final token = await owner.dependencies.loadToken();
+      if (!owner.effects.canContinueRemoteView(
             selectedUserCode,
             allowRemoteViewTransition: allowRemoteViewTransition,
           ) ||
-          overwriteInProgress ||
+          owner.overwriteInProgress ||
           token == null ||
           token.isEmpty) {
-        reporter.addScheduleStatus('未配置同步 Token');
-        log.warning('日程拉取未开始：未配置同步 Token', source: 'schedule_sync');
+        owner.reporter.addScheduleStatus('未配置同步 Token');
+        owner.log.warning('日程拉取未开始：未配置同步 Token', source: 'schedule_sync');
         if (showProgress) {
-          reporter.failProgress('拉取失败：未配置同步 Token');
+          owner.reporter.failProgress('拉取失败：未配置同步 Token');
         }
         return false;
       }
-      reporter.addScheduleStatus('拉取中...');
+      owner.reporter.addScheduleStatus('拉取中...');
       if (showProgress) {
-        reporter.setProgress(
+        owner.reporter.setProgress(
           message: '正在拉取日程 $dateKey',
           completed: 0,
           total: 1,
         );
       }
-      final result = await dependencies.pullDay(
+      final result = await owner.dependencies.pullDay(
         token: token,
         dateKey: dateKey,
         userCode: code,
       );
-      if (!effects.canContinueRemoteView(
+      if (!owner.effects.canContinueRemoteView(
             selectedUserCode,
             allowRemoteViewTransition: allowRemoteViewTransition,
           ) ||
-          overwriteInProgress) {
+          owner.overwriteInProgress) {
         return false;
       }
       if (result.notFound) {
-        reporter.addScheduleStatus('远端无数据');
-        log.warning('日程拉取无数据：$dateKey', source: 'schedule_sync');
+        owner.reporter.addScheduleStatus('远端无数据');
+        owner.log.warning('日程拉取无数据：$dateKey', source: 'schedule_sync');
         if (showProgress) {
-          reporter.finishProgress(
+          owner.reporter.finishProgress(
             '远端无数据：$dateKey',
             completed: 1,
             total: 1,
           );
         }
         unawaited(Future.delayed(const Duration(seconds: 3), () {
-          reporter.addScheduleStatus('');
+          owner.reporter.addScheduleStatus('');
         }));
         if (allowRemoteViewTransition &&
-            (requestRevision == null || requestRevision == pullRevision)) {
+            (requestRevision == null || requestRevision == owner.pullRevision)) {
           // 远端这天没有文件：缓存空条目，避免下次切换重复拉空日期。
-          effects.storeRemoteViewCache(code, dateKey, const []);
+          owner.effects.storeRemoteViewCache(code, dateKey, const []);
         }
         return false;
       }
       if (!result.success || result.content == null) {
         final message = result.error ?? '拉取失败';
-        reporter.addScheduleStatus(message);
-        log.warning('日程拉取失败：$dateKey，$message', source: 'schedule_sync');
+        owner.reporter.addScheduleStatus(message);
+        owner.log.warning('日程拉取失败：$dateKey，$message', source: 'schedule_sync');
         if (showProgress) {
-          reporter.failProgress('拉取失败：$message', completed: 0, total: 1);
+          owner.reporter.failProgress('拉取失败：$message', completed: 0, total: 1);
         }
         return false;
       }
-      if (requestRevision != null && requestRevision != pullRevision) {
+      if (requestRevision != null && requestRevision != owner.pullRevision) {
         return false;
       }
 
-      if (effects.initializationFailed() ||
-          effects.overwriteJournalCleanupPending()) {
+      if (owner.effects.initializationFailed() ||
+          owner.effects.overwriteJournalCleanupPending()) {
         return false;
       }
       final remote = parseScheduleContent(result.content);
       if (!remote.isValid) {
         // 远端含非法记录（如 l:null 空标签）：拒绝合并/应用，本地保持原状。
         final message = '远端日程数据异常（$dateKey）：${remote.error}';
-        reporter.addScheduleStatus(message);
-        log.warning(
+        owner.reporter.addScheduleStatus(message);
+        owner.log.warning(
           '日程拉取拒绝：$dateKey 远端数据异常：${remote.error}',
           source: 'schedule_sync',
         );
         if (showProgress) {
-          reporter.failProgress('拉取失败：$message', completed: 0, total: 1);
+          owner.reporter.failProgress('拉取失败：$message', completed: 0, total: 1);
         }
         return false;
       }
-      final daySlots = days.ensure(dateKey);
+      final daySlots = owner.days.ensure(dateKey);
       final localEntries = ScheduleDayStore.encodeDay(daySlots);
       final merged = mergeScheduleSlots(
         localEntries: localEntries,
@@ -639,10 +653,10 @@ class GiteeScheduleOverwriteCoordinator {
       );
       final localChanged = !scheduleSlotsEquivalent(merged, localEntries);
       ScheduleDayStore.applyEntries(daySlots, merged);
-      effects.markAllSlotsDirty();
-      if (!effects.remoteViewEnabled()) {
-        final saved = await effects.saveData();
-        if (!effects.canContinueRemoteView(
+      owner.effects.markAllSlotsDirty();
+      if (!owner.effects.remoteViewEnabled()) {
+        final saved = await owner.effects.saveData();
+        if (!owner.effects.canContinueRemoteView(
               selectedUserCode,
               allowRemoteViewTransition: allowRemoteViewTransition,
             ) ||
@@ -650,7 +664,7 @@ class GiteeScheduleOverwriteCoordinator {
           return false;
         }
       }
-      if (!effects.canContinueRemoteView(
+      if (!owner.effects.canContinueRemoteView(
         selectedUserCode,
         allowRemoteViewTransition: allowRemoteViewTransition,
       )) {
@@ -658,43 +672,43 @@ class GiteeScheduleOverwriteCoordinator {
       }
       if (allowRemoteViewTransition) {
         // 只缓存校验过的远端原始条目（不是 merged），供远程视图下次切换秒显。
-        effects.storeRemoteViewCache(code, dateKey, remote.slots);
+        owner.effects.storeRemoteViewCache(code, dateKey, remote.slots);
       }
       if (localChanged &&
           !allowRemoteViewTransition &&
           code == selectedUserCode) {
         // 远端（另一台设备）真的改动了这一天：补推一次飞书，避免镜像长期落后。
-        effects.markFeishuPending(dateKey);
+        owner.effects.markFeishuPending(dateKey);
       }
-      effects.notify();
-      reporter.addScheduleStatus('已同步');
-      log.info(
+      owner.effects.notify();
+      owner.reporter.addScheduleStatus('已同步');
+      owner.log.info(
         '日程拉取成功：$dateKey（远端 ${remote.slots.length} 条，合并后 ${merged.length} 条）',
         source: 'schedule_sync',
       );
       if (showProgress) {
-        reporter.finishProgress(
+        owner.reporter.finishProgress(
           '日程拉取完成：$dateKey',
           completed: 1,
           total: 1,
         );
       }
       unawaited(Future.delayed(const Duration(seconds: 3), () {
-        reporter.addScheduleStatus('');
+        owner.reporter.addScheduleStatus('');
       }));
       return true;
     } catch (e, stackTrace) {
-      reporter.addScheduleStatus('拉取失败: $e');
+      owner.reporter.addScheduleStatus('拉取失败: $e');
       if (showProgress) {
-        reporter.failProgress('拉取失败：$e', completed: 0, total: 1);
+        owner.reporter.failProgress('拉取失败：$e', completed: 0, total: 1);
       }
-      effects.reportError('日程拉取失败', e, stackTrace);
+      owner.effects.reportError('日程拉取失败', e, stackTrace);
       return false;
     } finally {
-      if (showProgress && reporter.isProgressRunning) {
-        reporter.failProgress('日程拉取已取消', completed: 0, total: 1);
+      if (showProgress && owner.reporter.isProgressRunning) {
+        owner.reporter.failProgress('日程拉取已取消', completed: 0, total: 1);
       }
-      mergePullsInProgress--;
+      owner.mergePullsInProgress--;
     }
   }
 }

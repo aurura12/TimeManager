@@ -430,18 +430,26 @@ void main() {
       isNot(contains('Future<bool> overwriteAllSchedulesFromGitee() async {')),
       reason: '覆盖拉取事务应留在 GiteeScheduleOverwriteCoordinator',
     );
-    expect(facade, contains('_giteeOverwrite.pullScheduleFromGitee'));
+    expect(facade, contains('_giteeOverwrite.dayPull.pullScheduleFromGitee'));
     expect(facade, contains('GiteeScheduleOverwriteCoordinator'));
 
     final coordinator = File(
       'lib/providers/gitee_schedule_overwrite_coordinator.dart',
     ).readAsStringSync();
     expect(coordinator, contains('overwriteAllSchedulesFromGitee'));
+    expect(coordinator, contains('class ScheduleDayPullCoordinator'));
+    expect(coordinator, contains('pullScheduleDay'));
     expect(
       coordinator,
       isNot(contains('time_provider.dart')),
       reason: '协调器不得反向依赖门面',
     );
+    // 覆盖事务不再包含单日拉取实现。
+    final overwriteClass = coordinator.substring(
+      0,
+      coordinator.indexOf('class ScheduleDayPullCoordinator'),
+    );
+    expect(overwriteClass, isNot(contains('Future<bool> pullScheduleFromGitee(')));
   });
 
   test('远程视图拆成缓存与切换协调器，门面只转发', () {
