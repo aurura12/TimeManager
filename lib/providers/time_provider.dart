@@ -51,6 +51,7 @@ import '../services/schedule_overwrite_transaction.dart';
 import '../services/local_store.dart';
 import '../services/schedule_save_writer.dart';
 import '../services/schedule_save_plan.dart';
+import '../services/schedule_save_tracker.dart';
 import '../services/preference_decoder.dart';
 import '../services/schedule_day_store.dart';
 import '../services/schedule_editor.dart';
@@ -1466,13 +1467,24 @@ class TimeProvider
   int _categoriesRevision = 0;
   int get categoriesRevision => _categoriesRevision;
   int get templatesRevision => _templatesRevision;
-  int _slotsRevision = 0;
+  /// 保存脏标记统一由记账对象持有，下面保留原字段名做桥接。
+  late final ScheduleSaveTracker _saveTracker = ScheduleSaveTracker(
+    categories: _categoryState,
+    targets: _targetState,
+    templates: _templateState,
+  );
+
+  int get _slotsRevision => _saveTracker.slotsRevision;
+  set _slotsRevision(int value) => _saveTracker.slotsRevision = value;
   @override
   int get slotsRevision => _slotsRevision;
-  final Set<String> _slotsDirty = {}; // 变化的日期 key
-  bool _allSlotsDirty = false; // 全量脏标记（用于 _propagateLabelRename 等场景）
-  bool _calendarDirty = false;
-  bool _syncDirty = false;
+  Set<String> get _slotsDirty => _saveTracker.slotDates;
+  bool get _allSlotsDirty => _saveTracker.allSlotsDirty;
+  set _allSlotsDirty(bool value) => _saveTracker.allSlotsDirty = value;
+  bool get _calendarDirty => _saveTracker.calendarDirty;
+  set _calendarDirty(bool value) => _saveTracker.calendarDirty = value;
+  bool get _syncDirty => _saveTracker.syncDirty;
+  set _syncDirty(bool value) => _saveTracker.syncDirty = value;
 
   // --- 目标统计 ---
   late final TargetStatsService _targetStats = TargetStatsService(
@@ -7516,20 +7528,12 @@ class TimeProvider
     if (!_isScheduleReady || !canPersist()) return false;
 
     // 先拍下各域的脏标记：写入期间产生的新编辑要保留给下一次保存。
-    final categoriesDirtyAtStart = _categoriesDirty;
-    final targetsDirtyAtStart = _targetsDirty;
-    final allSlotsDirtyAtStart = _allSlotsDirty;
-    final dirtyDatesAtStart = Set<String>.from(_slotsDirty);
-    final slotsRevisionAtStart = _slotsRevision;
-    final templatesDirtyAtStart = _templatesDirty;
-    final calendarDirtyAtStart = _calendarDirty;
-    final syncDirtyAtStart = _syncDirty;
-    final expandDirtyAtStart = _categoryExpandDirty;
+    final dirty = _saveTracker.capture();
 
     final plan = ScheduleSavePlan(
       // 1. 分类（含删除墓碑与文档时间戳）
       categories: CategorySaveInput(
-        dirty: categoriesDirtyAtStart,
+        dirty: dirty.categories,
         categories: _categories,
         deletedCategories: _deletedCategories,
         deletedRelations: _deletedRelations,
@@ -7537,30 +7541,30 @@ class TimeProvider
       ),
       // 2. 目标（含删除墓碑与文档时间戳）
       targets: TargetSaveInput(
-        dirty: targetsDirtyAtStart,
+        dirty: dirty.targets,
         targets: _targets,
         deletedTargets: _deletedTargets,
         docUpdatedAt: _targetsDocUpdatedAt,
       ),
       // 3. 时间块：全量或按脏日期增量，大 JSON 编码放后台 isolate
       slots: SlotsSaveInput(
-        allDirty: allSlotsDirtyAtStart,
-        dirtyDates: dirtyDatesAtStart,
+        allDirty: dirty.allSlotsDirty,
+        dirtyDates: dirty.slotDates,
         days: _days,
       ),
       // 4. 日程模板
       templates: TemplateSaveInput(
-        dirty: templatesDirtyAtStart,
+        dirty: dirty.templates,
         templates: _templates,
       ),
       // 5. 已忽略的 Google 日历导入
       calendarImports: CalendarImportSaveInput(
-        dirty: calendarDirtyAtStart,
+        dirty: dirty.calendar,
         ignoredImports: _ignoredCalendarImports,
       ),
       // 6. 待同步日期与身份归属
       syncQueue: SyncQueueSaveInput(
-        dirty: syncDirtyAtStart,
+        dirty: dirty.sync,
         giteeDates: pendingGiteeSyncDates,
         googleDates: pendingGoogleSyncDates,
         allDates: _pendingSyncState.allDates,
@@ -7568,7 +7572,7 @@ class TimeProvider
       ),
       // 7. 分类展开状态（体积小，但只在变化时写）
       expandStates: ExpandStateSaveInput(
-        dirty: expandDirtyAtStart,
+        dirty: dirty.expand,
         states: _categoryExpandStates,
       ),
     );
@@ -7581,41 +7585,14 @@ class TimeProvider
     );
     if (!report.success) return false;
 
-    if (report.completedSection(ScheduleSaveSection.categories) &&
-        _saveRequestRevision == requestRevision) {
-      _categoriesDirty = false;
-    }
-    if (report.completedSection(ScheduleSaveSection.targets) &&
-        _saveRequestRevision == requestRevision) {
-      _targetsDirty = false;
-    }
+    _saveTracker.applyReport(
+      report,
+      dirty,
+      requestStillCurrent: _saveRequestRevision == requestRevision,
+    );
+
     final slotsChanged = report.completedSection(ScheduleSaveSection.slots);
-    if (slotsChanged &&
-        _saveRequestRevision == requestRevision &&
-        _slotsRevision == slotsRevisionAtStart) {
-      if (allSlotsDirtyAtStart) {
-        _allSlotsDirty = false;
-        _slotsDirty.clear();
-      } else {
-        _slotsDirty.removeAll(dirtyDatesAtStart);
-      }
-    }
-    if (report.completedSection(ScheduleSaveSection.templates) &&
-        _saveRequestRevision == requestRevision) {
-      _templatesDirty = false;
-    }
-    if (report.completedSection(ScheduleSaveSection.calendar) &&
-        _saveRequestRevision == requestRevision) {
-      _calendarDirty = false;
-    }
-    if (report.completedSection(ScheduleSaveSection.sync) &&
-        _saveRequestRevision == requestRevision) {
-      _syncDirty = false;
-    }
     final expandChanged = report.completedSection(ScheduleSaveSection.expand);
-    if (expandChanged && _saveRequestRevision == requestRevision) {
-      _categoryExpandDirty = false;
-    }
 
     // 小组件只在 slots 或展开状态实际变化时刷新，
     // 避免每次保存（含无变化调用）都走平台通道
@@ -7627,11 +7604,6 @@ class TimeProvider
     return true;
   }
 
-  /// A committed overwrite journal is a pending cleanup transaction.  Normal
-  /// saves must not overwrite its `after` snapshot: doing so would make the
-  /// next startup unable to tell whether the committed data is recoverable.
-  /// Retry cleanup first, and leave the whole save untouched if it is still
-  /// ambiguous.
   /// 覆盖写入走同一条 [_ongoingSave] 链；失败的候选不能部分保留，
   /// 由事务服务整组恢复旧快照。
   Future<bool> _saveScheduleSnapshot(_ScheduleSaveSnapshot snapshot) async {
