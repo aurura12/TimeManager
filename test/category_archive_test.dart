@@ -89,7 +89,7 @@ void main() {
     provider.categoryActions.setCategoryArchived(exam.id, true);
 
     final now = DateTime.now();
-    final stats = provider.getStatisticsWithTemporaryGrouped(
+    final stats = provider.statistics.getStatisticsWithTemporaryGrouped(
       DateTime(now.year, now.month, now.day),
       now,
     );

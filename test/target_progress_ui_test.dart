@@ -413,8 +413,9 @@ void main() {
             home: Scaffold(
                 body: Builder(
                     builder: (context) => TextButton(
-                        onPressed: () => showTargetDayDetails(context, provider,
-                            provider.targetById(target.id)!, today),
+                        onPressed: () => showTargetDayDetails(
+                            context, provider.targetStats,
+                            provider.targetStats.targetById(target.id)!, today),
                         child: const Text('明细')))))));
     await tester.tap(find.text('明细'));
     await tester.pumpAndSettle();

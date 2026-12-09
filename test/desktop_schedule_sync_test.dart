@@ -193,7 +193,7 @@ void main() {
 
     provider.targetActions.reorderTargets(0, 2);
 
-    expect(provider.targets.map((target) => target.name), ['B', 'C', 'A', 'D']);
+    expect(provider.targetStats.targets.map((target) => target.name), ['B', 'C', 'A', 'D']);
   });
 
   test('edits to multiple desktop dates all trigger schedule sync attempts',

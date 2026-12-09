@@ -155,7 +155,7 @@ void main() {
     await _waitUntil(() => provider.categories.any((category) =>
         category.id == old.id && !category.subCategories.contains('阅读')));
     expect(
-      provider.deletedEventRelations.any((relation) =>
+      provider.eventHistory.deletedEventRelations.any((relation) =>
           relation.categoryId == old.id &&
           relation.parentName == '学习' &&
           relation.eventName == '阅读'),
@@ -202,8 +202,8 @@ void main() {
     await _waitUntil(
         () => provider.categories.any((item) => item.id == 'study'));
     expect(
-        provider.getParentStatistics(date, date)['已删除'], closeTo(1 / 6, 1e-9));
-    final history = provider.getEventHistory('已删除', 0);
+        provider.statistics.getParentStatistics(date, date)['已删除'], closeTo(1 / 6, 1e-9));
+    final history = provider.eventHistory.getEventHistory('已删除', 0);
     final item = history.values.expand((items) => items).single;
     expect(item.label, '阅读');
     expect(item.parentName, '学习');

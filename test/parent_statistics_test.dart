@@ -121,7 +121,7 @@ void main() {
         {4}, Category(name: TimeProvider.temporaryCategoryName, color: Colors.grey),
         date: yesterday);
 
-    final stats = provider.getParentStatistics(yesterday, yesterday);
+    final stats = provider.statistics.getParentStatistics(yesterday, yesterday);
 
     // 每个槽位 1/6 小时：做饭+打扫 → 家庭 = 1/3；娱乐 = 1/6；随口记录+临时 = 1/3
     expect(stats['家庭'], closeTo(1 / 3, 1e-9));
@@ -190,7 +190,7 @@ void main() {
         date: yesterday);
 
     final history =
-        provider.getEventHistory(TimeProvider.temporaryCategoryName, 3);
+        provider.eventHistory.getEventHistory(TimeProvider.temporaryCategoryName, 3);
 
     final ranges = history['${yesterday.month}月${yesterday.day}日'];
     expect(ranges, isNotNull, reason: '临时事件所在日期应出现在明细中');
@@ -219,13 +219,13 @@ void main() {
     final index = provider.categories.indexWhere((cat) => cat.name == '项目');
     provider.categoryActions.deleteCategory(index);
 
-    final stats = provider.getParentStatistics(yesterday, yesterday);
+    final stats = provider.statistics.getParentStatistics(yesterday, yesterday);
     expect(stats[TimeProvider.deletedCategoryName], closeTo(1 / 3, 1e-9));
     expect(stats.containsKey(TimeProvider.temporaryCategoryName), isFalse);
     expect(stats.length, 1);
 
     final history =
-        provider.getEventHistory(TimeProvider.deletedCategoryName, 3);
+        provider.eventHistory.getEventHistory(TimeProvider.deletedCategoryName, 3);
     final ranges = history['${yesterday.month}月${yesterday.day}日'];
     expect(ranges, isNotNull);
     expect(ranges!.map((range) => range.label), containsAll(['项目', '开发']));
@@ -261,12 +261,12 @@ void main() {
       category.copyWith(subCategories: ['会议']),
     );
 
-    final stats = provider.getParentStatistics(yesterday, yesterday);
+    final stats = provider.statistics.getParentStatistics(yesterday, yesterday);
     expect(stats[TimeProvider.deletedCategoryName], closeTo(1 / 6, 1e-9));
     expect(stats.containsKey(TimeProvider.temporaryCategoryName), isFalse);
 
     final history =
-        provider.getEventHistory(TimeProvider.deletedCategoryName, 3);
+        provider.eventHistory.getEventHistory(TimeProvider.deletedCategoryName, 3);
     final ranges = history['${yesterday.month}月${yesterday.day}日'];
     expect(ranges, isNotNull);
     expect(ranges, hasLength(1));
@@ -297,18 +297,18 @@ void main() {
         provider.categories.indexWhere((cat) => cat.name == '项目'));
 
     final grouped =
-        provider.getStatisticsWithTemporaryGrouped(yesterday, yesterday);
-    final separate = provider.getStatisticsWithTemporaryGrouped(
+        provider.statistics.getStatisticsWithTemporaryGrouped(yesterday, yesterday);
+    final separate = provider.statistics.getStatisticsWithTemporaryGrouped(
       yesterday,
       yesterday,
       groupDeleted: false,
     );
-    final hidden = provider.getStatisticsWithTemporaryGrouped(
+    final hidden = provider.statistics.getStatisticsWithTemporaryGrouped(
       yesterday,
       yesterday,
       includeDeleted: false,
     );
-    final parentHidden = provider.getParentStatistics(
+    final parentHidden = provider.statistics.getParentStatistics(
       yesterday,
       yesterday,
       includeDeleted: false,
@@ -340,7 +340,7 @@ void main() {
     provider.scheduleActions.assignCategoryToSlots(
         {1}, Category(name: '临时拜访', color: Colors.grey), date: yesterday);
 
-    final stats = provider.getStatisticsWithTemporaryGrouped(yesterday, yesterday);
+    final stats = provider.statistics.getStatisticsWithTemporaryGrouped(yesterday, yesterday);
 
     expect(stats['会议'], closeTo(1 / 6, 1e-9));
     expect(stats[TimeProvider.temporaryCategoryName], closeTo(1 / 6, 1e-9));

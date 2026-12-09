@@ -272,7 +272,7 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('请输入大于 0 的时长'), findsOneWidget);
-    expect(provider.targetById('duration')!.durationHours, 6);
+    expect(provider.targetStats.targetById('duration')!.durationHours, 6);
     await tester.enterText(
         find.byKey(const ValueKey('target_duration')), '7.5');
     final modifier = Platform.isMacOS
@@ -283,7 +283,7 @@ void main() {
     await tester.sendKeyUpEvent(modifier);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
-    expect(provider.targetById('duration')!.durationHours, 7.5);
+    expect(provider.targetStats.targetById('duration')!.durationHours, 7.5);
     expect(provider.hasPendingTargetsGiteeUpload, isTrue);
   }, skip: !isDesktopPlatform);
 
@@ -297,8 +297,8 @@ void main() {
         find.byKey(const ValueKey('target_period_days')), '9');
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    expect(provider.targetById('duration')!.period, '每9天');
-    expect(provider.targetById('duration')!.durationHours, 6);
+    expect(provider.targetStats.targetById('duration')!.period, '每9天');
+    expect(provider.targetStats.targetById('duration')!.durationHours, 6);
   }, skip: !isDesktopPlatform);
 
   testWidgets('新建次数目标保留子事件关联并拒绝小数次数', (tester) async {
@@ -313,12 +313,12 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('请输入正整数次数'), findsOneWidget);
-    expect(provider.targets.length, 4);
+    expect(provider.targetStats.targets.length, 4);
     await tester.enterText(find.byKey(const ValueKey('target_frequency')), '4');
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
-    final saved = provider.targets.singleWhere((target) => target.name == '跑步');
+    final saved = provider.targetStats.targets.singleWhere((target) => target.name == '跑步');
     expect(saved.categoryId, _exercise.id);
     expect(saved.type, TargetType.frequency);
     expect(saved.frequencyCount, 4);
@@ -339,7 +339,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('目标时间')), '23:00');
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    final saved = provider.targetById('sleep')!;
+    final saved = provider.targetStats.targetById('sleep')!;
     expect(saved.compareType, '之后');
     expect(saved.targetTime, '23:00');
     expect(saved.endTime, '24:00');
@@ -354,12 +354,12 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('保存失败，请稍后重试'), findsOneWidget);
-    expect(provider.targetById('duration')!.durationHours, 6);
+    expect(provider.targetStats.targetById('duration')!.durationHours, 6);
     await tester.tap(find.byKey(const ValueKey('target_duration')));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
-    expect(provider.targetById('duration')!.durationHours, 6);
+    expect(provider.targetStats.targetById('duration')!.durationHours, 6);
   }, skip: !isDesktopPlatform);
 
   testWidgets('右键菜单删除目标即时生效，提示条可撤销', (tester) async {
@@ -370,14 +370,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除目标'));
     await tester.pumpAndSettle();
-    expect(provider.targetById('duration'), isNull);
-    expect(provider.targets.length, 3);
+    expect(provider.targetStats.targetById('duration'), isNull);
+    expect(provider.targetStats.targets.length, 3);
 
     // 提示条撤销后恢复。
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
-    expect(provider.targetById('duration'), isNotNull);
-    expect(provider.targets.length, 4);
+    expect(provider.targetStats.targetById('duration'), isNotNull);
+    expect(provider.targetStats.targets.length, 4);
   }, skip: !isDesktopPlatform);
 
   testWidgets('明确的拖拽把手调整目标顺序', (tester) async {
@@ -400,7 +400,7 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
     expect(
-        provider.targets.map((target) => target.id), ['frequency', 'duration']);
+        provider.targetStats.targets.map((target) => target.id), ['frequency', 'duration']);
     expect(provider.hasPendingTargetsGiteeUpload, isTrue);
   }, skip: !isDesktopPlatform);
 
@@ -431,7 +431,7 @@ void main() {
         screen: Scaffold(body: Builder(builder: (context) {
       return TextButton(
         onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
-          builder: (_) => AddTargetScreen(target: provider.targets.first),
+          builder: (_) => AddTargetScreen(target: provider.targetStats.targets.first),
         )),
         child: const Text('打开手机编辑'),
       );
@@ -447,8 +447,8 @@ void main() {
     expect(find.text('运动超过6小时'), findsOneWidget);
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
-    expect(provider.targetById('duration')!.period, '每9天');
-    expect(provider.targetById('duration')!.durationHours, 6);
+    expect(provider.targetStats.targetById('duration')!.period, '每9天');
+    expect(provider.targetStats.targetById('duration')!.durationHours, 6);
   });
 
   testWidgets('桌面窄窗口和浅深主题无溢出，壁纸填充遵守透明度契约', (tester) async {

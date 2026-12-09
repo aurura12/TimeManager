@@ -92,7 +92,7 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
   Future<void> disconnect(DisconnectParams params) async {}
 }
 
-class _CountingProvider extends TimeProvider {
+class _CountingProvider extends TimeProvider implements StatisticsQuery {
   _CountingProvider()
       : super(
           identityModePlatformOverride: false,
@@ -112,19 +112,30 @@ class _CountingProvider extends TimeProvider {
 
   int statsCalls = 0;
   int dailyCalls = 0;
+
+  /// 统计页读的是契约对象；这里指回自己，才能继续统计调用次数。
+  @override
+  StatisticsQuery get statistics => this;
+
+  @override
+  Map<String, int> getEventOccurrenceCounts(DateTime start, DateTime end) =>
+      super.statistics.getEventOccurrenceCounts(start, end);
+
+  @override
+  DateTime? get earliestRecordedDay => super.statistics.earliestRecordedDay;
   List<DailyStatistics>? lastDailyStatistics;
 
   @override
   Map<String, double> getStatistics(DateTime start, DateTime end) {
     statsCalls++;
-    return super.getStatistics(start, end);
+    return super.statistics.getStatistics(start, end);
   }
 
   @override
   Map<String, double> getParentStatistics(DateTime start, DateTime end,
       {bool includeDeleted = true}) {
     statsCalls++;
-    return super
+    return super.statistics
         .getParentStatistics(start, end, includeDeleted: includeDeleted);
   }
 
@@ -133,14 +144,14 @@ class _CountingProvider extends TimeProvider {
       DateTime start, DateTime end,
       {bool groupDeleted = true, bool includeDeleted = true}) {
     statsCalls++;
-    return super.getStatisticsWithTemporaryGrouped(start, end,
+    return super.statistics.getStatisticsWithTemporaryGrouped(start, end,
         groupDeleted: groupDeleted, includeDeleted: includeDeleted);
   }
 
   @override
   List<DailyStatistics> getDailyStatistics(DateTime start, DateTime end) {
     dailyCalls++;
-    return lastDailyStatistics = super.getDailyStatistics(start, end);
+    return lastDailyStatistics = super.statistics.getDailyStatistics(start, end);
   }
 
   void notifyStatusOnly() => notifyListeners();
@@ -199,10 +210,10 @@ Future<TimeProvider> _pumpMainScreen(
         ListenableProvider<ScheduleQuery>.value(value: provider),
         ListenableProvider<SyncStatusView>.value(value: provider),
         ListenableProvider<SettingsStatusView>.value(value: provider),
-        ListenableProvider<StatisticsQuery>.value(value: provider),
-        ListenableProvider<EventHistoryQuery>.value(value: provider),
+        ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
+        ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
         ListenableProvider<ShellStatusView>.value(value: provider),
-        ListenableProvider<TargetStatsQuery>.value(value: provider),
+        ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
         ListenableProvider<CategorySidebarView>.value(value: provider),
         InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),

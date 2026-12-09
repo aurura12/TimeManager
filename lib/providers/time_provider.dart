@@ -8,9 +8,7 @@ import '../services/feishu_calendar_sync_service.dart';
 import 'dart:async';
 import '../models/app_identity.dart';
 import '../models/target.dart';
-import '../models/target_activity_stats.dart';
 import '../models/target_state.dart';
-import '../models/target_progress.dart';
 import '../models/time_point_status.dart';
 import '../models/schedule_template.dart';
 import '../models/schedule_template_state.dart';
@@ -66,6 +64,7 @@ import 'schedule_sync_state_checker.dart';
 import 'gitee_schedule_overwrite_coordinator.dart';
 import 'remote_view_cache.dart';
 import 'remote_view_toggle_coordinator.dart';
+import 'read_views.dart';
 import 'schedule_actions_facade.dart';
 import 'sync_actions_facade.dart';
 export '../models/category_mutation_result.dart';
@@ -86,8 +85,6 @@ import '../contracts/sync_status_view.dart';
 import '../contracts/target_actions.dart';
 import '../contracts/target_stats_query.dart';
 import '../contracts/template_actions.dart';
-import '../models/daily_statistics.dart';
-import '../models/event_history_item.dart';
 import '../services/schedule_statistics_service.dart';
 import '../theme/app_semantic_colors.dart';
 
@@ -341,12 +338,9 @@ class TimeProvider
     with ChangeNotifier
     implements
         ScheduleQuery,
-        TargetStatsQuery,
         CategorySidebarView,
         SyncStatusView,
         SettingsStatusView,
-        StatisticsQuery,
-        EventHistoryQuery,
         ShellStatusView {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
@@ -387,6 +381,9 @@ class TimeProvider
   late final FeishuSyncCoordinator _feishu;
   late final SyncActionsFacade _syncActions;
   late final ScheduleActionsFacade _scheduleActions;
+  late final StatisticsQueryView _statisticsView;
+  late final TargetStatsQueryView _targetStatsView;
+  late final EventHistoryQueryView _eventHistoryView;
   final bool? _identityModePlatformOverride;
   final bool? _googleCalendarSyncPlatformOverride;
   final bool? _googleCalendarSignedInOverride;
@@ -983,11 +980,9 @@ class TimeProvider
   set _targetsUserCode(String value) => _targetState.userCode = value;
 
   @override
-  List<Target> get targets => List.unmodifiable(_targets);
 
   /// 按稳定 ID 获取当前目标，供详情页等长生命周期页面实时解析。
   @override
-  Target? targetById(String id) => _target.targetById(id);
 
   @override
   List<Category> get categories => _category.categories;
@@ -1576,16 +1571,6 @@ class TimeProvider
     _invalidateStatisticsCache();
   }
 
-  /// 已删除事件关系（只本地持久化 + 进备份，不写远端分类文档）。
-  @visibleForTesting
-  @override
-  List<DeletedEventRelation> get deletedEventRelations =>
-      List.unmodifiable(_domain.deletedRelations);
-
-  @override
-  bool isDeletedEventName(String eventName) =>
-      _category.isDeletedEventName(eventName);
-
   void _markTemplatesChanged() => _templateState.markChanged();
 
   void _markSlotsDirty(String dateKey) {
@@ -1659,10 +1644,10 @@ class TimeProvider
   /// 目标写入面已由 [TargetController] 直接实现契约；门面只把它交给组合根。
   TargetActions get targetActions => _target;
 
-  /// 目标进度/历史、统计、事件历史与搜索全部委托只读控制器。
-  @override
-  double getTargetValueOnDate(Target target, DateTime date) =>
-      _stats.getTargetValueOnDate(target, date);
+  /// 读视图由独立对象按契约组合，门面只把它们交给组合根。
+  StatisticsQuery get statistics => _statisticsView;
+  TargetStatsQuery get targetStats => _targetStatsView;
+  EventHistoryQuery get eventHistory => _eventHistoryView;
 
   int? getTargetFirstMinute(Target target, DateTime date) =>
       _stats.getTargetFirstMinute(target, date);
@@ -1671,45 +1656,8 @@ class TimeProvider
   TimePointStatus getTimePointStatus(Target target, DateTime date) =>
       _stats.getTimePointStatus(target, date);
 
-  /// 卡片与日期明细共用完整周期的进度。
-  @override
-  TargetProgress getTargetProgress(Target target,
-          {DateTime? date, DateTime? now}) =>
-      _stats.getTargetProgress(target, date: date, now: now);
-
-  /// 多日目标的日期格只显示当天记录；每日目标才显示当天的达标状态。
-  @override
-  TargetProgress getTargetDayProgress(Target target, DateTime date,
-          {DateTime? now}) =>
-      _stats.getTargetDayProgress(target, date, now: now);
-
-  /// 已记录周期中的达标率；等于/少于目标只统计已经结束的周期。
-  @override
-  double getTargetAchievementRate(Target target, DateTime start, DateTime end,
-          {DateTime? now}) =>
-      _stats.getTargetAchievementRate(target, start, end, now: now);
-
-  @override
-  int getTargetPersistenceDays(Target target) =>
-      _stats.getTargetPersistenceDays(target);
-
-  @override
-  TargetActivityStats getTargetActivityStats(Target target, {DateTime? now}) =>
-      _stats.getTargetActivityStats(target, now: now);
-
-  @override
-  Map<String, List<String>> getTargetHistory(Target target) =>
-      _stats.getTargetHistory(target);
-
   double calculateTargetProgress(Target target) =>
       _stats.calculateTargetProgress(target);
-
-  @override
-  List<DailyStatistics> getDailyStatistics(DateTime start, DateTime end) =>
-      _stats.getDailyStatistics(start, end);
-
-  @override
-  DateTime? get earliestRecordedDay => _stats.earliestRecordedDay;
 
   @visibleForTesting
   static DateTime? earliestRecordedDayOf(
@@ -1717,39 +1665,8 @@ class TimeProvider
   ) =>
       ScheduleDayStore.earliestRecordedDayIn(dailySlots);
 
-  @override
-  Map<String, double> getStatistics(DateTime start, DateTime end) =>
-      _stats.getStatistics(start, end);
-
-  @override
-  Map<String, double> getParentStatistics(DateTime start, DateTime end,
-          {bool includeDeleted = true}) =>
-      _stats.getParentStatistics(start, end, includeDeleted: includeDeleted);
-
   Set<String> getTemporaryLabels([DateTime? start, DateTime? end]) =>
       _stats.getTemporaryLabels(start, end);
-
-  @override
-  Map<String, double> getStatisticsWithTemporaryGrouped(
-          DateTime start, DateTime end,
-          {bool groupDeleted = true, bool includeDeleted = true}) =>
-      _stats.getStatisticsWithTemporaryGrouped(start, end,
-          groupDeleted: groupDeleted, includeDeleted: includeDeleted);
-
-  @override
-  Map<String, int> getEventOccurrenceCounts(DateTime start, DateTime end) =>
-      _stats.getEventOccurrenceCounts(start, end);
-
-  @override
-  Map<String, List<EventHistoryItem>> getEventHistory(
-          String eventName, int tabIndex,
-          {bool groupDeleted = true, bool includeDeleted = true}) =>
-      _stats.getEventHistory(
-        eventName,
-        tabIndex,
-        groupDeleted: groupDeleted,
-        includeDeleted: includeDeleted,
-      );
 
   Category? findCategoryById(String? id) => _category.findCategoryById(id);
 

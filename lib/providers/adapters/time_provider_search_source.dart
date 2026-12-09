@@ -26,7 +26,7 @@ class TimeProviderSearchSource implements SearchLocalSource {
   List<Category> get categories => _provider.categories;
 
   @override
-  List<Target> get targets => _provider.targets;
+  List<Target> get targets => _provider.targetStats.targets;
 
   @override
   DateTime get currentDate => _provider.currentDate;

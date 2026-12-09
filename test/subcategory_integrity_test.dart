@@ -128,7 +128,7 @@ void main() {
     expect(result.isSuccess, isTrue);
     expect(
         provider.slots.take(3).map((slot) => slot.label), ['阅读', '英语', '阅读']);
-    expect(provider.targets.map((target) => target.name), ['阅读', '阅读']);
+    expect(provider.targetStats.targets.map((target) => target.name), ['阅读', '阅读']);
     expect(provider.templates.single.slots.map((slot) => slot.label),
         ['阅读', '英语', '阅读']);
     expect(provider.pendingGiteeSyncDates, isEmpty);
@@ -145,10 +145,10 @@ void main() {
     expect(
         provider.slots.take(3).map((slot) => slot.label), ['阅读', '英语', '阅读']);
     expect(
-        provider.deletedEventRelations.any((relation) =>
+        provider.eventHistory.deletedEventRelations.any((relation) =>
             relation.categoryId == study.id && relation.eventName == '阅读'),
         isTrue);
-    final stats = provider.getParentStatistics(
+    final stats = provider.statistics.getParentStatistics(
         provider.currentDate, provider.currentDate);
     expect(stats['已删除'], closeTo(1 / 6, 1e-9));
     expect(stats['学习'], closeTo(1 / 6, 1e-9));
@@ -171,7 +171,7 @@ void main() {
     expect(provider.slotsForDate(yesterday)[0].label, '读书');
     expect(
         provider.slots[0].modifiedAt!.millisecondsSinceEpoch, greaterThan(1));
-    expect(provider.targets.map((target) => target.name), ['读书', '阅读']);
+    expect(provider.targetStats.targets.map((target) => target.name), ['读书', '阅读']);
     expect(provider.templates.single.slots.map((slot) => slot.label),
         ['读书', '英语', '阅读']);
     expect(provider.pendingGiteeSyncDates,
@@ -290,7 +290,7 @@ void main() {
         provider.updateCategory(index, study.copyWith(subCategories: ['英语'])),
         isTrue);
     final today = provider.currentDate;
-    final stats = provider.getParentStatistics(today, today);
+    final stats = provider.statistics.getParentStatistics(today, today);
     expect(stats['工作'], closeTo(1 / 6, 1e-9));
     expect(stats['已删除'], closeTo(1 / 6, 1e-9));
     expect(stats['临时'], closeTo(1 / 6, 1e-9));
@@ -298,7 +298,7 @@ void main() {
     expect(await provider.syncActions.retryLocalSave(), isTrue);
     final restored = await createProvider(useSavedPreferences: true);
     expect(restored.slots[3].categoryId, isNull);
-    final restoredStats = restored.getParentStatistics(today, today);
+    final restoredStats = restored.statistics.getParentStatistics(today, today);
     expect(restoredStats['工作'], closeTo(1 / 6, 1e-9));
     expect(restoredStats['已删除'], closeTo(1 / 6, 1e-9));
     expect(restoredStats['临时'], closeTo(1 / 6, 1e-9));
@@ -327,26 +327,26 @@ void main() {
     final index = provider.categories.indexWhere((item) => item.id == study.id);
     final today = provider.currentDate;
     expect(
-        provider.getParentStatistics(today, today)['学习'], closeTo(1 / 3, 1e-9));
+        provider.statistics.getParentStatistics(today, today)['学习'], closeTo(1 / 3, 1e-9));
     provider.updateCategory(index, study.copyWith(subCategories: ['英语']));
-    final grouped = provider.getStatisticsWithTemporaryGrouped(today, today);
+    final grouped = provider.statistics.getStatisticsWithTemporaryGrouped(today, today);
     expect(grouped['已删除'], closeTo(1 / 6, 1e-9));
     expect(grouped['阅读'], closeTo(1 / 6, 1e-9));
-    final withoutDeleted = provider
+    final withoutDeleted = provider.statistics
         .getStatisticsWithTemporaryGrouped(today, today, includeDeleted: false);
     expect(withoutDeleted['阅读'], closeTo(1 / 6, 1e-9));
-    final deletedHistory = provider.getEventHistory('已删除', 0);
+    final deletedHistory = provider.eventHistory.getEventHistory('已删除', 0);
     final items = deletedHistory.values.expand((items) => items).toList();
     expect(items, hasLength(1));
     expect(items.single.parentName, '学习');
-    final liveHistory = provider.getEventHistory('阅读', 0);
+    final liveHistory = provider.eventHistory.getEventHistory('阅读', 0);
     final liveItems = liveHistory.values.expand((items) => items).toList();
     expect(liveItems, hasLength(1));
     expect(liveItems.single.range, '00:20 - 00:30');
     final separateHistory =
-        provider.getEventHistory('阅读', 0, groupDeleted: false);
+        provider.eventHistory.getEventHistory('阅读', 0, groupDeleted: false);
     expect(separateHistory.values.expand((items) => items), hasLength(2));
-    final workHistory = provider.getEventHistory('工作', 0);
+    final workHistory = provider.eventHistory.getEventHistory('工作', 0);
     expect(workHistory.values.expand((items) => items), hasLength(1));
   });
 }

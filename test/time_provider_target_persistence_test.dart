@@ -97,7 +97,7 @@ void main() {
     });
     addTearDown(provider.dispose);
 
-    expect(provider.targets.single.updatedAt, greaterThan(0));
+    expect(provider.targetStats.targets.single.updatedAt, greaterThan(0));
   });
 
   test('新增目标会保存更新时间和文档时间', () async {
@@ -139,7 +139,7 @@ void main() {
     final afterReorder = prefs.getInt('identity_j_targets_doc_updated_at')!;
     expect(afterReorder, greaterThanOrEqualTo(beforeReorder));
 
-    provider.targetActions.deleteTarget(provider.targets.first);
+    provider.targetActions.deleteTarget(provider.targetStats.targets.first);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     final deleted = json.decode(
       prefs.getString('identity_j_deleted_targets')!,

@@ -180,11 +180,11 @@ void main() {
     provider.scheduleActions.assignCategoryToSlots({49}, _focus);
     final editTime = provider.slots[49].modifiedAt!;
     expect(provider.canUndo, isTrue);
-    expect(provider.getStatistics(date, date)['专注'], closeTo(1 / 6, 1e-9));
+    expect(provider.statistics.getStatistics(date, date)['专注'], closeTo(1 / 6, 1e-9));
     provider.scheduleActions.undo();
     expect(provider.slots[49].recorded, isFalse);
     expect(provider.slots[49].deletedAt, isNotNull);
-    expect(provider.getStatistics(date, date)['专注'] ?? 0, 0);
+    expect(provider.statistics.getStatistics(date, date)['专注'] ?? 0, 0);
     expect(provider.canUndo, isFalse);
     expect(provider.canRedo, isTrue);
     await provider.syncActions.onAppBackgrounded();
@@ -197,7 +197,7 @@ void main() {
     expect(provider.slots[49].label, '专注');
     expect(provider.slots[49].deletedAt, isNull);
     expect(provider.slots[49].modifiedAt!.isBefore(editTime), isFalse);
-    expect(provider.getStatistics(date, date)['专注'], closeTo(1 / 6, 1e-9));
+    expect(provider.statistics.getStatistics(date, date)['专注'], closeTo(1 / 6, 1e-9));
     expect(provider.canRedo, isFalse);
     provider.scheduleActions.undo();
     provider.scheduleActions.redo();
@@ -442,11 +442,11 @@ void main() {
       localSaveDebounce: const Duration(hours: 1),
     );
     final date = provider.currentDate;
-    expect(provider.getStatistics(date, date)['原始'], closeTo(1 / 6, 1e-9));
-    expect(provider.getEventOccurrenceCounts(date, date)['原始'], 1);
+    expect(provider.statistics.getStatistics(date, date)['原始'], closeTo(1 / 6, 1e-9));
+    expect(provider.statistics.getEventOccurrenceCounts(date, date)['原始'], 1);
     provider.scheduleActions.assignCategoryToSlots({49}, _focus);
-    expect(provider.getStatistics(date, date)['专注'], closeTo(1 / 6, 1e-9));
-    expect(provider.getEventOccurrenceCounts(date, date)['专注'], 1);
+    expect(provider.statistics.getStatistics(date, date)['专注'], closeTo(1 / 6, 1e-9));
+    expect(provider.statistics.getEventOccurrenceCounts(date, date)['专注'], 1);
     expect(store.slotWrites, isEmpty);
   });
 
@@ -457,8 +457,8 @@ void main() {
     final date = provider.currentDate;
     final counted = _CountingSlot();
     provider.slotsForDate(date)[48] = counted;
-    provider.getStatistics(date, date);
-    provider.getEventOccurrenceCounts(date, date);
+    provider.statistics.getStatistics(date, date);
+    provider.statistics.getEventOccurrenceCounts(date, date);
     expect(counted.reads, greaterThan(0));
     provider.scheduleActions.assignCategoryToSlots(
       {49},
@@ -467,8 +467,8 @@ void main() {
     );
     await provider.syncActions.onAppBackgrounded();
     counted.reads = 0;
-    expect(provider.getStatistics(date, date)['原始'], closeTo(1 / 6, 1e-9));
-    expect(provider.getEventOccurrenceCounts(date, date)['原始'], 1);
+    expect(provider.statistics.getStatistics(date, date)['原始'], closeTo(1 / 6, 1e-9));
+    expect(provider.statistics.getEventOccurrenceCounts(date, date)['原始'], 1);
     expect(counted.reads, 0, reason: '范围外修改后应直接命中缓存，不重新访问槽位');
   });
 }

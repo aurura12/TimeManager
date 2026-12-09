@@ -878,6 +878,17 @@ void _assembleTimeProvider(TimeProvider self) {
     debounce: self._feishuCalendarDebounce,
     retryDelay: self._feishuRetryDelay,
   );
+  self._statisticsView = StatisticsQueryView(self, stats: self._stats);
+  self._targetStatsView = TargetStatsQueryView(
+    self,
+    stats: self._stats,
+    targetController: self._target,
+  );
+  self._eventHistoryView = EventHistoryQueryView(
+    self,
+    stats: self._stats,
+    category: self._category,
+  );
   self._scheduleActions = ScheduleActionsFacade(
     edit: self._edit,
     previousDay: self._goToPreviousDay,

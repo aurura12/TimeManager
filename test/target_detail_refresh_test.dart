@@ -143,7 +143,7 @@ void main() {
     expect(find.text('更新后的目标'), findsWidgets);
     expect(find.text('每周'), findsOneWidget);
     expect(find.text('超过 3.0小时'), findsOneWidget);
-    expect(provider.targetById(initial.id)?.color, updated.color);
+    expect(provider.targetStats.targetById(initial.id)?.color, updated.color);
     expect(_detailIconBackground(tester), isNot(oldIconBackground));
     provider.dispose();
   });
@@ -259,7 +259,7 @@ void main() {
 
     expect(find.byType(AddTargetScreen), findsOneWidget);
     expect(find.text('保存失败，请稍后重试'), findsOneWidget);
-    expect(provider.targetById(initial.id)?.name, initial.name);
+    expect(provider.targetStats.targetById(initial.id)?.name, initial.name);
     provider.dispose();
   });
 

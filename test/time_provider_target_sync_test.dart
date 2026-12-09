@@ -120,9 +120,9 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    await waitUntil(() => provider.targets.isNotEmpty);
+    await waitUntil(() => provider.targetStats.targets.isNotEmpty);
 
-    expect(provider.targets.single.name, '远端目标');
+    expect(provider.targetStats.targets.single.name, '远端目标');
     expect(pushCount, 0);
   });
 
@@ -160,9 +160,9 @@ void main() {
 
     expect(provider.hasSelectedScheduleUser, isFalse);
     await provider.identityActions.setScheduleUser(DiaryKind.j);
-    await waitUntil(() => provider.targets.isNotEmpty);
+    await waitUntil(() => provider.targetStats.targets.isNotEmpty);
 
-    expect(provider.targets.single.name, '恢复目标');
+    expect(provider.targetStats.targets.single.name, '恢复目标');
     expect(pushCount, 0);
   });
 
@@ -239,7 +239,7 @@ void main() {
     provider.targetActions.addTarget(makeTarget('same', '同一目标', 0));
     remote = TargetDocument(
       updatedAt: 999,
-      targets: [provider.targets.single],
+      targets: [provider.targetStats.targets.single],
     );
 
     final result = await provider.syncModuleForCenter(SyncModule.targets);

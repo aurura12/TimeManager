@@ -208,7 +208,7 @@ void main() {
       index,
       provider.categories[index].copyWith(subCategories: ['开会']),
     );
-    final before = provider.deletedEventRelations
+    final before = provider.eventHistory.deletedEventRelations
         .where((relation) => relation.eventName == '写文档')
         .single
         .deletedAt;
@@ -218,7 +218,7 @@ void main() {
     expect(snapshot, isNotNull);
     expect(provider.categoryActions.undoDeleteCategory(snapshot!), isTrue);
 
-    final relations = provider.deletedEventRelations;
+    final relations = provider.eventHistory.deletedEventRelations;
     // 「写文档」之前就已经删掉，撤销分类删除不该让它复活，时间戳也不能被改写。
     expect(
       relations
@@ -246,11 +246,11 @@ void main() {
       updatedAt: DateTime(2026, 1, 1).millisecondsSinceEpoch,
     );
     provider.targetActions.addTarget(target);
-    expect(provider.targets.any((t) => t.id == 'target-1'), isTrue);
+    expect(provider.targetStats.targets.any((t) => t.id == 'target-1'), isTrue);
 
     final deleted = provider.targetActions.deleteTarget(target);
     expect(deleted, isNotNull);
-    expect(provider.targets.any((t) => t.id == 'target-1'), isFalse);
+    expect(provider.targetStats.targets.any((t) => t.id == 'target-1'), isFalse);
 
     // 撤销：addTarget 会移除墓碑并把 updatedAt 提到当前时间，
     // 恢复后的目标在与远端文档合并时能胜过旧墓碑。
@@ -258,7 +258,7 @@ void main() {
       provider.targetActions.undoDeleteTarget(target, previousIndex: deleted!.previousIndex),
       isTrue,
     );
-    final restored = provider.targets.firstWhere((t) => t.id == 'target-1');
+    final restored = provider.targetStats.targets.firstWhere((t) => t.id == 'target-1');
     expect(
       restored.updatedAt,
       greaterThan(DateTime(2026, 1, 1).millisecondsSinceEpoch),
@@ -285,26 +285,26 @@ void main() {
     for (final id in ['a', 'b', 'c']) {
       provider.targetActions.addTarget(makeTarget(id));
     }
-    expect(provider.targets.map((t) => t.id), ['a', 'b', 'c']);
+    expect(provider.targetStats.targets.map((t) => t.id), ['a', 'b', 'c']);
 
     // 删除中间那个目标后撤销：必须回到原位，而不是追到末尾。
-    final deleted = provider.targetActions.deleteTarget(provider.targets[1]);
+    final deleted = provider.targetActions.deleteTarget(provider.targetStats.targets[1]);
     expect(deleted, isNotNull);
-    expect(provider.targets.map((t) => t.id), ['a', 'c']);
+    expect(provider.targetStats.targets.map((t) => t.id), ['a', 'c']);
     expect(
       provider.targetActions.undoDeleteTarget(deleted!.target,
           previousIndex: deleted.previousIndex),
       isTrue,
     );
-    expect(provider.targets.map((t) => t.id), ['a', 'b', 'c']);
+    expect(provider.targetStats.targets.map((t) => t.id), ['a', 'b', 'c']);
 
     // 分类删除级联带走的目标同样按原位置恢复。
     final snapshot = provider.categoryActions.deleteCategory(
         provider.categories.indexWhere((c) => c.id == category.id));
     expect(snapshot, isNotNull);
-    expect(provider.targets, isEmpty);
+    expect(provider.targetStats.targets, isEmpty);
     expect(provider.categoryActions.undoDeleteCategory(snapshot!), isTrue);
-    expect(provider.targets.map((t) => t.id), ['a', 'b', 'c']);
+    expect(provider.targetStats.targets.map((t) => t.id), ['a', 'b', 'c']);
   });
 
   test('分类删除后撤销恢复分类与级联目标，并清理删除关系', () async {
@@ -344,10 +344,10 @@ void main() {
     expect(snapshot!.category.name, '工作');
     expect(snapshot.cascadeDeletedTargets.single.target.id, 'target-1');
     expect(provider.categories.any((c) => c.name == '工作'), isFalse);
-    expect(provider.targets, isEmpty);
+    expect(provider.targetStats.targets, isEmpty);
     // 历史标签「开会」落入临时口径，不再归入已删除的分类。
     final statsAfterDelete =
-        provider.getParentStatistics(yesterday, yesterday);
+        provider.statistics.getParentStatistics(yesterday, yesterday);
     expect(statsAfterDelete.containsKey('工作'), isFalse);
 
     // 撤销：分类放回原位置、目标恢复、删除关系清理，
@@ -356,10 +356,10 @@ void main() {
     final restored = provider.categories
         .firstWhere((c) => c.name == '工作');
     expect(restored.updatedAt, greaterThan(snapshot.category.updatedAt));
-    expect(provider.targets.single.id, 'target-1');
-    expect(provider.targets.single.updatedAt, greaterThan(target.updatedAt));
+    expect(provider.targetStats.targets.single.id, 'target-1');
+    expect(provider.targetStats.targets.single.updatedAt, greaterThan(target.updatedAt));
     final statsAfterUndo =
-        provider.getParentStatistics(yesterday, yesterday);
+        provider.statistics.getParentStatistics(yesterday, yesterday);
     expect(statsAfterUndo['工作'], isNotNull);
     expect(statsAfterUndo['工作'], closeTo(1 / 6, 1e-9));
 
