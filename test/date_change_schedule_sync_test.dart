@@ -92,7 +92,7 @@ void main() {
     final state = _RemoteState();
     final provider = await _createProvider(state, mobile: true);
     addTearDown(provider.dispose);
-    final progressBeforeDateChange = provider.scheduleSyncProgress;
+    final progressBeforeDateChange = provider.syncStatus.scheduleSyncProgress;
 
     // Ignore any startup request. This test is about the request caused by
     // changing the selected date.
@@ -102,7 +102,7 @@ void main() {
 
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     expect(
-      identical(provider.scheduleSyncProgress, progressBeforeDateChange),
+      identical(provider.syncStatus.scheduleSyncProgress, progressBeforeDateChange),
       isTrue,
       reason: '日期切换的后台拉取不应显示底部进度条',
     );

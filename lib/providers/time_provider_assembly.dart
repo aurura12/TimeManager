@@ -20,7 +20,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
       remoteViewEnabled: () => self._remoteViewEnabled,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       currentDateKey: () => self._getDateKey(self._currentDate),
       scheduleUserCode: () => self._scheduleUser.code,
       pendingGiteeDates: () => self.pendingGiteeSyncDates,
@@ -48,7 +48,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
       remoteViewEnabled: () => self._remoteViewEnabled,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       isAppForeground: () => self._isAppForeground,
       syncBlocked: () => self._isAnyScheduleSyncBlocked,
       canContinue: self._canContinueScheduleSync,
@@ -83,7 +83,7 @@ void _assembleTimeProvider(TimeProvider self) {
       initializationFailureMessage: () => self._initializationFailureMessage,
       isDisposed: () => self._isDisposed,
       remoteViewEnabled: () => self._remoteViewEnabled,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       hasScheduleModuleSyncInFlight: () => self.hasScheduleModuleSyncInFlight,
       scheduleUserCode: () => self._scheduleUser.code,
       notify: self.notifyListeners,
@@ -113,7 +113,7 @@ void _assembleTimeProvider(TimeProvider self) {
       overwriteJournalCleanupPending: () => self._scheduleOverwriteJournalCleanupPending,
       remoteViewTransitionInProgress: () => self._remoteViewTransitionInProgress,
       remoteViewEnabled: () => self._remoteViewEnabled,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       overwriteInProgress: () => self._scheduleOverwriteInProgress,
       hasScheduleModuleSyncInFlight: () => self.hasScheduleModuleSyncInFlight,
       scheduleUserCode: () => self._scheduleUser.code,
@@ -140,7 +140,7 @@ void _assembleTimeProvider(TimeProvider self) {
       addStatus: self._reporter.addStatus,
       currentDate: () => self._currentDate,
       dateKeyOf: self._getDateKey,
-      googleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
+      googleCalendarSyncEnabled: () => self._googleSyncEnabled,
       googleSignedIn: () => self._isGoogleCalendarSignedIn,
       googleSyncGeneration: () => self._identity.googleSyncGeneration,
       identityMutationInProgress: () => self._scheduleIdentityMutationInProgress,
@@ -185,7 +185,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
       remoteViewEnabled: () => self._remoteViewEnabled,
-      googleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
+      googleCalendarSyncEnabled: () => self._googleSyncEnabled,
       googleSignedIn: () => self._isGoogleCalendarSignedIn,
       googleSyncGeneration: () => self._identity.googleSyncGeneration,
       currentDate: () => self._currentDate,
@@ -284,8 +284,8 @@ void _assembleTimeProvider(TimeProvider self) {
       hasScheduleSyncInFlight: () => self.hasScheduleSyncInFlight,
       overwriteJournalCleanupPending: () =>
           self._scheduleOverwriteJournalCleanupPending,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
-      googleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
+      googleCalendarSyncEnabled: () => self._googleSyncEnabled,
       googleSignedIn: () => self._isGoogleCalendarSignedIn,
       isDesktop: () => isDesktopPlatform,
       currentDateKey: () => self._getDateKey(self._currentDate),
@@ -423,7 +423,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewEnabled: () => self._remoteViewEnabled,
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       currentUserCode: () => self._scheduleUser.code,
       scheduleSyncScope: () => self._scheduleSyncScope,
       statusPendingCount: (module) =>
@@ -455,7 +455,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewEnabled: () => self._remoteViewEnabled,
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       currentUserCode: () => self._scheduleUser.code,
       scheduleSyncScope: () => self._scheduleSyncScope,
       statusPendingCount: (module) =>
@@ -506,7 +506,7 @@ void _assembleTimeProvider(TimeProvider self) {
     voiceFallbackColor: () => AppSemanticColors.neutral,
     dismissCalendarImport: (index, {date}) =>
         self._dismissCalendarImportAt(index, date: date),
-    isGoogleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
+    isGoogleCalendarSyncEnabled: () => self._googleSyncEnabled,
     pullGoogleCalendarForCurrentDate: self.pullGoogleCalendarForCurrentDate,
     resolveCategoryIdForLabel: self._category.resolveCategoryIdForLabel,
   );
@@ -641,7 +641,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewEnabled: () => self._remoteViewEnabled,
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       identityMutationInProgress: () => self._scheduleIdentityMutationInProgress,
       isScheduleIdentityReady: () => self._isScheduleIdentityReady,
       scheduleGiteeSyncing: () => self._scheduleGiteeSyncing,
@@ -719,7 +719,7 @@ void _assembleTimeProvider(TimeProvider self) {
   );
   self._remoteViewCache = RemoteViewCache(
     effects: RemoteViewCacheEffects(
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       scheduleUserCode: () => self._scheduleUser.code,
     ),
     days: self._days,
@@ -731,7 +731,7 @@ void _assembleTimeProvider(TimeProvider self) {
       isDisposed: () => self._isDisposed,
       isScheduleIdentityReady: () => self._isScheduleIdentityReady,
       initializationFailed: () => self._initializationFailed,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       scheduleUserCode: () => self._scheduleUser.code,
       currentDate: () => self._currentDate,
       desktopView: () => self._usesDesktopScheduleView,
@@ -782,7 +782,7 @@ void _assembleTimeProvider(TimeProvider self) {
       initialLoadFinished: () => self._isInitialLoadFinished,
       scheduleUserLoadFinished: () => self._scheduleUserLoadFinished,
       allowScheduleNavigation: self._allowScheduleNavigation,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       currentDate: () => self._currentDate,
       dateKeyOf: self._getDateKey,
       goToDate: self._goToDate,
@@ -816,7 +816,7 @@ void _assembleTimeProvider(TimeProvider self) {
       remoteViewEnabled: () => self._remoteViewEnabled,
       remoteViewTransitionInProgress: () =>
           self._remoteViewTransitionInProgress,
-      hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
+      hasSelectedScheduleUser: () => self._hasSelectedScheduleUser,
       currentUserCode: () => self._scheduleUser.code,
       overwriteInProgress: () => self._scheduleOverwriteInProgress,
       overwriteCleanupInProgress: () =>
@@ -864,7 +864,7 @@ void _assembleTimeProvider(TimeProvider self) {
   );
   self._feishu = FeishuSyncCoordinator(
     effects: FeishuSyncEffects(
-      currentKind: () => self.hasSelectedScheduleUser ? self._scheduleUser : null,
+      currentKind: () => self._hasSelectedScheduleUser ? self._scheduleUser : null,
       currentDate: () => self._currentDate,
       dateKeyOf: self._getDateKey,
       generateInitialSlots: self._generateInitialSlots,
@@ -877,6 +877,18 @@ void _assembleTimeProvider(TimeProvider self) {
     days: self._days,
     debounce: self._feishuCalendarDebounce,
     retryDelay: self._feishuRetryDelay,
+  );
+  self._syncStatusView = SyncStatusViewImpl(
+    self,
+    reporter: self._reporter,
+    pendingDates: () => self._pendingSyncDates,
+    remoteViewEnabled: () => self._remoteViewEnabled,
+    googleCalendarEnabled: () => self._identity.canSyncToGoogle,
+  );
+  self._settingsStatusView = SettingsStatusViewImpl(
+    self,
+    identity: self._identity,
+    pendingDates: () => self._pendingSyncDates,
   );
   self._shellStatusView = ShellStatusViewImpl(
     self,

@@ -14,7 +14,7 @@ class TimeProviderSearchSource implements SearchLocalSource {
   final TimeProvider _provider;
 
   @override
-  DiaryKind get scheduleUser => _provider.scheduleUser;
+  DiaryKind get scheduleUser => _provider.settingsStatus.scheduleUser;
 
   @override
   bool get isWindows => _provider.isWindows;

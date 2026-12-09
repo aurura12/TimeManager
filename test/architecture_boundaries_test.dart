@@ -222,11 +222,25 @@ void main() {
     );
   });
 
-  test('TimeProvider 实现 ScheduleQuery 窄接口', () {
+  test('门面不再实现契约，读视图由 read_views 提供', () {
     final source = File('lib/providers/time_provider.dart').readAsStringSync();
-    expect(source.contains('implements'), isTrue);
-    // implements 列表已多行展开，按名字出现判断即可。
-    expect(RegExp(r'implements[\s\S]*?ScheduleQuery').hasMatch(source), isTrue);
+    expect(
+      RegExp(r'class TimeProvider[\s\S]{0,80}?implements').hasMatch(source),
+      isFalse,
+      reason: 'TimeProvider 只持有状态与协调器；契约由 read_views、控制器与动作面实现',
+    );
+
+    final views = File('lib/providers/read_views.dart').readAsStringSync();
+    expect(views,
+        contains('class ScheduleQueryView extends _ReadView implements ScheduleQuery'));
+    expect(
+        views,
+        contains(
+            'class SyncStatusViewImpl extends _ReadView implements SyncStatusView'));
+    expect(
+        views,
+        contains(
+            'class ShellStatusViewImpl extends _ReadView implements ShellStatusView'));
   });
 
   test('域 controller 不得依赖门面、页面或组件', () {

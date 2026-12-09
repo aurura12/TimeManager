@@ -158,7 +158,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    expect(provider.hasSelectedScheduleUser, isFalse);
+    expect(provider.settingsStatus.hasSelectedScheduleUser, isFalse);
     await provider.identityActions.setScheduleUser(DiaryKind.j);
     await waitUntil(() => provider.targetStats.targets.isNotEmpty);
 

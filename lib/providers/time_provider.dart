@@ -14,7 +14,6 @@ import '../models/schedule_template.dart';
 import '../models/schedule_template_state.dart';
 import '../models/search_result.dart';
 import '../models/pending_sync_state.dart';
-import '../models/schedule_sync_progress.dart';
 import '../models/sync_center_state.dart';
 import '../models/deleted_event_relation.dart';
 import '../services/home_widget_service.dart';
@@ -334,11 +333,7 @@ class _BackupImportSnapshot {
 ///
 /// [entries] 是校验过的远端槽位 entries（`parseScheduleContent(...).slots`），
 
-class TimeProvider
-    with ChangeNotifier
-    implements
-        SyncStatusView,
-        SettingsStatusView {
+class TimeProvider with ChangeNotifier {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -384,6 +379,8 @@ class TimeProvider
   late final ScheduleQueryView _scheduleQueryView;
   late final CategorySidebarViewImpl _categorySidebarView;
   late final ShellStatusViewImpl _shellStatusView;
+  late final SyncStatusViewImpl _syncStatusView;
+  late final SettingsStatusViewImpl _settingsStatusView;
   final bool? _identityModePlatformOverride;
   final bool? _googleCalendarSyncPlatformOverride;
   final bool? _googleCalendarSignedInOverride;
@@ -427,7 +424,7 @@ class TimeProvider
   /// 日程/分类/目标当前同步身份对应的状态上下文。切换身份后新的同步会
   /// 写到新身份的状态键上，不会覆盖另一个身份的同步时间。
   String get _scheduleSyncScope =>
-      hasSelectedScheduleUser ? _scheduleUser.code : 'unbound';
+      _hasSelectedScheduleUser ? _scheduleUser.code : 'unbound';
 
 
   int get _pendingScheduleUploadCount => <String>{
@@ -528,7 +525,7 @@ class TimeProvider
                   ? '远程视图只读，修改已忽略'
                   : '覆盖拉取进行中，修改已忽略';
     }
-    if (_usesMobileIdentityFlow && !hasSelectedScheduleUser) return '请先选择身份';
+    if (_usesMobileIdentityFlow && !_hasSelectedScheduleUser) return '请先选择身份';
     return null;
   }
 
@@ -560,7 +557,7 @@ class TimeProvider
       );
       return false;
     }
-    if (_usesMobileIdentityFlow && !hasSelectedScheduleUser) return true;
+    if (_usesMobileIdentityFlow && !_hasSelectedScheduleUser) return true;
     return _allowScheduleMutation();
   }
 
@@ -576,7 +573,7 @@ class TimeProvider
         !_scheduleIdentityMutationInProgress &&
         (allowRemoteViewTransition ||
             (!_remoteViewTransitionInProgress && !_remoteViewEnabled)) &&
-        hasSelectedScheduleUser &&
+        _hasSelectedScheduleUser &&
         _scheduleUser.code == selectedUserCode;
   }
 
@@ -629,19 +626,13 @@ class TimeProvider
       _identity.googleSyncEnabled = value;
   bool get _supportsGoogleCalendarSync => _identity.supportsGoogleSync;
   bool get _isGoogleCalendarSignedIn => _identity.isGoogleSignedIn;
-  @override
-  bool get googleCalendarSyncEnabled => _identity.canSyncToGoogle;
+  bool get _googleSyncEnabled => _identity.canSyncToGoogle;
   bool get isWindows => isDesktopPlatform;
-  @override
-  bool get hasSelectedScheduleUser => _identity.hasSelectedUser;
+  bool get _hasSelectedScheduleUser => _identity.hasSelectedUser;
   AppIdentityMode get _identityMode => _identity.mode;
   String? get _localIdentityCode => _identity.localCode;
 
   AppIdentityMode get identityMode => _identity.mode;
-  @override
-  bool get isManualIdentityMode => _identity.isManualMode;
-  @override
-  bool get isGoogleIdentityMode => _identity.isGoogleMode;
   bool get hasAppIdentity => AppIdentityService.hasIdentity;
   bool get _usesMobileIdentityFlow => _identity.usesMobileFlow;
 
@@ -820,7 +811,7 @@ class TimeProvider
   }
 
   void _pullIdentityScopedRemoteData() {
-    if (_isDisposed || !hasSelectedScheduleUser) return;
+    if (_isDisposed || !_hasSelectedScheduleUser) return;
     unawaited(pullCategoriesFromGitee(force: true));
     unawaited(_pullTargetsFromGitee());
     // 身份切换会停掉自动刷新定时器，切成功后在这里恢复。
@@ -830,8 +821,6 @@ class TimeProvider
   /// 是否正在查看对方日程（合并了远端数据）
   bool get _remoteViewEnabled => _remoteViewToggle.enabled;
   set _remoteViewEnabled(bool value) => _remoteViewToggle.enabled = value;
-  @override
-  bool get isRemoteViewEnabled => _remoteViewEnabled;
 
   Map<String, String> get _remoteViewBackup => _remoteViewToggle.backup;
   int get _schedulePullRevision => _giteeOverwrite.pullRevision;
@@ -853,13 +842,8 @@ class TimeProvider
   final int _remoteViewCacheMaxDays;
 
   /// 当前日程用户身份，从本地持久化存储加载（与打卡一致）
-  @override
-  DiaryKind get scheduleUser => _identity.user;
   set _scheduleUser(DiaryKind value) => _identity.user = value;
   DiaryKind get _scheduleUser => _identity.user;
-
-  @override
-  String get scheduleUserCode => scheduleUser.code;
 
 
   /// 各域共享的唯一状态容器；本类只保留同名桥接，避免一次性改掉全部引用。
@@ -879,14 +863,11 @@ class TimeProvider
   PendingSyncState get _pendingSyncState => _domain.pending;
   Set<String> get pendingGiteeSyncDates => _pendingSyncState.giteeDates;
   Set<String> get pendingGoogleSyncDates => _pendingSyncState.googleDates;
-  @override
-  Set<String> get pendingSyncDates => _pendingSyncState.visibleDates(
-        googleEnabled: googleCalendarSyncEnabled,
+  Set<String> get _pendingSyncDates => _pendingSyncState.visibleDates(
+        googleEnabled: _googleSyncEnabled,
       );
-  @override
-  bool get hasPendingSync => pendingSyncDates.isNotEmpty;
   bool get hasPendingSyncForCurrentDate =>
-      pendingSyncDates.contains(_getDateKey(_currentDate));
+      _pendingSyncDates.contains(_getDateKey(_currentDate));
 
   // 分类域的状态（列表 / 墓碑 / 文档时间 / 脏标记 / 归属身份 / 展开态）由
   // 纯状态类持有。下面是桥接：Provider 内部与备份快照仍按原字段名访问，
@@ -967,9 +948,6 @@ class TimeProvider
 
   /// 同步过程对外的状态与进度播报。
   late final ScheduleSyncReporter _reporter;
-
-  @override
-  Stream<String> get syncStatusStream => _reporter.statusStream;
 
   StreamSubscription<void>? _googleAuthSubscription;
 
@@ -1140,7 +1118,7 @@ class TimeProvider
       // 仅在用户明确选择 Google 模式后恢复会话；手动模式绝不触发 Google。
       if (_usesMobileIdentityFlow &&
           _identityMode == AppIdentityMode.google &&
-          googleCalendarSyncEnabled) {
+          _googleSyncEnabled) {
         unawaited(GoogleCalendarService.restoreSignIn(background: true));
       }
     } finally {
@@ -1230,9 +1208,6 @@ class TimeProvider
 
   // --- Gitee 日程同步 ---
 
-  @override
-  Stream<String> get scheduleGiteeSyncStream => _reporter.scheduleStatusStream;
-
   /// 目标"本身"发生变化（新增/改名/改类别/删除）时调用。
   ///
   /// 统计结果以 `目标id_日期` 为缓存键，目标结构一变，此前缓存的所有日期都
@@ -1286,8 +1261,6 @@ class TimeProvider
   int get _googleCalendarPullsInProgress => _googleImport.pullsInProgress;
   Set<String> get _pendingScheduleGiteeDateKeys => _giteePush.pendingDates;
   Map<String, int> get _scheduleGiteeDateRevisions => _giteePush.revisions;
-  @override
-  ScheduleSyncProgress? get scheduleSyncProgress => _reporter.progress;
   bool get hasPendingScheduleGiteeUpload => _giteePush.hasPendingUpload;
 
   bool get hasPendingTargetsGiteeUpload =>
@@ -1561,6 +1534,8 @@ class TimeProvider
   /// 读视图由独立对象按契约组合，门面只把它们交给组合根。
   ScheduleQuery get scheduleQuery => _scheduleQueryView;
   ShellStatusView get shellStatus => _shellStatusView;
+  SyncStatusView get syncStatus => _syncStatusView;
+  SettingsStatusView get settingsStatus => _settingsStatusView;
   CategorySidebarView get categorySidebar => _categorySidebarView;
   StatisticsQuery get statistics => _statisticsView;
   TargetStatsQuery get targetStats => _targetStatsView;

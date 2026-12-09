@@ -390,11 +390,11 @@ void main() {
 
     await _waitUntil(() => provider.hasScheduleAutoRefreshTimer);
     // 轮询可能正在跑，此时远程视图切换会被忽略，所以要重试到生效为止。
-    for (var i = 0; i < 100 && !provider.isRemoteViewEnabled; i++) {
+    for (var i = 0; i < 100 && !provider.syncStatus.isRemoteViewEnabled; i++) {
       await provider.syncActions.toggleRemoteScheduleView();
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    expect(provider.isRemoteViewEnabled, isTrue);
+    expect(provider.syncStatus.isRemoteViewEnabled, isTrue);
     expect(provider.hasScheduleAutoRefreshTimer, isTrue);
 
     await provider.syncActions.onAppBackgrounded();

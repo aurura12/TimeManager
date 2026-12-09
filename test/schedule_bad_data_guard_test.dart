@@ -325,7 +325,7 @@ void main() {
       await provider.identityActions.setScheduleUser(DiaryKind.j);
       // 身份切换完成后仍会异步刷新身份范围数据，等待这次刷新完成。
       await _waitUntil(() => !provider.hasScheduleSyncInFlight);
-      expect(provider.scheduleUser, DiaryKind.j);
+      expect(provider.settingsStatus.scheduleUser, DiaryKind.j);
 
       provider.scheduleActions.assignCategoryToSlots(
         {0},

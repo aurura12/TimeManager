@@ -77,8 +77,8 @@ void main() {
     addTearDown(provider.dispose);
 
     expect(provider.identityMode, AppIdentityMode.manual);
-    expect(provider.scheduleUser, DiaryKind.j);
-    expect(provider.hasSelectedScheduleUser, isTrue);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.j);
+    expect(provider.settingsStatus.hasSelectedScheduleUser, isTrue);
     expect(
       provider.scheduleQuery.getSlotsForDate('2026-09-08')?.first.label,
       '晶晶专属日程',
@@ -96,7 +96,7 @@ void main() {
     });
     addTearDown(provider.dispose);
 
-    expect(provider.hasSelectedScheduleUser, isFalse);
+    expect(provider.settingsStatus.hasSelectedScheduleUser, isFalse);
     expect(provider.scheduleQuery.getSlotsForDate('2026-09-08'), isNull);
   });
 }

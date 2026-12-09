@@ -68,8 +68,8 @@ extension SyncCenterProviderBinding on TimeProvider {
       // SyncOperationResult 才是当前一次运行的权威结果。
       SyncModule.googleCalendar: SyncModuleState(
         module: SyncModule.googleCalendar,
-        enabled: googleCalendarSyncEnabled,
-        status: !googleCalendarSyncEnabled
+        enabled: syncStatus.googleCalendarSyncEnabled,
+        status: !syncStatus.googleCalendarSyncEnabled
             ? SyncModuleStatus.disabled
             : hasGoogleCalendarSyncInFlight
                 ? SyncModuleStatus.syncing

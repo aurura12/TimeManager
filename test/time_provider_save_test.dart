@@ -432,7 +432,7 @@ void main() {
     store.slotWriteGate = null;
     gate.complete();
     await setter;
-    expect(provider.scheduleUser, DiaryKind.j);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.j);
     final root = jsonDecode(store.completedSlotWrites.single);
     expect(root[_dateKey(provider.scheduleQuery.currentDate)].last['l'], '切身份前编辑');
   });

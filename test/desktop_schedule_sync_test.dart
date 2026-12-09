@@ -129,7 +129,7 @@ void main() {
     );
     addTearDown(provider.dispose);
     final messages = <String>[];
-    final subscription = provider.scheduleGiteeSyncStream.listen(messages.add);
+    final subscription = provider.syncStatus.scheduleGiteeSyncStream.listen(messages.add);
     addTearDown(subscription.cancel);
 
     final targetDate = provider.scheduleQuery.currentDate.subtract(const Duration(days: 1));
@@ -203,7 +203,7 @@ void main() {
     );
     addTearDown(provider.dispose);
     final messages = <String>[];
-    final subscription = provider.scheduleGiteeSyncStream.listen(messages.add);
+    final subscription = provider.syncStatus.scheduleGiteeSyncStream.listen(messages.add);
     addTearDown(subscription.cancel);
 
     final previousDate = provider.scheduleQuery.currentDate.subtract(const Duration(days: 1));

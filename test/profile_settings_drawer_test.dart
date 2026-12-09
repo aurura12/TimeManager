@@ -39,8 +39,8 @@ void main() {
         providers: [
           ChangeNotifierProvider.value(value: provider),
           ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
-          ListenableProvider<SyncStatusView>.value(value: provider),
-          ListenableProvider<SettingsStatusView>.value(value: provider),
+          ListenableProvider<SyncStatusView>.value(value: provider.syncStatus),
+          ListenableProvider<SettingsStatusView>.value(value: provider.settingsStatus),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
           ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
@@ -101,8 +101,8 @@ void main() {
         providers: [
           ChangeNotifierProvider.value(value: provider),
           ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
-          ListenableProvider<SyncStatusView>.value(value: provider),
-          ListenableProvider<SettingsStatusView>.value(value: provider),
+          ListenableProvider<SyncStatusView>.value(value: provider.syncStatus),
+          ListenableProvider<SettingsStatusView>.value(value: provider.settingsStatus),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
           ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
@@ -172,8 +172,8 @@ void main() {
         providers: [
           ChangeNotifierProvider.value(value: provider),
           ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
-          ListenableProvider<SyncStatusView>.value(value: provider),
-          ListenableProvider<SettingsStatusView>.value(value: provider),
+          ListenableProvider<SyncStatusView>.value(value: provider.syncStatus),
+          ListenableProvider<SettingsStatusView>.value(value: provider.settingsStatus),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
           ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
@@ -265,8 +265,8 @@ void main() {
         providers: [
           ChangeNotifierProvider.value(value: provider),
           ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
-          ListenableProvider<SyncStatusView>.value(value: provider),
-          ListenableProvider<SettingsStatusView>.value(value: provider),
+          ListenableProvider<SyncStatusView>.value(value: provider.syncStatus),
+          ListenableProvider<SettingsStatusView>.value(value: provider.settingsStatus),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
           ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
@@ -564,7 +564,7 @@ void main() {
   testWidgets('desktop identity switch requires confirmation', (tester) async {
     final provider = await createIdentityProvider(tester);
     addTearDown(provider.dispose);
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
 
     await openDrawerWith(tester, provider, desktop: true);
     await tester.tap(find.text('乖乖'));
@@ -579,7 +579,7 @@ void main() {
     // 取消 → 身份不变，且身份列表仍在展开状态
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(find.text('晶晶'), findsOneWidget);
 
     // 再确认一次 → 真的切过去
@@ -587,7 +587,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('切换'));
     await tester.pumpAndSettle();
-    expect(provider.scheduleUser, DiaryKind.j);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.j);
   });
 
   testWidgets('mobile identity switch also requires confirmation',
@@ -609,14 +609,14 @@ void main() {
     // 取消 → 身份不变
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
 
     // 确认 → 切过去
     await tester.tap(find.text('晶晶'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('切换'));
     await tester.pumpAndSettle();
-    expect(provider.scheduleUser, DiaryKind.j);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.j);
   });
 
   testWidgets('first identity selection does not ask for confirmation',
@@ -644,7 +644,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
     });
-    expect(provider.hasSelectedScheduleUser, isFalse);
+    expect(provider.settingsStatus.hasSelectedScheduleUser, isFalse);
 
     await openDrawerWith(tester, provider, desktop: true);
     await tester.tap(find.text('选择用户身份'));
@@ -654,7 +654,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('确认切换身份'), findsNothing);
-    expect(provider.scheduleUser, DiaryKind.j);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.j);
   });
 
   testWidgets('desktop settings hide all manual schedule sync entries',
@@ -667,8 +667,8 @@ void main() {
         providers: [
           ChangeNotifierProvider.value(value: provider),
           ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
-          ListenableProvider<SyncStatusView>.value(value: provider),
-          ListenableProvider<SettingsStatusView>.value(value: provider),
+          ListenableProvider<SyncStatusView>.value(value: provider.syncStatus),
+          ListenableProvider<SettingsStatusView>.value(value: provider.settingsStatus),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
           ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
@@ -751,8 +751,8 @@ void main() {
           providers: [
             ChangeNotifierProvider.value(value: provider),
           ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
-          ListenableProvider<SyncStatusView>.value(value: provider),
-          ListenableProvider<SettingsStatusView>.value(value: provider),
+          ListenableProvider<SyncStatusView>.value(value: provider.syncStatus),
+          ListenableProvider<SettingsStatusView>.value(value: provider.settingsStatus),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
           ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),

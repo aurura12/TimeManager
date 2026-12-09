@@ -119,8 +119,8 @@ void main() {
         providers: [
           ChangeNotifierProvider<TimeProvider>(create: (_) => TimeProvider()),
           ListenableProvider<ScheduleQuery>(create: (c) => c.read<TimeProvider>().scheduleQuery),
-          ListenableProvider<SyncStatusView>(create: (c) => c.read<TimeProvider>()),
-          ListenableProvider<SettingsStatusView>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<SyncStatusView>(create: (c) => c.read<TimeProvider>().syncStatus),
+          ListenableProvider<SettingsStatusView>(create: (c) => c.read<TimeProvider>().settingsStatus),
           ListenableProvider<StatisticsQuery>(create: (c) => c.read<TimeProvider>().statistics),
           ListenableProvider<EventHistoryQuery>(create: (c) => c.read<TimeProvider>().eventHistory),
           ListenableProvider<ShellStatusView>(create: (c) => c.read<TimeProvider>().shellStatus),

@@ -146,8 +146,8 @@ Future<_HomeHarness> _pumpHome(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
         ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
-        ListenableProvider<SyncStatusView>.value(value: provider),
-        ListenableProvider<SettingsStatusView>.value(value: provider),
+        ListenableProvider<SyncStatusView>.value(value: provider.syncStatus),
+        ListenableProvider<SettingsStatusView>.value(value: provider.settingsStatus),
         ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
         ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
         ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),

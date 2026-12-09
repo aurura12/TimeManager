@@ -236,7 +236,7 @@ void main() {
 
     await provider.pullAllSchedulesFromGitee();
 
-    final progress = provider.scheduleSyncProgress;
+    final progress = provider.syncStatus.scheduleSyncProgress;
     expect(progress, isNotNull);
     expect(progress!.message, '全部拉取完成 (1 天)');
     expect(progress.completed, 1);
@@ -264,7 +264,7 @@ void main() {
 
     expect(await provider.overwriteAllSchedulesFromGitee(), isTrue);
 
-    final progress = provider.scheduleSyncProgress;
+    final progress = provider.syncStatus.scheduleSyncProgress;
     expect(progress, isNotNull);
     expect(progress!.message, '覆盖拉取完成');
     expect(progress.completed, 1);
@@ -755,7 +755,7 @@ void main() {
     }
 
     expect(saveCalls, 1);
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(provider.scheduleQuery.getSlotsForDate('2099-01-01'), isNull);
     expect(provider.scheduleQuery.getSlotsForDate('2099-01-02')![0].label, '初始化前导入');
     expect(
@@ -1185,19 +1185,19 @@ void main() {
     addTearDown(provider.dispose);
     gateEnabled = true;
     final statuses = <String>[];
-    final subscription = provider.syncStatusStream.listen(statuses.add);
+    final subscription = provider.syncStatus.syncStatusStream.listen(statuses.add);
     addTearDown(subscription.cancel);
 
     final sync = provider.syncScheduleToGitee(dateKey: '2026-09-06');
     await Future<void>.delayed(const Duration(milliseconds: 20));
 
-    expect(provider.scheduleSyncProgress?.message, '正在同步日程 2026-09-06');
+    expect(provider.syncStatus.scheduleSyncProgress?.message, '正在同步日程 2026-09-06');
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
     expect(
       statuses,
       contains('覆盖拉取未开始：已有日程同步任务'),
     );
-    expect(provider.scheduleSyncProgress?.isError, isFalse);
+    expect(provider.syncStatus.scheduleSyncProgress?.isError, isFalse);
 
     pullGate.complete();
     await sync;
@@ -1224,7 +1224,7 @@ void main() {
     final sync = provider.syncAllSchedulesToGitee();
     await Future<void>.delayed(const Duration(milliseconds: 20));
 
-    expect(provider.scheduleSyncProgress?.message, '正在同步日程 1/1');
+    expect(provider.syncStatus.scheduleSyncProgress?.message, '正在同步日程 1/1');
 
     pullGate.complete();
     await sync;
@@ -1316,7 +1316,7 @@ void main() {
       '覆盖拉取未开始：远程视图切换进行中',
     );
     expect(listPathsCalls, 0);
-    expect(provider.isRemoteViewEnabled, isFalse);
+    expect(provider.syncStatus.isRemoteViewEnabled, isFalse);
 
     provider.scheduleActions.assignCategoryToSlots(
       {0},
@@ -1328,7 +1328,7 @@ void main() {
     await provider.pullGoogleCalendarForDate(DateTime(2026, 9, 6));
     await provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')![0].label, '本地重叠');
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(giteeUploads, 0);
     expect(googlePulls, 0);
     expect(googleUploads, 0);
@@ -1336,7 +1336,7 @@ void main() {
     releaseSave.complete();
     await remoteView;
 
-    expect(provider.isRemoteViewEnabled, isTrue);
+    expect(provider.syncStatus.isRemoteViewEnabled, isTrue);
     expect(listPathsCalls, 0);
     expect(prefs.getString('daily_slots'), beforeSlots);
     expect(prefs.getStringList('pending_gitee_sync_dates'), beforeGiteePending);
@@ -1405,7 +1405,7 @@ void main() {
     final diskBefore = prefs.getString('daily_slots');
 
     await provider.syncActions.toggleRemoteScheduleView();
-    expect(provider.isRemoteViewEnabled, isTrue);
+    expect(provider.syncStatus.isRemoteViewEnabled, isTrue);
     final savesAfterOpen = saveCalls;
     final googlePullsAfterOpen = googlePulls;
 
@@ -1425,7 +1425,7 @@ void main() {
     await provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
 
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(saveCalls, savesAfterOpen);
     expect(googlePulls, googlePullsAfterOpen);
     expect(giteeUploads, 0);
@@ -1462,18 +1462,18 @@ void main() {
     final localDisk = prefs.getString('daily_slots');
 
     await provider.syncActions.toggleRemoteScheduleView();
-    expect(provider.isRemoteViewEnabled, isTrue);
+    expect(provider.syncStatus.isRemoteViewEnabled, isTrue);
     expect(provider.scheduleQuery.slots[0].label, '远端');
 
     failSave = true;
     await provider.syncActions.toggleRemoteScheduleView();
-    expect(provider.isRemoteViewEnabled, isTrue);
+    expect(provider.syncStatus.isRemoteViewEnabled, isTrue);
     expect(provider.scheduleQuery.slots[0].label, '远端');
     expect(prefs.getString('daily_slots'), localDisk);
 
     failSave = false;
     await provider.syncActions.toggleRemoteScheduleView();
-    expect(provider.isRemoteViewEnabled, isFalse);
+    expect(provider.syncStatus.isRemoteViewEnabled, isFalse);
     expect(provider.scheduleQuery.slots[0].label, '本地重叠');
     expect(jsonDecode(prefs.getString('daily_slots')!)['2026-09-06'][0]['l'],
         '本地重叠');
@@ -1505,11 +1505,11 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     final attemptedIdentity = provider.identityActions.setScheduleUser(DiaryKind.j);
     await attemptedIdentity;
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     gate.complete();
 
     expect(await overwrite, isTrue);
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(provider.scheduleQuery.getSlotsForDate('2026-01-01'), isNull);
     expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')![0].label, '远端');
     final prefs = await SharedPreferences.getInstance();
@@ -1579,7 +1579,7 @@ void main() {
 
     final overwrite = provider.overwriteAllSchedulesFromGitee();
     expect(await overwrite, isFalse);
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     // SharedPreferences 的内存值可能已先更新，持久存储仍须保持旧身份。
     expect(
       identityStore == null
@@ -1596,7 +1596,7 @@ void main() {
 
     releaseManualWrite.complete();
     await setter;
-    expect(provider.scheduleUser, DiaryKind.j);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.j);
     expect(prefs.getString('schedule_user_kind'), 'j');
     expect(prefs.getString('daily_slots'), beforeSlots);
     expect(prefs.getString('schedule_overwrite_transaction_journal'), isNull);
@@ -1652,12 +1652,12 @@ void main() {
     while (!provider.shellStatus.isInitialLoadFinished) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
-    expect(provider.hasSelectedScheduleUser, isFalse);
+    expect(provider.settingsStatus.hasSelectedScheduleUser, isFalse);
 
     await provider.identityActions.setScheduleUser(DiaryKind.j);
 
-    expect(provider.scheduleUser, DiaryKind.g);
-    expect(provider.hasSelectedScheduleUser, isFalse);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.hasSelectedScheduleUser, isFalse);
     expect(secureManualKind, isNull);
     final prefsAfterFailure = await SharedPreferences.getInstance();
     expect(prefsAfterFailure.getString('schedule_user_kind'), isNull);
@@ -1672,8 +1672,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
 
-    expect(restarted.scheduleUser, DiaryKind.g);
-    expect(restarted.hasSelectedScheduleUser, isFalse);
+    expect(restarted.settingsStatus.scheduleUser, DiaryKind.g);
+    expect(restarted.settingsStatus.hasSelectedScheduleUser, isFalse);
     expect(secureManualKind, isNull);
   });
 
@@ -1747,13 +1747,13 @@ void main() {
 
     releaseIdentityLoad.complete();
     final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (!provider.hasSelectedScheduleUser &&
+    while (!provider.settingsStatus.hasSelectedScheduleUser &&
         DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(await provider.overwriteAllSchedulesFromGitee(), isTrue);
     expect(listPathsCalls, greaterThan(0));
     expect(pullDayCalls, greaterThan(0));
@@ -1915,7 +1915,7 @@ void main() {
     expect(diskSlots.containsKey('2026-01-01'), isFalse);
     expect(provider.pendingGiteeSyncDates, isEmpty);
     expect(provider.pendingGoogleSyncDates, isEmpty);
-    expect(provider.pendingSyncDates, isEmpty);
+    expect(provider.syncStatus.pendingSyncDates, isEmpty);
     expect(prefs.getStringList('pending_gitee_sync_dates'), isEmpty);
     expect(prefs.getStringList('pending_google_sync_dates'), isEmpty);
     expect(prefs.getStringList('pending_sync_dates'), isEmpty);
@@ -1945,12 +1945,12 @@ void main() {
     final attemptedIdentity = provider.identityActions.setScheduleUser(DiaryKind.j);
     await attemptedIdentity;
     final prefs = await SharedPreferences.getInstance();
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(prefs.getString('schedule_user_kind'), 'g');
     releaseSave.complete();
 
     expect(await overwrite, isTrue);
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(provider.scheduleQuery.getSlotsForDate('2026-01-01'), isNull);
     expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')![0].label, '远端');
     expect(prefs.getString('schedule_user_kind'), 'g');
@@ -1975,7 +1975,7 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
     expect(attemptedIdentity, isTrue);
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(prefs.getString('schedule_user_kind'), 'g');
     expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')![0].label, '远端');
     expect(prefs.getString('schedule_overwrite_transaction_journal'), isNull);
@@ -2014,7 +2014,7 @@ void main() {
     expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')![0].label, '远端');
     expect(provider.pendingGiteeSyncDates, isEmpty);
     expect(provider.pendingGoogleSyncDates, isEmpty);
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(prefs.getString('schedule_user_kind'), 'g');
   });
 
@@ -2058,7 +2058,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     final prefs = await SharedPreferences.getInstance();
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(provider.scheduleQuery.getSlotsForDate('2026-01-01'), isNull);
     expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')![0].label, '远端');
     expect(provider.pendingGiteeSyncDates, isEmpty);
@@ -2078,7 +2078,7 @@ void main() {
     final provider = await _createProvider(failPull: true);
     addTearDown(provider.dispose);
     final statuses = <String>[];
-    final subscription = provider.scheduleGiteeSyncStream.listen(statuses.add);
+    final subscription = provider.syncStatus.scheduleGiteeSyncStream.listen(statuses.add);
     addTearDown(subscription.cancel);
 
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
@@ -2182,11 +2182,11 @@ void main() {
     final overwrite = provider.overwriteAllSchedulesFromGitee();
     await removeStarted.future;
     final attemptedIdentity = provider.identityActions.setScheduleUser(DiaryKind.j);
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     releaseRemove.complete();
     await attemptedIdentity;
     expect(await overwrite, isTrue);
-    expect(provider.scheduleUser, DiaryKind.g);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.g);
     expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')![0].label, '远端');
     final prefs = await SharedPreferences.getInstance();
     expect(
@@ -2200,7 +2200,7 @@ void main() {
     // transaction has finished.
     expect(prefs.getString('schedule_user_kind'), 'g');
     await provider.identityActions.setScheduleUser(DiaryKind.j);
-    expect(provider.scheduleUser, DiaryKind.j);
+    expect(provider.settingsStatus.scheduleUser, DiaryKind.j);
     expect(prefs.getString('schedule_user_kind'), 'j');
 
     final restarted = TimeProvider(
@@ -2337,8 +2337,8 @@ void main() {
         providers: [
           ChangeNotifierProvider.value(value: provider),
           ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
-          ListenableProvider<SyncStatusView>.value(value: provider),
-          ListenableProvider<SettingsStatusView>.value(value: provider),
+          ListenableProvider<SyncStatusView>.value(value: provider.syncStatus),
+          ListenableProvider<SettingsStatusView>.value(value: provider.settingsStatus),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
           ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
@@ -2400,8 +2400,8 @@ void main() {
         providers: [
           ChangeNotifierProvider.value(value: provider),
           ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
-          ListenableProvider<SyncStatusView>.value(value: provider),
-          ListenableProvider<SettingsStatusView>.value(value: provider),
+          ListenableProvider<SyncStatusView>.value(value: provider.syncStatus),
+          ListenableProvider<SettingsStatusView>.value(value: provider.settingsStatus),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
           ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
@@ -2503,7 +2503,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
     await provider.syncActions.toggleRemoteScheduleView();
-    expect(provider.isRemoteViewEnabled, isTrue);
+    expect(provider.syncStatus.isRemoteViewEnabled, isTrue);
     final pullsAfterFirstOpen = jPulls;
     expect(pullsAfterFirstOpen, greaterThan(0));
     expect(provider.scheduleQuery.slots.any((slot) => slot.label == '远端'), isTrue);
@@ -2587,7 +2587,7 @@ void main() {
     await provider.syncActions.toggleRemoteScheduleView();
     await provider.syncActions.toggleRemoteScheduleView();
     await provider.syncActions.toggleRemoteScheduleView(); // 二次打开，命中缓存
-    expect(provider.isRemoteViewEnabled, isTrue);
+    expect(provider.syncStatus.isRemoteViewEnabled, isTrue);
     // 远端数据只走内存：磁盘里仍是本机数据，且绝不能出现远端条目。
     final disk = prefs.getString('daily_slots')!;
     expect(disk.contains('远端'), isFalse);

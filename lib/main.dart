@@ -733,8 +733,8 @@ class _TimeProviderScopeState extends State<_TimeProviderScope> {
         ),
         // 其余读视图与动作面都指向同一个实例：组件只声明自己需要的切片，
         // 既不会被整页通知牵连，也拿不到别的模块的写能力。
-        ListenableProvider<SyncStatusView>.value(value: _provider),
-        ListenableProvider<SettingsStatusView>.value(value: _provider),
+        ListenableProvider<SyncStatusView>.value(value: _provider.syncStatus),
+        ListenableProvider<SettingsStatusView>.value(value: _provider.settingsStatus),
         ListenableProvider<StatisticsQuery>.value(value: _provider.statistics),
         ListenableProvider<EventHistoryQuery>.value(value: _provider.eventHistory),
         ListenableProvider<ShellStatusView>.value(value: _provider.shellStatus),
