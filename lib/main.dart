@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:home_widget/home_widget.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:time_manager/providers/theme_mode_provider.dart';
 import 'package:time_manager/providers/background_image_provider.dart';
 import 'app/app_recovery.dart';
+import 'app/error_handling.dart';
 import 'app/error_reference.dart';
 import 'providers/main_tab_provider.dart';
 import 'providers/now_marker_provider.dart';
@@ -121,49 +121,7 @@ bool isDismissiblePopupRoute(Route<dynamic>? route) {
 
 
 
-/// 自定义 HttpOverrides，解决部分 Android 设备（特别是 MIUI）上
-/// HttpClient 的 SSL 握手不稳定问题。
-class _StableHttpOverrides extends HttpOverrides {
-  @override
-  HttpClient createHttpClient(SecurityContext? context) {
-    final client = super.createHttpClient(context);
-    // 延长连接超时，避免弱网环境下的频繁超时
-    client.connectionTimeout = const Duration(seconds: 20);
-    // 延长空闲超时，减少连接断开后重新 SSL 握手
-    client.idleTimeout = const Duration(seconds: 60);
-    return client;
-  }
-}
 
-void installGlobalLogErrorHandlers(AppLogService service) {
-  FlutterError.onError = (details) {
-    final code = buildErrorReferenceCode(
-      scope: 'UI',
-      error: details.exception,
-      stackTrace: details.stack,
-    );
-    service.error(
-      'Flutter 未捕获异常 [$code]',
-      source: 'flutter',
-      error: details.exception,
-      stackTrace: details.stack,
-    );
-  };
-  PlatformDispatcher.instance.onError = (error, stackTrace) {
-    final code = buildErrorReferenceCode(
-      scope: 'DART',
-      error: error,
-      stackTrace: stackTrace,
-    );
-    service.error(
-      'Dart 未捕获异步异常 [$code]',
-      source: 'dart',
-      error: error,
-      stackTrace: stackTrace,
-    );
-    return false;
-  };
-}
 
 void _runStartupFailurePage({
   required AppLogService service,
@@ -232,7 +190,7 @@ Future<void> _initializeAndRunApplication({
       stackTrace: stackTrace,
     );
   }
-  HttpOverrides.global = _StableHttpOverrides();
+  HttpOverrides.global = StableHttpOverrides();
 
   // 提醒（仅 Android）。原生事件导入必须在 AppLogService.initialize() 之后，
   // 触发过程的日志才会出现在「运行日志」里。fire-and-forget：
