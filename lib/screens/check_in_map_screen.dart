@@ -5,7 +5,6 @@ import '../models/check_in_goal.dart';
 import '../models/check_in_record.dart';
 import '../models/check_in_view_filter.dart';
 import '../models/known_google_users.dart';
-import '../services/check_in_sync_service.dart';
 import '../widgets/check_in_map_preview.dart';
 
 import '../theme/app_semantic_colors.dart';
@@ -14,12 +13,10 @@ class CheckInMapScreen extends StatefulWidget {
   const CheckInMapScreen({
     super.key,
     required this.goals,
-    required this.syncService,
     this.initialFilter,
   });
 
   final List<CheckInGoal> goals;
-  final CheckInSyncService syncService;
   final CheckInViewFilter? initialFilter;
 
   @override

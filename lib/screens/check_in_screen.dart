@@ -757,7 +757,6 @@ class _CheckInScreenState extends State<CheckInScreen> {
                   MaterialPageRoute(
                     builder: (_) => CheckInMapScreen(
                       goals: _controller.goals,
-                      syncService: _controller.sync,
                       initialFilter: _controller.filter,
                     ),
                   ),
@@ -778,7 +777,6 @@ class _CheckInScreenState extends State<CheckInScreen> {
               MaterialPageRoute(
                 builder: (_) => CheckInMapScreen(
                   goals: _controller.goals,
-                  syncService: _controller.sync,
                   initialFilter: _controller.filter,
                 ),
               ),

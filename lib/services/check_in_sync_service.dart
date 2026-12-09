@@ -83,7 +83,6 @@ class CheckInSyncService {
   CheckInDocument _document = CheckInDocument.empty;
   bool _loading = false;
   bool _syncing = false;
-  String? _lastError;
 
   /// Serializes async operations across all check-in service instances.
   Future<T> _synchronized<T>(
@@ -108,7 +107,6 @@ class CheckInSyncService {
   CheckInDocument get document => _document;
   bool get loading => _loading;
   bool get syncing => _syncing;
-  String? get lastError => _lastError;
 
   List<CheckInGoal> get goalsWithRecords => _document.goalsWithRecords();
 
@@ -193,10 +191,6 @@ class CheckInSyncService {
   /// 是否已识别用户（含曾登录但日历 token 暂时失效）
   bool get hasIdentity => currentUser != null;
 
-  /// 日历是否在线（与打卡身份无关）
-  bool get isCalendarOnline =>
-      AppIdentityService.isGoogleMode && GoogleCalendarService.isSignedIn;
-
   /// 重新读取本地存储里的打卡文档。
   ///
   /// 「同步中心 → 拉取远端」跑在另一个服务实例上，只写本地存储；页面持有的
@@ -216,7 +210,6 @@ class CheckInSyncService {
     bool retryPhotoCleanup = true,
   }) async {
     if (!silent) _loading = true;
-    _lastError = null;
     try {
       await AppIdentityService.load();
       // Windows 无 Google 登录，打卡身份来自手动选择的角色
@@ -250,13 +243,9 @@ class CheckInSyncService {
               local == null ? remote : CheckInDocument.merge(local, remote);
           // 先合并，再给最终选中的旧目标补时间戳，避免陈旧本地目标覆盖远端新版本。
           _document = await _migrateLegacyGoalTimestamps(merged);
-          if (!await CheckInLocalStore.saveDraft(_document)) {
-            _lastError = '本地保存失败，打卡数据可能无法在重启后保留';
-          } else {
-            _lastError = null;
-          }
-        } catch (e) {
-          _lastError = '解析远端打卡数据失败: $e';
+          await CheckInLocalStore.saveDraft(_document);
+        } catch (_) {
+          // 解析失败时保留本地数据，等下次同步再试。
         }
       } else if (pull.notFound && local != null) {
         // 远端文件确认不存在时，本地目标没有远端新版本可冲突。
@@ -282,7 +271,6 @@ class CheckInSyncService {
         doc.withLegacyGoalTimestamps(DateTime.now().millisecondsSinceEpoch);
     if (identical(migrated, doc)) return doc;
     if (!await CheckInLocalStore.saveDraft(migrated)) {
-      _lastError = '本地保存失败，打卡数据可能无法在重启后保留';
       return doc;
     }
     return migrated;
@@ -308,7 +296,6 @@ class CheckInSyncService {
   }) async {
     return _synchronized(() async {
       _syncing = true;
-      _lastError = null;
       try {
         final token = await _requireToken();
         if (token == null) {
@@ -362,7 +349,6 @@ class CheckInSyncService {
   }) async {
     return _synchronized(() async {
       _syncing = true;
-      _lastError = null;
       try {
         return await _pushToGitHubInternal();
       } catch (e) {
@@ -520,7 +506,6 @@ class CheckInSyncService {
     final scope = _syncScope;
     final result = await _synchronized(() async {
       _syncing = true;
-      _lastError = null;
       try {
         final user = await _requireUser();
         if (!hasIdentity || user == null) {
@@ -578,7 +563,6 @@ class CheckInSyncService {
     final scope = _syncScope;
     final result = await _synchronized(() async {
       _syncing = true;
-      _lastError = null;
       try {
         final user = await _requireUser();
         if (!hasIdentity || user == null) {
@@ -667,7 +651,6 @@ class CheckInSyncService {
     }
     final result = await _synchronized(() async {
       _syncing = true;
-      _lastError = null;
       try {
         final token = await _requireToken();
         if (token == null) {
@@ -768,7 +751,6 @@ class CheckInSyncService {
     }
     final result = await _synchronized(() async {
       _syncing = true;
-      _lastError = null;
       try {
         final token = await _requireToken();
         if (token == null) {
