@@ -5,6 +5,7 @@ import 'package:time_manager/contracts/category_actions.dart';
 import 'package:time_manager/contracts/category_sidebar_view.dart';
 import 'package:time_manager/contracts/event_history_query.dart';
 import 'package:time_manager/contracts/identity_actions.dart';
+import 'package:time_manager/contracts/log_sink.dart';
 import 'package:time_manager/contracts/schedule_actions.dart';
 import 'package:time_manager/contracts/schedule_query.dart';
 import 'package:time_manager/contracts/settings_status_view.dart';
@@ -18,12 +19,21 @@ import 'package:time_manager/contracts/template_actions.dart';
 import 'package:time_manager/providers/adapters/time_provider_search_source.dart';
 import 'package:time_manager/providers/time_provider.dart';
 
+import 'fakes/fake_log_sink.dart';
+
 /// 只注册契约、不接管门面生命周期。
 ///
 /// 自己调用 provider.dispose 的测试用这个，避免双重释放。
-Widget contractsFor(TimeProvider provider, {required Widget child}) =>
+Widget contractsFor(
+  TimeProvider provider, {
+  required Widget child,
+  LogSink? logSink,
+  AppLogQuery? appLogQuery,
+}) =>
     MultiProvider(
       providers: [
+        Provider<LogSink>.value(value: logSink ?? FakeLogSink()),
+        ListenableProvider<AppLogQuery>.value(value: appLogQuery ?? FakeAppLogQuery()),
         ListenableProvider<ScheduleQuery>.value(value: provider),
         ListenableProvider<SyncStatusView>.value(value: provider),
         ListenableProvider<SettingsStatusView>.value(value: provider),
@@ -49,9 +59,19 @@ Widget contractsFor(TimeProvider provider, {required Widget child}) =>
 /// 生产环境的完整宿主：注册契约，并由 widget 负责释放门面。
 ///
 /// lazy: false 保证 create 立即执行，卸载时才会调用 dispose 释放防抖定时器。
-Widget withContracts(TimeProvider provider, Widget child) =>
+Widget withContracts(
+  TimeProvider provider,
+  Widget child, {
+  LogSink? logSink,
+  AppLogQuery? appLogQuery,
+}) =>
     ChangeNotifierProvider<TimeProvider>(
       lazy: false,
       create: (_) => provider,
-      child: contractsFor(provider, child: child),
+      child: contractsFor(
+        provider,
+        child: child,
+        logSink: logSink,
+        appLogQuery: appLogQuery,
+      ),
     );

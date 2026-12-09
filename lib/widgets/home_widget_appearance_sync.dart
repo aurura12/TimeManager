@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../services/app_log_service.dart';
+import 'package:provider/provider.dart';
+
+import '../contracts/log_sink.dart';
 import '../services/home_widget_service.dart';
 import '../services/home_widget_theme.dart';
 import '../utils/platform_features.dart';
@@ -41,6 +43,8 @@ class HomeWidgetAppearanceSync extends StatefulWidget {
 
 class _HomeWidgetAppearanceSyncState extends State<HomeWidgetAppearanceSync>
     with WidgetsBindingObserver {
+
+  late final LogSink _log = context.read<LogSink>();
   String? _lastSignature;
   String? _lastPayload;
 
@@ -111,7 +115,7 @@ class _HomeWidgetAppearanceSyncState extends State<HomeWidgetAppearanceSync>
       _lastSignature = null;
       _lastPayload = null;
       debugPrint('同步桌面小组件外观失败: $error');
-      AppLogService.instance.warning(
+      _log.warning(
         '同步桌面小组件外观失败',
         source: 'home_widget',
         error: error,

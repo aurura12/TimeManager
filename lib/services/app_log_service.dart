@@ -4,10 +4,11 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 
+import '../contracts/log_sink.dart';
 import '../models/app_log_entry.dart';
 import 'app_log_store.dart';
 
-class AppLogService extends ChangeNotifier {
+class AppLogService extends ChangeNotifier implements LogSink, AppLogQuery {
   /// 全局日志出口。
   ///
   /// 生产环境由 main.dart 最先初始化（`_bootstrapAsync` 里取它并挂错误处理器）。
@@ -48,10 +49,13 @@ class AppLogService extends ChangeNotifier {
   Future<void> _writeQueue = Future<void>.value();
   int _storedLineCount = 0;
 
+  @override
   List<AppLogEntry> get entries => List<AppLogEntry>.unmodifiable(_entries);
 
+  @override
   bool get isInitialized => _initialized;
 
+  @override
   Future<void> initialize() {
     if (_initialized) return Future<void>.value();
     return _initializationFuture ??= _initialize();
@@ -247,6 +251,7 @@ class AppLogService extends ChangeNotifier {
     return completer.future;
   }
 
+  @override
   void info(
     String message, {
     String source = 'app',
@@ -262,6 +267,7 @@ class AppLogService extends ChangeNotifier {
     );
   }
 
+  @override
   void warning(
     String message, {
     String source = 'app',
@@ -277,6 +283,7 @@ class AppLogService extends ChangeNotifier {
     );
   }
 
+  @override
   void error(
     String message, {
     String source = 'app',
@@ -292,6 +299,7 @@ class AppLogService extends ChangeNotifier {
     );
   }
 
+  @override
   Future<void> clear() async {
     _entries.clear();
     _storedLineCount = 0;

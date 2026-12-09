@@ -5,7 +5,9 @@ import 'package:intl/intl.dart';
 
 import '../models/check_in_goal.dart';
 import '../models/check_in_reminder.dart';
-import '../services/app_log_service.dart';
+import 'package:provider/provider.dart';
+
+import '../contracts/log_sink.dart';
 import '../services/check_in_reminder_service.dart';
 import '../services/reminder_platform.dart';
 import '../theme/app_semantic_colors.dart';
@@ -27,6 +29,8 @@ class AddCheckInGoalScreen extends StatefulWidget {
 }
 
 class _AddCheckInGoalScreenState extends State<AddCheckInGoalScreen> {
+
+  late final LogSink _log = context.read<LogSink>();
   final _nameController = TextEditingController();
   final _descController = TextEditingController();
   final _countController = TextEditingController(text: '1');
@@ -177,7 +181,7 @@ class _AddCheckInGoalScreenState extends State<AddCheckInGoalScreen> {
       });
     } catch (error, stackTrace) {
       // 读不到就按未开启处理，不能因此让编辑页打不开
-      AppLogService.instance.warning(
+      _log.warning(
         '读取打卡提醒设置失败',
         source: CheckInReminderService.logSource,
         error: error,
@@ -263,7 +267,7 @@ class _AddCheckInGoalScreenState extends State<AddCheckInGoalScreen> {
           ),
         );
       } catch (error, stackTrace) {
-        AppLogService.instance.error(
+        _log.error(
           '保存打卡提醒设置失败',
           source: CheckInReminderService.logSource,
           error: error,

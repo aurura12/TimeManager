@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/check_in_goal.dart';
-import '../services/app_log_service.dart';
+import 'package:provider/provider.dart';
+
+import '../contracts/log_sink.dart';
 import '../services/check_in_location_service.dart';
 import '../services/check_in_sync_service.dart';
 import '../utils/haptics.dart';
@@ -35,6 +37,8 @@ class CheckInPhotoSheet extends StatefulWidget {
 
 class _CheckInPhotoSheetState extends State<CheckInPhotoSheet>
     with SingleTickerProviderStateMixin {
+
+  late final LogSink _log = context.read<LogSink>();
   final _picker = ImagePicker();
 
   File? _photoFile;
@@ -115,7 +119,7 @@ class _CheckInPhotoSheetState extends State<CheckInPhotoSheet>
     try {
       access = await CheckInLocationService.getCurrentLocationWithStatus();
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '打卡弹窗获取定位时发生未处理异常',
         source: CheckInLocationService.logSource,
         error: error,

@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../models/changelog_entry.dart';
-import '../services/app_log_service.dart';
+import 'package:provider/provider.dart';
+
+import '../contracts/log_sink.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import '../utils/changelog_parser.dart';
@@ -32,6 +34,8 @@ class ChangelogScreen extends StatefulWidget {
 }
 
 class _ChangelogScreenState extends State<ChangelogScreen> {
+
+  late final LogSink _log = context.read<LogSink>();
   late Future<List<ChangelogEntry>> _changelog = _load();
   String? _currentLabel;
 
@@ -62,7 +66,7 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
       return parseChangelog(await loader());
     } catch (error, stackTrace) {
       try {
-        AppLogService.instance.warning(
+        _log.warning(
           '读取更新日志失败',
           source: 'changelog',
           error: error,

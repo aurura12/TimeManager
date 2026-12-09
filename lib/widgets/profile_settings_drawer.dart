@@ -28,7 +28,7 @@ import '../providers/desktop_shortcut_provider.dart';
 import '../providers/desktop_layout_provider.dart';
 import '../providers/menu_bar_provider.dart';
 import '../screens/desktop_layout_settings_screen.dart';
-import '../services/app_log_service.dart';
+import '../contracts/log_sink.dart';
 import '../services/diary_reminder_service.dart';
 import '../services/time_block_reminder_service.dart';
 import '../screens/app_log_screen.dart';
@@ -109,6 +109,8 @@ class ProfileSettingsDrawer extends StatefulWidget {
 }
 
 class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
+
+  late final LogSink _log = context.read<LogSink>();
   _ProfileDrawerSection? _expandedSection;
   final _listKey = GlobalKey(debugLabel: 'profile-settings-list');
   final _sectionKeys = {
@@ -196,7 +198,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
       status = await DiaryReminderService.loadStatus();
     } catch (error, stackTrace) {
       // 抽屉必须能打开：任何异常都降级成安全默认值，不允许抛进 build
-      AppLogService.instance.warning(
+      _log.warning(
         '读取写日记提醒设置失败',
         source: DiaryReminderService.logSource,
         error: error,
@@ -987,7 +989,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
         showAppSnackBar(context, message);
       }
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '切换写日记提醒失败',
         source: DiaryReminderService.logSource,
         error: error,
@@ -1044,7 +1046,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
         showAppSnackBar(context, message);
       }
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '保存写日记提醒时间失败',
         source: DiaryReminderService.logSource,
         error: error,
@@ -1071,7 +1073,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
         message ?? '测试通知已发送；若没看到，请检查系统通知设置',
       );
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '发送写日记提醒测试通知失败',
         source: DiaryReminderService.logSource,
         error: error,
@@ -1087,7 +1089,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     try {
       await DiaryReminderService.openSystemSettings();
     } catch (error, stackTrace) {
-      AppLogService.instance.warning(
+      _log.warning(
         '打开系统通知设置失败',
         source: DiaryReminderService.logSource,
         error: error,
@@ -1192,7 +1194,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
         _timeBlockReminderLoaded = true;
       });
     } catch (error, stackTrace) {
-      AppLogService.instance.warning(
+      _log.warning(
         '读取时间块提醒设置失败',
         source: TimeBlockReminderService.logSource,
         error: error,
@@ -1267,7 +1269,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
         showAppSnackBar(context, message);
       }
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '切换时间块提醒失败',
         source: TimeBlockReminderService.logSource,
         error: error,
@@ -1323,7 +1325,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
         showAppSnackBar(context, message);
       }
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '保存时间块提醒提前量失败',
         source: TimeBlockReminderService.logSource,
         error: error,
@@ -1350,7 +1352,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
         message ?? '测试通知已发送；若没看到，请检查系统通知设置',
       );
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '发送时间块提醒测试通知失败',
         source: TimeBlockReminderService.logSource,
         error: error,
@@ -1366,7 +1368,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     try {
       await TimeBlockReminderService.openSystemSettings();
     } catch (error, stackTrace) {
-      AppLogService.instance.warning(
+      _log.warning(
         '打开系统通知设置失败',
         source: TimeBlockReminderService.logSource,
         error: error,

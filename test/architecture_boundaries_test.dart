@@ -809,4 +809,24 @@ void main() {
     expect(service, contains('TargetActivityStats activityStats'));
   });
 
+  test('界面层不再直接访问全局日志单例', () {
+    final violations = <String>[];
+    for (final root in ['lib/screens', 'lib/widgets']) {
+      for (final file in Directory(root).listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) continue;
+        for (final line in file.readAsLinesSync()) {
+          if (line.contains('AppLogService.instance')) {
+            violations.add('${file.path}: ${line.trim()}');
+          }
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '日志写入走 contracts/log_sink.dart 的 LogSink，由注入获得：\n'
+          '${violations.join('\n')}',
+    );
+  });
+
 }

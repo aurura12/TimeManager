@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../models/app_log_entry.dart';
+import 'package:provider/provider.dart';
+
+import '../contracts/log_sink.dart';
 import '../services/app_log_export_service.dart';
-import '../services/app_log_service.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_tokens.dart';
 import '../utils/app_snack_bar.dart';
@@ -14,7 +16,8 @@ import '../utils/app_snack_bar.dart';
 class AppLogScreen extends StatefulWidget {
   const AppLogScreen({super.key, this.service});
 
-  final AppLogService? service;
+  /// 测试可注入假实现；生产从 Provider 取同一实例。
+  final AppLogQuery? service;
 
   @override
   State<AppLogScreen> createState() => _AppLogScreenState();
@@ -23,12 +26,13 @@ class AppLogScreen extends StatefulWidget {
 class _AppLogScreenState extends State<AppLogScreen> {
   static final DateFormat _dateFormat = DateFormat('yyyy-MM-dd HH:mm:ss.SSS');
 
-  late final AppLogService _service = widget.service ?? AppLogService.instance;
+  late final AppLogQuery _service;
   AppLogLevel? _selectedLevel;
 
   @override
   void initState() {
     super.initState();
+    _service = widget.service ?? context.read<AppLogQuery>();
     unawaited(_service.initialize());
   }
 

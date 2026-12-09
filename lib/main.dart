@@ -26,6 +26,7 @@ import 'contracts/backup_actions.dart';
 import 'contracts/category_actions.dart';
 import 'contracts/event_history_query.dart';
 import 'contracts/identity_actions.dart';
+import 'contracts/log_sink.dart';
 import 'contracts/schedule_actions.dart';
 import 'contracts/schedule_query.dart';
 import 'contracts/settings_status_view.dart';
@@ -514,6 +515,9 @@ Future<void> _initializeAndRunApplication({
   runApp(
     MultiProvider(
       providers: [
+        // 日志出口与日志页的只读查询共用同一个实例。
+        Provider<LogSink>.value(value: appLogService),
+        ListenableProvider<AppLogQuery>.value(value: appLogService),
         // 应用级共享实例：飞书同步带进度状态，必须全局唯一。
         Provider<FeishuCalendarSyncService>.value(value: feishuCalendarSync),
         // 所有同步入口（同步中心、日程页、出行页、日记页、打卡、后台自动

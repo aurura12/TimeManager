@@ -16,7 +16,7 @@ import '../contracts/schedule_query.dart';
 import '../contracts/shell_status_view.dart';
 import '../contracts/sync_actions.dart';
 import '../contracts/sync_status_view.dart';
-import '../services/app_log_service.dart';
+import '../contracts/log_sink.dart';
 import '../services/diary_auto_sync_service.dart';
 import '../services/diary_local_store.dart';
 import '../services/check_in_reminder_service.dart';
@@ -55,6 +55,8 @@ class MainScreen extends StatefulWidget {
 }
 
 class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
+
+  late final LogSink _log = context.read<LogSink>();
   MainTabId? _selectedTab;
   LocalHistoryEntry? _hiddenTabHistory;
 
@@ -227,7 +229,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     try {
       await DiaryReminderDiagnostics.importPendingEvents();
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '原生提醒日志导入失败',
         source: DiaryReminderService.logSource,
         error: error,
@@ -238,7 +240,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       // 未初始化或非 Android 时会同步短路，不影响既有测试
       await DiaryReminderService.ensureScheduled();
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '写日记提醒恢复自检失败',
         source: DiaryReminderService.logSource,
         error: error,
@@ -250,7 +252,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       // 权威的"目标是否还存在"由打卡页打开时用完整列表对齐
       await CheckInReminderService.reconcile();
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '打卡提醒恢复自检失败',
         source: CheckInReminderService.logSource,
         error: error,
@@ -263,7 +265,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         trigger: TimeBlockReminderTrigger.resume,
       );
     } catch (error, stackTrace) {
-      AppLogService.instance.error(
+      _log.error(
         '时间块提醒恢复自检失败',
         source: TimeBlockReminderService.logSource,
         error: error,

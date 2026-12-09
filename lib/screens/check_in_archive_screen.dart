@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
 import '../models/check_in_goal.dart';
-import '../services/app_log_service.dart';
+import 'package:provider/provider.dart';
+
+import '../contracts/log_sink.dart';
 import '../services/check_in_reminder_service.dart';
 import '../services/check_in_sync_service.dart';
 import '../utils/app_snack_bar.dart';
@@ -22,6 +24,8 @@ class CheckInArchiveScreen extends StatefulWidget {
 }
 
 class _CheckInArchiveScreenState extends State<CheckInArchiveScreen> {
+
+  late final LogSink _log = context.read<LogSink>();
   List<CheckInGoal> get _archivedGoals =>
       widget.syncService.goalsWithRecords.where((g) => g.isArchived).toList();
 
@@ -37,7 +41,7 @@ class _CheckInArchiveScreenState extends State<CheckInArchiveScreen> {
       try {
         await CheckInReminderService.syncGoal(updated);
       } catch (error, stackTrace) {
-        AppLogService.instance.error(
+        _log.error(
           '恢复目标后重排提醒失败',
           source: 'check_in_archive',
           error: error,
