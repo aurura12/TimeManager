@@ -15,6 +15,7 @@ import 'check_in_local_store.dart';
 import 'check_in_location_service.dart';
 import 'check_in_photo_cache.dart';
 import 'check_in_photo_cleanup_queue.dart';
+import 'check_in_remote_gateway.dart';
 import 'check_in_rules.dart';
 import 'diary_local_store.dart';
 import 'sync_operation_lock.dart';
@@ -65,10 +66,12 @@ class CheckInSyncService {
     SyncStatusCoordinator? statusCoordinator,
     Future<String?> Function()? tokenLoader,
   })  : _statusCoordinator = statusCoordinator,
-        _tokenLoader = tokenLoader ?? defaultDiaryLocalStore.loadToken;
+        _remote = CheckInRemoteGateway(
+          tokenLoader: tokenLoader ?? defaultDiaryLocalStore.loadToken,
+        );
 
-  /// 同步 Token 读取入口；测试可注入固定值，避免真实网络请求。
-  final Future<String?> Function() _tokenLoader;
+  /// 远端读写网关；测试通过 tokenLoader 注入固定值。
+  final CheckInRemoteGateway _remote;
 
   /// 全局同步状态中心。为空时只跳过状态上报（页面级测试等场景）。
   final SyncStatusCoordinator? _statusCoordinator;
@@ -171,29 +174,22 @@ class CheckInSyncService {
       final local = await CheckInLocalStore.loadDraft();
       if (local != null) _document = local;
 
-      final token = await _tokenLoader();
+      final token = await _requireToken();
       if (token == null || token.isEmpty) {
         // 没有远端可比较时不要补时间戳；之后用户配置 token 后，远端可能已有
         // 比旧本地数据更新的目标，必须保留 updatedAt=0 让合并策略安全处理。
         return;
       }
 
-      final pull = await CheckInGiteeService.pullText(
-        token: token,
-        path: CheckInDocument.filePath,
-      );
+      final pull = await _remote.pullDocument(token: token);
 
-      if (pull.success && pull.content != null) {
-        try {
-          final remote = CheckInDocument.fromMarkdown(pull.content!);
-          final merged =
-              local == null ? remote : CheckInDocument.merge(local, remote);
-          // 先合并，再给最终选中的旧目标补时间戳，避免陈旧本地目标覆盖远端新版本。
-          _document = await _migrateLegacyGoalTimestamps(merged);
-          await CheckInLocalStore.saveDraft(_document);
-        } catch (_) {
-          // 解析失败时保留本地数据，等下次同步再试。
-        }
+      if (pull.success && pull.remote != null) {
+        final remote = pull.remote!;
+        final merged =
+            local == null ? remote : CheckInDocument.merge(local, remote);
+        // 先合并，再给最终选中的旧目标补时间戳，避免陈旧本地目标覆盖远端新版本。
+        _document = await _migrateLegacyGoalTimestamps(merged);
+        await CheckInLocalStore.saveDraft(_document);
       } else if (pull.notFound && local != null) {
         // 远端文件确认不存在时，本地目标没有远端新版本可冲突。
         _document = await _migrateLegacyGoalTimestamps(local);
@@ -249,20 +245,20 @@ class CheckInSyncService {
           return CheckInSyncResult.offline('未配置当前平台同步 Token');
         }
 
-        final pull = await CheckInGiteeService.pullText(
-          token: token,
-          path: CheckInDocument.filePath,
-        );
+        final pull = await _remote.pullDocument(token: token);
         if (pull.notFound) {
           // 远端尚无该文件（也可能是路径被解析成目录或缺权限被误判为 notFound）。
           // 一律保留本地数据，绝不清空本地。
           return CheckInSyncResult.ok(_document);
         }
-        if (!pull.success || pull.content == null) {
+        if (pull.error != null) {
           return CheckInSyncResult.fail(pull.error ?? '拉取失败');
         }
+        if (pull.parseError != null) {
+          return CheckInSyncResult.fail('拉取失败: ${pull.parseError}');
+        }
 
-        final remote = CheckInDocument.fromMarkdown(pull.content!);
+        final remote = pull.remote!;
         final previous = _document;
         _document = CheckInDocument.merge(_document, remote);
         final saveFailure = await _saveLocalOrFail(rollbackOnFailure: previous);
@@ -370,10 +366,7 @@ class CheckInSyncService {
         bool notFound,
         CheckInDocument? remoteDocument,
       })> _pullAndMergeForWrite(String token) async {
-    final pull = await CheckInGiteeService.pullText(
-      token: token,
-      path: CheckInDocument.filePath,
-    );
+    final pull = await _remote.pullForWrite(token: token, local: _document);
     if (pull.notFound) {
       return (
         error: null,
@@ -382,7 +375,15 @@ class CheckInSyncService {
         remoteDocument: CheckInDocument.empty,
       );
     }
-    if (!pull.success || pull.content == null) {
+    if (pull.parseError != null) {
+      return (
+        error: '远端打卡数据格式异常，已中止同步以保护数据：${pull.parseError}',
+        sha: null,
+        notFound: false,
+        remoteDocument: null,
+      );
+    }
+    if (!pull.success) {
       return (
         error: '远端读取失败，已中止同步：${pull.error ?? '未知错误'}',
         sha: null,
@@ -390,23 +391,13 @@ class CheckInSyncService {
         remoteDocument: null,
       );
     }
-    try {
-      final remote = CheckInDocument.fromMarkdown(pull.content!);
-      _document = CheckInDocument.merge(_document, remote);
-      return (
-        error: null,
-        sha: pull.sha,
-        notFound: false,
-        remoteDocument: remote,
-      );
-    } catch (e) {
-      return (
-        error: '远端打卡数据格式异常，已中止同步以保护数据：$e',
-        sha: null,
-        notFound: false,
-        remoteDocument: null,
-      );
-    }
+    _document = pull.merged!;
+    return (
+      error: null,
+      sha: pull.sha,
+      notFound: false,
+      remoteDocument: pull.remote,
+    );
   }
 
   Future<CheckInSyncResult> _pushToGitHubInternal() async {
@@ -431,10 +422,9 @@ class CheckInSyncService {
     }
 
     final userLabel = currentUser?.label ?? '?';
-    final push = await CheckInGiteeService.pushText(
+    final push = await _remote.pushDocument(
       token: token,
-      path: CheckInDocument.filePath,
-      content: _document.toMarkdown(),
+      document: _document,
       commitMessage: 'check-in($userLabel): update data',
       expectedSha: pull.sha,
       expectNotFound: pull.notFound,
@@ -543,10 +533,9 @@ class CheckInSyncService {
         final saveFailure = await _saveLocalOrFail(rollbackOnFailure: previous);
         if (saveFailure != null) return saveFailure;
 
-        final push = await CheckInGiteeService.pushText(
+        final push = await _remote.pushDocument(
           token: token,
-          path: CheckInDocument.filePath,
-          content: _document.toMarkdown(),
+          document: _document,
           commitMessage: 'check-in(${user.label}): delete goal ${goal.name}',
           expectedSha: pull.sha,
           expectNotFound: pull.notFound,
@@ -628,10 +617,9 @@ class CheckInSyncService {
         // Step 4: Push updated document to Gitee. The document version check must
         // succeed before deleting the photo; otherwise a concurrent write could
         // leave the remote document pointing at a photo that was already removed.
-        final push = await CheckInGiteeService.pushText(
+        final push = await _remote.pushDocument(
           token: token,
-          path: CheckInDocument.filePath,
-          content: _document.toMarkdown(),
+          document: _document,
           commitMessage: 'check-in(${user.label}): delete record ${record.id}',
           expectedSha: pull.sha,
           expectNotFound: pull.notFound,
@@ -759,10 +747,9 @@ class CheckInSyncService {
 
         // Step 5: push the whole document; the remote tombstone disappears
         // with the pushed content.
-        final push = await CheckInGiteeService.pushText(
+        final push = await _remote.pushDocument(
           token: token,
-          path: CheckInDocument.filePath,
-          content: _document.toMarkdown(),
+          document: _document,
           commitMessage: 'check-in(${user.label}): restore record ${record.id}',
           expectedSha: pull.sha,
           expectNotFound: pull.notFound,
@@ -948,11 +935,7 @@ class CheckInSyncService {
     return result;
   }
 
-  Future<String?> _requireToken() async {
-    final token = await _tokenLoader();
-    if (token == null || token.isEmpty) return null;
-    return token;
-  }
+  Future<String?> _requireToken() => _remote.requireToken();
 
   Future<Set<String>> _attemptPhotoCleanup({
     required String token,
