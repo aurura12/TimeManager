@@ -6,12 +6,10 @@ import 'package:flutter/foundation.dart' show Uint8List;
 import '../models/check_in_document.dart';
 import '../models/check_in_goal.dart';
 import '../models/check_in_record.dart';
-import '../models/diary_kind.dart';
 import '../models/google_calendar_user.dart';
-import '../models/known_google_users.dart';
 import '../models/sync_center_state.dart';
-import 'app_user_identity_store.dart';
 import 'check_in_gitee_service.dart';
+import 'check_in_identity_resolver.dart';
 import 'check_in_image_service.dart';
 import 'check_in_local_store.dart';
 import 'check_in_location_service.dart';
@@ -19,11 +17,8 @@ import 'check_in_photo_cache.dart';
 import 'check_in_photo_cleanup_queue.dart';
 import 'check_in_rules.dart';
 import 'diary_local_store.dart';
-import 'google_calendar_service.dart';
-import 'app_identity_service.dart';
 import 'sync_operation_lock.dart';
 import 'sync_status_coordinator.dart';
-import '../utils/platform_features.dart';
 
 class CheckInSyncResult {
   final bool success;
@@ -144,15 +139,12 @@ class CheckInSyncService {
     );
   }
 
-  /// Windows 手动身份派生的打卡用户（仅 Windows 使用）
-  GoogleCalendarUser? _manualUser;
+  final CheckInIdentityResolver _identity = CheckInIdentityResolver();
 
-  GoogleCalendarUser? get currentUser => isDesktopPlatform
-      ? (_manualUser ?? AppIdentityService.currentUser)
-      : AppIdentityService.currentUser;
+  GoogleCalendarUser? get currentUser => _identity.currentUser;
 
   /// 是否已识别用户（含曾登录但日历 token 暂时失效）
-  bool get hasIdentity => currentUser != null;
+  bool get hasIdentity => _identity.hasIdentity;
 
   /// 重新读取本地存储里的打卡文档。
   ///
@@ -174,15 +166,7 @@ class CheckInSyncService {
   }) async {
     if (!silent) _loading = true;
     try {
-      await AppIdentityService.load();
-      // Windows 无 Google 登录，打卡身份来自手动选择的角色
-      if (isDesktopPlatform) {
-        _manualUser = await _loadManualUser();
-      } else if (AppIdentityService.isGoogleMode &&
-          AppIdentityService.personKind != null) {
-        // 手动模式不应因为进入打卡页而触发 Google 恢复。
-        unawaited(GoogleCalendarService.restoreSignIn(background: true));
-      }
+      await _identity.loadForInitialize();
 
       final local = await CheckInLocalStore.loadDraft();
       if (local != null) _document = local;
@@ -240,7 +224,7 @@ class CheckInSyncService {
   }
 
   Future<CheckInSyncResult> pullFromGitHub() async {
-    await AppIdentityService.load();
+    await _identity.loadAppIdentity();
     final scope = _syncScope;
     final result = await _pullFromGitHubInternal(
       onStarted: () => _reportSyncBegin(scope: scope, source: '打卡页'),
@@ -293,7 +277,7 @@ class CheckInSyncService {
   }
 
   Future<CheckInSyncResult> pushToGitHub() async {
-    await AppIdentityService.load();
+    await _identity.loadAppIdentity();
     final scope = _syncScope;
     final result = await _pushToGitHubSerialized(
       onStarted: () => _reportSyncBegin(scope: scope, source: '打卡页'),
@@ -370,7 +354,7 @@ class CheckInSyncService {
   String get _syncScope {
     return SyncStatusCoordinator.defaultScopeFor(
       SyncModule.checkIn,
-      fallbackUser: _manualUser,
+      fallbackUser: _identity.manualUser,
     );
   }
 
@@ -465,12 +449,12 @@ class CheckInSyncService {
   }
 
   Future<CheckInSyncResult> saveGoal(CheckInGoal goal) async {
-    await AppIdentityService.load();
+    await _identity.loadAppIdentity();
     final scope = _syncScope;
     final result = await _synchronized(() async {
       _syncing = true;
       try {
-        final user = await _requireUser();
+        final user = await _identity.requireUser();
         if (!hasIdentity || user == null) {
           return CheckInSyncResult.offline('请先选择乖乖或晶晶，或完成 Google 登录');
         }
@@ -522,12 +506,12 @@ class CheckInSyncService {
   }
 
   Future<CheckInSyncResult> deleteGoal(CheckInGoal goal) async {
-    await AppIdentityService.load();
+    await _identity.loadAppIdentity();
     final scope = _syncScope;
     final result = await _synchronized(() async {
       _syncing = true;
       try {
-        final user = await _requireUser();
+        final user = await _identity.requireUser();
         if (!hasIdentity || user == null) {
           return CheckInSyncResult.offline('请先选择乖乖或晶晶，或完成 Google 登录');
         }
@@ -599,9 +583,9 @@ class CheckInSyncService {
     CheckInGoal goal,
     CheckInRecord record,
   ) async {
-    await AppIdentityService.load();
+    await _identity.loadAppIdentity();
     final scope = _syncScope;
-    final user = await _requireUser();
+    final user = await _identity.requireUser();
     if (!hasIdentity || user == null) {
       final result = CheckInSyncResult.fail('请先选择乖乖或晶晶，或完成 Google 登录');
       _reportSyncResult(
@@ -699,9 +683,9 @@ class CheckInSyncService {
     required CheckInRecord record,
     Uint8List? photoBytes,
   }) async {
-    await AppIdentityService.load();
+    await _identity.loadAppIdentity();
     final scope = _syncScope;
-    final user = await _requireUser();
+    final user = await _identity.requireUser();
     if (!hasIdentity || user == null) {
       final result = CheckInSyncResult.fail('请先选择乖乖或晶晶，或完成 Google 登录');
       _reportSyncResult(
@@ -809,9 +793,9 @@ class CheckInSyncService {
     DateTime? backfillDate,
     bool isBackfill = false,
   }) async {
-    await AppIdentityService.load();
+    await _identity.loadAppIdentity();
     final scope = _syncScope;
-    final user = await _requireUser();
+    final user = await _identity.requireUser();
     if (!hasIdentity || user == null) {
       final result = CheckInSyncResult.fail('请先选择乖乖或晶晶，或完成 Google 登录');
       _reportSyncResult(
@@ -932,7 +916,7 @@ class CheckInSyncService {
 
   /// 重试此前已完成目标删除、但照片文件清理失败的任务。
   Future<CheckInSyncResult> retryPendingPhotoCleanup() async {
-    await AppIdentityService.load();
+    await _identity.loadAppIdentity();
     final scope = _syncScope;
     final result = await _synchronized(() async {
       _syncing = true;
@@ -1003,31 +987,4 @@ class CheckInSyncService {
     return failed;
   }
 
-  Future<GoogleCalendarUser?> _requireUser() async {
-    if (isDesktopPlatform) {
-      _manualUser ??= await _loadManualUser();
-      return _manualUser ?? AppIdentityService.currentUser;
-    }
-    return AppIdentityService.currentUser;
-  }
-
-  /// 从手动身份派生打卡用户，保证跨设备稳定且照片目录与安卓一致
-  Future<GoogleCalendarUser?> _loadManualUser() async {
-    final kind = await AppUserIdentityStore.loadManualKind();
-    if (kind == null) return null;
-    switch (kind) {
-      case DiaryKind.g:
-        return GoogleCalendarUser(
-          email: KnownGoogleUsers.guaiGuaiEmail,
-          id: 'manual-g',
-          displayName: '乖乖',
-        );
-      case DiaryKind.j:
-        return GoogleCalendarUser(
-          email: KnownGoogleUsers.jingJingEmail,
-          id: 'manual-j',
-          displayName: '晶晶',
-        );
-    }
-  }
 }
