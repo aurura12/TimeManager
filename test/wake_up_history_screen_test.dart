@@ -1,4 +1,5 @@
 import 'package:fl_chart/fl_chart.dart';
+import 'support/contracts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,7 +54,7 @@ void main() {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(withTestPorts(MaterialApp(
       theme: theme ?? AppTheme.light(),
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -70,7 +71,7 @@ void main() {
             ? Scaffold(body: ListView(children: const [WakeUpCard()]))
             : const WakeUpHistoryScreen(),
       ),
-    ));
+    )));
     await tester.pumpAndSettle();
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
   }

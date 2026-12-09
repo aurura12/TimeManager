@@ -16,7 +16,7 @@ import '../widgets/desktop_target_card.dart';
 import '../widgets/target_progress_indicator.dart';
 import '../widgets/target_day_refresh.dart';
 import '../services/target_progress_calculator.dart';
-import '../services/app_identity_service.dart';
+import '../contracts/app_identity_query.dart';
 import '../utils/app_snack_bar.dart';
 import '../utils/haptics.dart';
 import '../widgets/desktop_shortcut_host.dart';
@@ -47,6 +47,8 @@ class _TargetScreenContent extends StatefulWidget {
 }
 
 class _TargetScreenContentState extends State<_TargetScreenContent> {
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   /// 正在播放退场动画、还没真正删除的目标。
   String? _removingId;
 
@@ -265,7 +267,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
     showAppUndoSnackBar(
       context,
       message: '已删除目标“${target.name}”',
-      identityToken: AppIdentityService.identityStamp,
+      identityToken: _identity.identityStamp,
       onUndo: () async {
         if (!provider.undoDeleteTarget(target,
             previousIndex: snapshot.previousIndex)) {

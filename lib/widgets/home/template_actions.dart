@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:provider/provider.dart';
+
+import '../../contracts/app_identity_query.dart';
 import '../../models/schedule_template.dart';
 import '../../contracts/category_sidebar_view.dart';
 import '../../contracts/template_actions.dart';
-import '../../services/app_identity_service.dart';
 import '../../theme/app_semantic_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
@@ -346,7 +348,7 @@ void _deleteTemplate(
   showAppUndoSnackBar(
     context,
     message: '已删除模板“${template.name}”',
-    identityToken: AppIdentityService.identityStamp,
+    identityToken: context.read<AppIdentityQuery>().identityStamp,
     onUndo: () async {
       if (!actions.undoDeleteTemplate(template)) {
         throw StateError('模板已被重建，无法撤销');

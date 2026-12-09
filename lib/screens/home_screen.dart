@@ -37,7 +37,7 @@ import 'global_search_screen.dart';
 import 'desktop_shortcut_settings_screen.dart';
 import 'sync_center_screen.dart';
 import '../models/global_search_result.dart';
-import '../services/app_identity_service.dart';
+import '../contracts/app_identity_query.dart';
 import '../utils/app_snack_bar.dart';
 import '../utils/haptics.dart';
 import '../utils/keyboard_dismiss.dart';
@@ -80,6 +80,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class HomeScreenState extends State<HomeScreen> {
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   final GlobalKey _gridKey = GlobalKey();
   // 左侧时间轴滚动；右侧网格跟随同步，自身不可滚动
   final ScrollController _scrollController = ScrollController();
@@ -1318,7 +1320,7 @@ class HomeScreenState extends State<HomeScreen> {
     showAppUndoSnackBar(
       context,
       message: hasCascade ? '已删除“${cat.name}”及其关联目标' : '已删除“${cat.name}”',
-      identityToken: AppIdentityService.identityStamp,
+      identityToken: _identity.identityStamp,
       onUndo: () async {
         if (!provider.categories.undoDeleteCategory(snapshot)) {
           throw StateError('分类已重建，无法撤销');

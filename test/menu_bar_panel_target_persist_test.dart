@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'support/contracts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,10 +7,6 @@ import 'package:google_sign_in_platform_interface/google_sign_in_platform_interf
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/category.dart';
-import 'package:time_manager/contracts/category_sidebar_view.dart';
-import 'package:time_manager/contracts/schedule_actions.dart';
-import 'package:time_manager/contracts/schedule_query.dart';
-import 'package:time_manager/contracts/shell_status_view.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/services/menu_bar_target_store.dart';
 import 'package:time_manager/theme/app_theme.dart';
@@ -120,7 +117,7 @@ void main() {
       Category(id: 'c2', name: '休息', color: Colors.green),
     );
 
-    await tester.pumpWidget(_panel(provider));
+    await tester.pumpWidget(withTestPorts(_panel(provider)));
     await tester.pumpAndSettle();
     await tester.drag(
       find.byKey(const ValueKey('menu-bar-time-grid')),
@@ -145,7 +142,7 @@ void main() {
 
     // 重新挂载一个面板：读回目标后，转盘应停在「休息」。
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(_panel(provider));
+    await tester.pumpWidget(withTestPorts(_panel(provider)));
     await tester.pumpAndSettle();
     await tester.drag(
       find.byKey(const ValueKey('menu-bar-time-grid')),

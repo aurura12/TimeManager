@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/app_identity.dart';
 import '../models/diary_kind.dart';
 import '../models/google_calendar_user.dart';
 import '../services/app_identity_service.dart';

@@ -6,7 +6,9 @@ import '../models/category.dart';
 import '../contracts/category_sidebar_view.dart';
 import '../contracts/schedule_actions.dart';
 import '../contracts/schedule_query.dart';
-import '../services/app_identity_service.dart';
+import 'package:provider/provider.dart';
+
+import '../contracts/app_identity_query.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
@@ -67,6 +69,8 @@ class _MenuBarEventEditor extends StatefulWidget {
 }
 
 class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   late final TextEditingController _name;
   late int _startMinute;
   late int _endMinute;
@@ -195,7 +199,7 @@ class _MenuBarEventEditorState extends State<_MenuBarEventEditor> {
     showAppUndoSnackBar(
       context,
       message: '已添加 $range $label',
-      identityToken: AppIdentityService.identityStamp,
+      identityToken: _identity.identityStamp,
       onUndo: () async {
         if (!widget.actions.undoLastChangeOnDate(dateKey, expectedVersion: version)) {
           throw StateError('已有新的修改，撤销已失效');

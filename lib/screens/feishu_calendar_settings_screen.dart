@@ -9,7 +9,7 @@ import '../models/diary_kind.dart';
 import '../models/feishu_calendar_models.dart';
 import '../contracts/settings_status_view.dart';
 import '../contracts/sync_actions.dart';
-import '../services/app_identity_service.dart';
+import '../contracts/app_identity_query.dart';
 import '../services/feishu_auth_sync.dart';
 import '../services/feishu_calendar_constants.dart';
 import '../services/feishu_calendar_sync_service.dart';
@@ -39,6 +39,8 @@ class FeishuCalendarSettingsScreen extends StatefulWidget {
 
 class _FeishuCalendarSettingsScreenState
     extends State<FeishuCalendarSettingsScreen> {
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   final _appIdController = TextEditingController();
   final _appSecretController = TextEditingController();
   final _pasteController = TextEditingController();
@@ -79,7 +81,7 @@ class _FeishuCalendarSettingsScreenState
   }
 
   Future<void> _load() async {
-    final kind = AppIdentityService.personKind;
+    final kind = _identity.personKind;
     if (kind == null) {
       if (mounted) setState(() => _loading = false);
       return;

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:time_manager/services/app_identity_query_adapter.dart';
+
 import 'support/contracts.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:provider/provider.dart';
@@ -210,6 +212,7 @@ Future<TimeProvider> _pumpMainScreen(
           value: TimeProviderSearchSource(provider),
         ),
         Provider<LogSink>.value(value: FakeLogSink()),
+          Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
         ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),

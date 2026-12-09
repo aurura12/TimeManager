@@ -9,6 +9,7 @@ import '../services/google_calendar_service.dart';
 import '../models/feishu_calendar_models.dart';
 import '../services/feishu_calendar_sync_service.dart';
 import 'dart:async';
+import '../models/app_identity.dart';
 import '../models/target.dart';
 import '../models/target_activity_stats.dart';
 import '../models/target_state.dart';

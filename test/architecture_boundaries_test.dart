@@ -809,6 +809,30 @@ void main() {
     expect(service, contains('TargetActivityStats activityStats'));
   });
 
+  test('界面层只读身份走 AppIdentityQuery 端口', () {
+    final violations = <String>[];
+    for (final root in ['lib/screens', 'lib/widgets']) {
+      for (final file in Directory(root).listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) continue;
+        final source = file.readAsStringSync();
+        if (source.contains('services/app_identity_service.dart')) {
+          violations.add('${file.path}: import app_identity_service.dart');
+        }
+        for (final line in source.split('\n')) {
+          if (line.contains('AppIdentityService.')) {
+            violations.add('${file.path}: ${line.trim()}');
+          }
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '身份读取走 contracts/app_identity_query.dart，由注入获得：\n'
+          '${violations.join('\n')}',
+    );
+  });
+
   test('界面层不再直接访问日记搜索索引', () {
     final violations = <String>[];
     for (final root in ['lib/screens', 'lib/widgets']) {

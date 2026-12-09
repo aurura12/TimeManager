@@ -1,4 +1,5 @@
 import 'package:fl_chart/fl_chart.dart';
+import 'support/contracts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,7 +52,7 @@ void main() {
 
   Future<void> mount(WidgetTester tester,
       {ThemeData? theme, bool isActive = true, double textScale = 1}) async {
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       ChangeNotifierProvider.value(
         value: provider,
         child: MaterialApp(
@@ -69,7 +70,7 @@ void main() {
           ),
         ),
       ),
-    );
+    ));
     await tester.pumpAndSettle();
   }
 

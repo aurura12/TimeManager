@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'support/contracts.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
@@ -80,7 +81,7 @@ Future<void> _openEditor(
   DateTime date,
   DateTime now,
 ) async {
-  await tester.pumpWidget(
+  await tester.pumpWidget(withTestPorts(
     MaterialApp(
       theme: AppTheme.light(),
       home: Scaffold(
@@ -99,7 +100,7 @@ Future<void> _openEditor(
         ),
       ),
     ),
-  );
+  ));
   await tester.tap(find.text('打开'));
   await tester.pumpAndSettle();
 }

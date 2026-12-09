@@ -8,7 +8,7 @@ import '../utils/platform_features.dart';
 
 import '../models/sync_center_state.dart';
 import '../models/travel_record.dart';
-import '../services/app_identity_service.dart';
+import '../contracts/app_identity_query.dart';
 import '../services/sync_center_service.dart';
 import '../providers/controllers/travel_page_controller.dart';
 
@@ -39,6 +39,8 @@ class TravelScreen extends StatefulWidget {
 }
 
 class _TravelScreenState extends State<TravelScreen> {
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   DateTime _selectedDate = DateTime.now();
   DateTime _calendarMonth = DateTime.now();
   bool _multiMonthCalendar = true;
@@ -213,7 +215,7 @@ class _TravelScreenState extends State<TravelScreen> {
     showAppUndoSnackBar(
       context,
       message: '已删除 ${record.dateKey} 的出行记录',
-      identityToken: AppIdentityService.identityStamp,
+      identityToken: _identity.identityStamp,
       onUndo: () async {
         if (!mounted) return;
         // 该日期已被用户写入新记录时撤销失效。

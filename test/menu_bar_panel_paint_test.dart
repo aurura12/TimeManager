@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'support/contracts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,10 +7,6 @@ import 'package:google_sign_in_platform_interface/google_sign_in_platform_interf
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/category.dart';
-import 'package:time_manager/contracts/category_sidebar_view.dart';
-import 'package:time_manager/contracts/schedule_actions.dart';
-import 'package:time_manager/contracts/schedule_query.dart';
-import 'package:time_manager/contracts/shell_status_view.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'package:time_manager/widgets/menu_bar_panel.dart';
@@ -109,7 +106,7 @@ void main() {
     tester.view.physicalSize = const Size(400, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       MultiProvider(
         providers: [
           ListenableProvider<ScheduleQuery>.value(value: provider),
@@ -126,7 +123,7 @@ void main() {
           ),
         ),
       ),
-    );
+    ));
     await tester.pumpAndSettle();
 
     // 先在格子上拖选一段时间，松手后转盘升起；点中间的分类立即写入。
@@ -180,7 +177,7 @@ void main() {
     tester.view.physicalSize = const Size(400, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       MultiProvider(
         providers: [
           ListenableProvider<ScheduleQuery>.value(value: provider),
@@ -197,7 +194,7 @@ void main() {
           ),
         ),
       ),
-    );
+    ));
     await tester.pumpAndSettle();
 
     // 面板里只有时间轴是可滚动的，网格那层是 NeverScrollable 的 ListView。

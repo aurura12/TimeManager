@@ -1,3 +1,4 @@
+export 'package:time_manager/contracts/app_identity_query.dart';
 export 'package:time_manager/contracts/backup_actions.dart';
 export 'package:time_manager/contracts/category_actions.dart';
 export 'package:time_manager/contracts/category_sidebar_view.dart';

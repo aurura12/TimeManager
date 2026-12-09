@@ -13,7 +13,7 @@ import '../contracts/category_sidebar_view.dart';
 import '../contracts/schedule_actions.dart';
 import '../contracts/schedule_query.dart';
 import '../contracts/shell_status_view.dart';
-import '../services/app_identity_service.dart';
+import '../contracts/app_identity_query.dart';
 import '../services/menu_bar_target_store.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
@@ -38,6 +38,8 @@ class MenuBarPanel extends StatefulWidget {
 }
 
 class _MenuBarPanelState extends State<MenuBarPanel> {
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   Timer? _clock;
   DateTime _now = DateTime.now();
   int? _selectionStart;
@@ -241,7 +243,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     showAppUndoSnackBar(
       context,
       message: '已记录 $range $label',
-      identityToken: AppIdentityService.identityStamp,
+      identityToken: _identity.identityStamp,
       onUndo: () async {
         if (!actions.undoLastChangeOnDate(dateKey, expectedVersion: version)) {
           throw StateError('已有新的修改，撤销已失效');

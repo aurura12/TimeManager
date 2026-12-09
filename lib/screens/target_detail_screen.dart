@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import '../contracts/target_actions.dart';
 import '../contracts/target_stats_query.dart';
 import '../models/target.dart';
-import '../services/app_identity_service.dart';
+import '../contracts/app_identity_query.dart';
 import '../utils/app_snack_bar.dart';
 import '../utils/haptics.dart';
 import 'add_target_screen.dart';
@@ -23,6 +23,8 @@ class TargetDetailScreen extends StatefulWidget {
 }
 
 class _TargetDetailScreenState extends State<TargetDetailScreen> {
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   bool _historyExpanded = false;
   bool _deletionNoticeScheduled = false;
 
@@ -70,7 +72,7 @@ class _TargetDetailScreenState extends State<TargetDetailScreen> {
                     showAppUndoSnackBar(
                       context,
                       message: '已删除目标“${target.name}”',
-                      identityToken: AppIdentityService.identityStamp,
+                      identityToken: _identity.identityStamp,
                       onUndo: () async {
                         if (!targetActions.undoDeleteTarget(target,
                             previousIndex: deleted.previousIndex)) {

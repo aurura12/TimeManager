@@ -18,7 +18,7 @@ import '../providers/controllers/diary_session_controller.dart';
 import '../contracts/diary_local_storage.dart';
 import '../contracts/diary_search_index.dart';
 import '../services/diary_sync_service.dart';
-import '../services/app_identity_service.dart';
+import '../contracts/app_identity_query.dart';
 import '../providers/controllers/diary_auto_push_scheduler.dart';
 import '../services/diary_auto_sync_service.dart';
 import '../services/sync_operation_lock.dart';
@@ -74,6 +74,8 @@ class DiaryScreen extends StatefulWidget {
 class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   late final DiaryLocalStorage _store = context.read<DiaryLocalStorage>();
   late final DiarySearchIndex _search = context.read<DiarySearchIndex>();
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   final DiaryDraftController _draft = DiaryDraftController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -243,9 +245,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     );
     _draft.onEdited = _handleDraftEdited;
     _draft.addListener(_handleDraftChanged);
-    _identitySubscription = AppIdentityService.changes.listen((_) {
+    _identitySubscription = _identity.changes.listen((_) {
       if (!mounted) return;
-      setState(() => _selectedIdentityKind = AppIdentityService.personKind);
+      setState(() => _selectedIdentityKind = _identity.personKind);
     });
     _loadInitial();
   }
@@ -279,8 +281,8 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
 
   Future<void> _loadInitial() async {
     final token = await _store.loadToken();
-    await AppIdentityService.load();
-    final identityKind = AppIdentityService.personKind;
+    await _identity.load();
+    final identityKind = _identity.personKind;
     _selectedIdentityKind = identityKind;
     final kind = widget.initialKind ??
         identityKind ??

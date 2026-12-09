@@ -40,7 +40,7 @@ import '../screens/on_this_day_screen.dart';
 import '../screens/feishu_calendar_settings_screen.dart';
 import '../services/google_calendar_service.dart';
 import '../services/sync_center_service.dart';
-import '../services/app_identity_service.dart';
+import '../contracts/app_identity_query.dart';
 import 'menu_bar_settings_tiles.dart';
 import '../models/diary_kind.dart';
 import '../theme/app_semantic_colors.dart';
@@ -111,6 +111,8 @@ class ProfileSettingsDrawer extends StatefulWidget {
 class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   late final LogSink _log = context.read<LogSink>();
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   _ProfileDrawerSection? _expandedSection;
   final _listKey = GlobalKey(debugLabel: 'profile-settings-list');
   final _sectionKeys = {
@@ -391,7 +393,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final googleMode = !isDesktop && provider.status.isGoogleIdentityMode;
-    final googleUser = googleMode ? AppIdentityService.googleUser : null;
+    final googleUser = googleMode ? _identity.googleUser : null;
     final selected = provider.status.hasSelectedScheduleUser;
     final label = googleMode
         ? googleUser?.label ?? '连接 Google 日历'
@@ -582,7 +584,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
             _buildManualIdentitySection(context, provider, title: '用户身份')
           else
             _buildLoginSection(
-                context, AppIdentityService.googleUser, provider),
+                context, _identity.googleUser, provider),
           if (!isDesktop) _buildRemoteSyncSection(context, provider),
           ListTile(
             key: const ValueKey('profile-feishu-calendar'),

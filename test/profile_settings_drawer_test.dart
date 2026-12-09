@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:time_manager/services/app_identity_query_adapter.dart';
+
 import 'support/contracts.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -49,6 +51,7 @@ void main() {
           InheritedProvider<BackupActions>.value(value: provider),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
+          Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -102,6 +105,7 @@ void main() {
           InheritedProvider<BackupActions>.value(value: provider),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
+          Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -164,6 +168,7 @@ void main() {
           InheritedProvider<BackupActions>.value(value: provider),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
+          Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -248,6 +253,7 @@ void main() {
           InheritedProvider<BackupActions>.value(value: provider),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
+          Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -641,6 +647,7 @@ void main() {
           InheritedProvider<BackupActions>.value(value: provider),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
+          Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -715,6 +722,7 @@ void main() {
           InheritedProvider<IdentityActions>.value(value: provider),
           InheritedProvider<BackupActions>.value(value: provider),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
+            Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
             ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
             ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
           ],

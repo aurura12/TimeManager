@@ -8,7 +8,7 @@ import '../models/sync_center_state.dart';
 import '../models/wake_up_record.dart';
 import '../providers/wake_up_provider.dart';
 import '../screens/wake_up_history_screen.dart';
-import '../services/app_identity_service.dart';
+import '../contracts/app_identity_query.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import '../utils/app_snack_bar.dart';
@@ -25,6 +25,8 @@ class WakeUpCard extends StatefulWidget {
 }
 
 class _WakeUpCardState extends State<WakeUpCard> with WidgetsBindingObserver {
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   Timer? _timer;
   bool _showHistory = false;
   bool _isActive = false;
@@ -386,7 +388,7 @@ class _WakeUpCardState extends State<WakeUpCard> with WidgetsBindingObserver {
         context,
         message:
             '已删除 ${record.time.month}月${record.time.day}日 ${record.timeLabel} 的起床记录',
-        identityToken: AppIdentityService.identityStamp,
+        identityToken: _identity.identityStamp,
         onUndo: () async {
           final restored = await provider.restore(record, expectedKind: kind);
           if (!restored) {

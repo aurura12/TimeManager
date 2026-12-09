@@ -9,7 +9,7 @@ import '../models/check_in_view_filter.dart';
 import '../models/sync_center_state.dart';
 import '../providers/controllers/check_in_page_controller.dart';
 import '../providers/desktop_layout_provider.dart';
-import '../services/app_identity_service.dart';
+import '../contracts/app_identity_query.dart';
 import '../services/check_in_sync_service.dart';
 import '../services/sync_center_service.dart';
 import '../theme/app_semantic_colors.dart';
@@ -39,6 +39,8 @@ class CheckInScreen extends StatefulWidget {
 }
 
 class _CheckInScreenState extends State<CheckInScreen> {
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   /// 本次新增、需要播放一次入场动画的打卡目标。
   String? _enteringId;
 
@@ -56,7 +58,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
       // 同步中心的拉取跑在它自己的服务实例上，只写本地存储：不订阅这个信号，
       // 页面会一直用旧副本渲染。
       pullCompleted: context.read<SyncCenterController?>()?.pullCompleted,
-      identityChanges: AppIdentityService.changes,
+      identityChanges: _identity.changes,
     )..addListener(_handleControllerChanged);
     unawaited(_controller.load());
   }
@@ -230,7 +232,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
   }
 
   Widget _buildSignInBanner(ColorScheme colorScheme) {
-    final manualMode = AppIdentityService.isManualMode;
+    final manualMode = _identity.isManualMode;
     return MaterialBanner(
       content: Text(
         manualMode

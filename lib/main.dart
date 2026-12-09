@@ -26,6 +26,7 @@ import 'contracts/backup_actions.dart';
 import 'contracts/category_actions.dart';
 import 'contracts/event_history_query.dart';
 import 'contracts/identity_actions.dart';
+import 'contracts/app_identity_query.dart';
 import 'contracts/diary_local_storage.dart';
 import 'contracts/diary_search_index.dart';
 import 'contracts/log_sink.dart';
@@ -42,6 +43,7 @@ import 'providers/adapters/time_provider_search_source.dart';
 import 'providers/time_provider.dart';
 import 'providers/wake_up_provider.dart';
 import 'services/diary_local_store.dart';
+import 'services/app_identity_query_adapter.dart';
 import 'services/diary_search_service.dart';
 import 'services/wake_up_sync_dependencies.dart';
 import 'package:time_manager/screens/main_screen.dart';
@@ -523,6 +525,7 @@ Future<void> _initializeAndRunApplication({
         Provider<LogSink>.value(value: appLogService),
         ListenableProvider<AppLogQuery>.value(value: appLogService),
         // 日记本地存储无状态，全进程共用一个实例即可。
+        Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
         // 日记索引必须全进程共享：日记页、搜索页、那年今日读同一份缓存。
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),

@@ -6,7 +6,9 @@ import 'package:intl/intl.dart';
 
 import '../models/check_in_goal.dart';
 import '../models/check_in_record.dart';
-import '../services/app_identity_service.dart';
+import 'package:provider/provider.dart';
+
+import '../contracts/app_identity_query.dart';
 import '../services/check_in_photo_cache.dart';
 import '../services/check_in_reminder_service.dart';
 import '../services/check_in_sync_service.dart';
@@ -38,6 +40,8 @@ class CheckInDetailScreen extends StatefulWidget {
 }
 
 class _CheckInDetailScreenState extends State<CheckInDetailScreen> {
+  late final AppIdentityQuery _identity =
+      context.read<AppIdentityQuery>();
   late CheckInGoal _goal;
   bool _processing = false;
 
@@ -262,7 +266,7 @@ class _CheckInDetailScreenState extends State<CheckInDetailScreen> {
     showAppUndoSnackBar(
       context,
       message: result.warning ?? '已删除打卡记录',
-      identityToken: AppIdentityService.identityStamp,
+      identityToken: _identity.identityStamp,
       onUndo: () async {
         final restoreResult = await widget.syncService.restoreCheckInRecord(
           goal: _goal,

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/diary_kind.dart';
 import 'package:time_manager/providers/time_provider.dart';
+import 'package:time_manager/models/app_identity.dart';
 import 'package:time_manager/services/app_identity_service.dart';
 import 'package:time_manager/services/schedule_gitee_service.dart';
 import 'package:time_manager/services/schedule_sync_dependencies.dart';

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/diary_kind.dart';
 import 'package:time_manager/models/google_calendar_user.dart';
+import 'package:time_manager/models/app_identity.dart';
 import 'package:time_manager/services/app_identity_service.dart';
 import 'package:time_manager/services/daily_review_chat_store.dart';
 import 'package:time_manager/services/daily_review_summary.dart';
