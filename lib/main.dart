@@ -738,7 +738,7 @@ class _TimeProviderScopeState extends State<_TimeProviderScope> {
         InheritedProvider<CategoryActions>.value(value: _provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: _provider.templateActions),
         InheritedProvider<TargetActions>.value(value: _provider.targetActions),
-        InheritedProvider<SyncActions>.value(value: _provider),
+        InheritedProvider<SyncActions>.value(value: _provider.syncActions),
         InheritedProvider<IdentityActions>.value(value: _provider.identityActions),
         InheritedProvider<BackupActions>.value(value: _provider.backupActions),
         // 搜索页自己构造 UnifiedSearchService，适配器在这里注册一次。

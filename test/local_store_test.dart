@@ -145,7 +145,7 @@ void main() {
       const {10},
       Category(id: 'work', name: '工作', color: Colors.blue),
     );
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
 
     expect(
       store.snapshot.keys.any((key) => key.contains('daily_slots')),

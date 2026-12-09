@@ -391,13 +391,13 @@ void main() {
     await _waitUntil(() => provider.hasScheduleAutoRefreshTimer);
     // 轮询可能正在跑，此时远程视图切换会被忽略，所以要重试到生效为止。
     for (var i = 0; i < 100 && !provider.isRemoteViewEnabled; i++) {
-      await provider.toggleRemoteScheduleView();
+      await provider.syncActions.toggleRemoteScheduleView();
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     expect(provider.isRemoteViewEnabled, isTrue);
     expect(provider.hasScheduleAutoRefreshTimer, isTrue);
 
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     expect(
       provider.hasScheduleAutoRefreshTimer,
       isFalse,
@@ -436,7 +436,7 @@ void main() {
     await _waitUntil(() => state.listRequests.length >= 2);
     expect(state.listRequests.length, greaterThanOrEqualTo(2));
 
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     await Future<void>.delayed(const Duration(milliseconds: 20));
     state.clearCounters();
     await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -452,7 +452,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
-    await provider.onAppResumed();
+    await provider.syncActions.onAppResumed();
     expect(state.listRequests.length, 1, reason: '回前台立即做一次检查');
 
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -557,13 +557,13 @@ void main() {
     state.failPush = true;
     provider.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     expect(provider.getSlotsForDate('2026-09-06')?[60].recorded, isFalse);
     expect(provider.pendingGiteeSyncDates, contains('2026-09-06'));
 
     state.failPush = false;
     state.pushRequests.clear();
-    await provider.onAppResumed();
+    await provider.syncActions.onAppResumed();
 
     expect(state.pushRequests, ['g/2026-09-06']);
     expect(provider.getSlotsForDate('2026-09-06')?[60].recorded, isFalse);
@@ -729,7 +729,7 @@ void main() {
     addTearDown(provider.dispose);
 
     // 初始化还没跑完就切后台
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     await _waitUntil(() => provider.isInitialLoadFinished);
     await Future<void>.delayed(const Duration(milliseconds: 150));
 
@@ -741,7 +741,7 @@ void main() {
     expect(state.listRequests, isEmpty);
 
     // 回到前台后必须能正常恢复轮询
-    await provider.onAppResumed();
+    await provider.syncActions.onAppResumed();
     expect(provider.hasScheduleAutoRefreshTimer, isTrue);
   });
 
@@ -872,7 +872,7 @@ void main() {
     await _waitUntil(() => state.pullRequests.isNotEmpty);
 
     // 轮询进行中切后台
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     state.pullGate!.complete();
     state.pullGate = null;
     await refresh;
@@ -1194,7 +1194,7 @@ void main() {
     unawaited(provider.refreshSchedulesFromRemoteInBackground());
     await _waitUntil(() => state.pullRequests.isNotEmpty);
 
-    final backgrounded = provider.onAppBackgrounded();
+    final backgrounded = provider.syncActions.onAppBackgrounded();
     await Future<void>.delayed(const Duration(milliseconds: 20));
     state.pullGate!.complete();
     state.pullGate = null;
@@ -1241,7 +1241,7 @@ void main() {
     unawaited(provider.refreshSchedulesFromRemoteInBackground());
     await _waitUntil(() => state.pullRequests.isNotEmpty);
 
-    final backgrounded = provider.onAppBackgrounded();
+    final backgrounded = provider.syncActions.onAppBackgrounded();
     await Future<void>.delayed(const Duration(milliseconds: 5200));
     state.pullGate!.complete();
     state.pullGate = null;

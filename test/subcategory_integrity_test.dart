@@ -176,7 +176,7 @@ void main() {
         ['读书', '英语', '阅读']);
     expect(provider.pendingGiteeSyncDates,
         containsAll([dateKey(today), dateKey(yesterday)]));
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
     final prefs = await SharedPreferences.getInstance();
     final saved =
         jsonDecode(prefs.getString('daily_slots')!) as Map<String, dynamic>;
@@ -295,7 +295,7 @@ void main() {
     expect(stats['已删除'], closeTo(1 / 6, 1e-9));
     expect(stats['临时'], closeTo(1 / 6, 1e-9));
     expect(provider.categoryActions.resolveCategoryIdForLabel('阅读'), isNull);
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
     final restored = await createProvider(useSavedPreferences: true);
     expect(restored.slots[3].categoryId, isNull);
     final restoredStats = restored.getParentStatistics(today, today);

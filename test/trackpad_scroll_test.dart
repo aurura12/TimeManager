@@ -143,7 +143,7 @@ void main() {
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
-          InheritedProvider<SyncActions>.value(value: provider),
+          InheritedProvider<SyncActions>.value(value: provider.syncActions),
           InheritedProvider<IdentityActions>.value(value: provider.identityActions),
           InheritedProvider<BackupActions>.value(value: provider.backupActions),
           Provider<TimeProviderSearchSource>.value(
@@ -221,7 +221,7 @@ void main() {
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
-          InheritedProvider<SyncActions>.value(value: provider),
+          InheritedProvider<SyncActions>.value(value: provider.syncActions),
           InheritedProvider<IdentityActions>.value(value: provider.identityActions),
           InheritedProvider<BackupActions>.value(value: provider.backupActions),
           Provider<TimeProviderSearchSource>.value(

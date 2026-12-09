@@ -337,7 +337,7 @@ void _assembleTimeProvider(TimeProvider self) {
       pullTargets: self._pullTargetsFromGitee,
       syncScheduleDay: ({dateKey}) => self.syncScheduleToGitee(dateKey: dateKey),
       syncAllPendingGoogle: self.synchronizeAllPendingCalendars,
-      syncGoogle: self.synchronizeCalendar,
+      syncGoogle: self._googleSync.synchronizeCalendar,
       addCenterOwned: self._centerOwnedReportingModules.add,
       removeCenterOwned: self._centerOwnedReportingModules.remove,
       addStatus: self._reporter.addStatus,
@@ -877,6 +877,14 @@ void _assembleTimeProvider(TimeProvider self) {
     days: self._days,
     debounce: self._feishuCalendarDebounce,
     retryDelay: self._feishuRetryDelay,
+  );
+  self._syncActions = SyncActionsFacade(
+    googleCalendarSync: self._googleSync,
+    googleSettings: self._identity.googleSettings,
+    remoteViewToggle: self._remoteViewToggle,
+    feishu: self._feishu,
+    lifecycle: self._syncCoordinator.lifecycle,
+    localSave: self._persistence,
   );
   if (self._googleCalendarSyncPlatformOverride != null) {
     self._googleCalendarSyncEnabled = self._googleCalendarSyncPlatformOverride!;

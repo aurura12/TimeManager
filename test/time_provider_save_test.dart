@@ -148,8 +148,8 @@ Future<(TimeProvider, _CountingPreferencesStore)> _createProvider({
   );
   addTearDown(provider.dispose);
   await provider.waitForSyncReady();
-  await provider.onAppBackgrounded();
-  await provider.onAppResumed();
+  await provider.syncActions.onAppBackgrounded();
+  await provider.syncActions.onAppResumed();
   store.resetCounters();
   return (provider, store);
 }
@@ -187,11 +187,11 @@ void main() {
     expect(provider.getStatistics(date, date)['专注'] ?? 0, 0);
     expect(provider.canUndo, isFalse);
     expect(provider.canRedo, isTrue);
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     var entries =
         jsonDecode(store.completedSlotWrites.last)[_dateKey(date)] as List;
     expect(entries.firstWhere((entry) => entry['i'] == 49)['del'], isTrue);
-    await provider.onAppResumed();
+    await provider.syncActions.onAppResumed();
     provider.redo();
     expect(provider.slots[49].recorded, isTrue);
     expect(provider.slots[49].label, '专注');
@@ -202,7 +202,7 @@ void main() {
     provider.undo();
     provider.redo();
     expect(provider.slots[49].label, '专注', reason: '后续编辑不能污染历史快照');
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     entries =
         jsonDecode(store.completedSlotWrites.last)[_dateKey(date)] as List;
     expect(entries.firstWhere((entry) => entry['i'] == 49)['l'], '专注');
@@ -286,7 +286,7 @@ void main() {
     );
     provider.assignCategoryToSlots({49}, _focus);
     expect(store.slotWrites, isEmpty);
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     expect(store.completedSlotWrites, hasLength(1));
     final prefs = await SharedPreferences.getInstance();
     final owners = jsonDecode(prefs.getString('pending_gitee_sync_owners')!);
@@ -311,7 +311,7 @@ void main() {
     await _waitUntil(() => store.completedSlotWrites.length == 1);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(store.slotWrites, hasLength(1));
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     expect(store.completedSlotWrites, hasLength(2));
     final root = jsonDecode(store.completedSlotWrites.last);
     expect(root[_dateKey(provider.currentDate)].last['l'], '保存期间的新编辑');
@@ -323,7 +323,7 @@ void main() {
     provider.assignCategoryToSlots({49}, _focus);
     await _waitUntil(() => store.slotWrites.length == 1);
     expect(store.completedSlotWrites, isEmpty);
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     expect(store.completedSlotWrites, hasLength(1));
     final root = jsonDecode(store.completedSlotWrites.single);
     expect(root[_dateKey(provider.currentDate)], hasLength(2));
@@ -342,7 +342,7 @@ void main() {
       color: const Color(0xFF2196F3),
       updatedAt: 1,
     ));
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
 
     // 首键失败后同组后续键不再尝试；脏标记保留，下一次会把整组重写。
     expect(store.writeAttempts.any((key) => key.endsWith('categories')), isTrue);
@@ -353,7 +353,7 @@ void main() {
 
     store.writeAttempts.clear();
     store.failKeys.clear();
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     expect(store.writeAttempts.any((key) => key.endsWith('categories')), isTrue);
     expect(
       store.writeAttempts.any((key) => key.endsWith('deleted_categories')),
@@ -377,7 +377,7 @@ void main() {
     gate.complete();
     await _waitUntil(() => store.completedPendingWrites > completedBefore);
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     final prefs = await SharedPreferences.getInstance();
     expect(
       prefs.getStringList('pending_gitee_sync_dates'),
@@ -465,7 +465,7 @@ void main() {
       _focus,
       date: date.subtract(const Duration(days: 365)),
     );
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     counted.reads = 0;
     expect(provider.getStatistics(date, date)['原始'], closeTo(1 / 6, 1e-9));
     expect(provider.getEventOccurrenceCounts(date, date)['原始'], 1);

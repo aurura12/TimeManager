@@ -674,11 +674,11 @@ void main() {
     await provider.pullScheduleFromGitee();
     await provider.pullAllSchedulesFromGitee();
     await provider.syncAll();
-    await provider.synchronizeCalendar(delay: true);
+    await provider.syncActions.synchronizeCalendar(delay: true);
     await provider.synchronizeAllPendingCalendars();
     await provider.pullGoogleCalendarForCurrentDate();
     await provider.pullGoogleCalendarForDate(DateTime(2026, 9, 6));
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
     expect(provider.slots, isEmpty);
@@ -824,7 +824,7 @@ void main() {
       }),
     );
     await provider.identityActions.setScheduleUser(DiaryKind.j);
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
     expect(provider.slots, isEmpty);
@@ -1306,7 +1306,7 @@ void main() {
     final beforePending = prefs.getStringList('pending_sync_dates');
     pauseNextSave = true;
 
-    final remoteView = provider.toggleRemoteScheduleView();
+    final remoteView = provider.syncActions.toggleRemoteScheduleView();
     await saveStarted.future;
 
     final overwrite = provider.overwriteAllSchedulesFromGitee();
@@ -1323,7 +1323,7 @@ void main() {
       Category(name: '切换期间编辑', color: Colors.red),
       date: DateTime(2026, 9, 6),
     );
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     await provider.syncScheduleToGitee(dateKey: '2026-09-06');
     await provider.pullGoogleCalendarForDate(DateTime(2026, 9, 6));
     await provider.identityActions.setScheduleUser(DiaryKind.j);
@@ -1404,7 +1404,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final diskBefore = prefs.getString('daily_slots');
 
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(provider.isRemoteViewEnabled, isTrue);
     final savesAfterOpen = saveCalls;
     final googlePullsAfterOpen = googlePulls;
@@ -1414,13 +1414,13 @@ void main() {
       Category(name: '远程视图编辑', color: Colors.red),
       date: DateTime(2026, 9, 6),
     );
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     await provider.syncScheduleToGitee(dateKey: '2026-09-06');
     await provider.syncAllSchedulesToGitee();
     await provider.pullAllSchedulesFromGitee();
     expect(await provider.pullScheduleFromGitee(), isFalse);
     await provider.pullGoogleCalendarForDate(DateTime(2026, 9, 6));
-    await provider.synchronizeCalendar(delay: false);
+    await provider.syncActions.synchronizeCalendar(delay: false);
     await provider.synchronizeAllPendingCalendars();
     await provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
@@ -1461,18 +1461,18 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final localDisk = prefs.getString('daily_slots');
 
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(provider.isRemoteViewEnabled, isTrue);
     expect(provider.slots[0].label, '远端');
 
     failSave = true;
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(provider.isRemoteViewEnabled, isTrue);
     expect(provider.slots[0].label, '远端');
     expect(prefs.getString('daily_slots'), localDisk);
 
     failSave = false;
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(provider.isRemoteViewEnabled, isFalse);
     expect(provider.slots[0].label, '本地重叠');
     expect(jsonDecode(prefs.getString('daily_slots')!)['2026-09-06'][0]['l'],
@@ -2283,7 +2283,7 @@ void main() {
       Category(name: '清理失败后不得上传', color: Colors.red),
       date: DateTime(2026, 9, 6),
     );
-    await provider.synchronizeCalendar(delay: false);
+    await provider.syncActions.synchronizeCalendar(delay: false);
     await Future<void>.delayed(const Duration(milliseconds: 250));
 
     expect(giteeUploads, 0);
@@ -2308,7 +2308,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    await provider.synchronizeCalendar(delay: true);
+    await provider.syncActions.synchronizeCalendar(delay: true);
     await Future<void>.delayed(const Duration(milliseconds: 5));
     expect(await provider.overwriteAllSchedulesFromGitee(), isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 600));
@@ -2348,7 +2348,7 @@ void main() {
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
-          InheritedProvider<SyncActions>.value(value: provider),
+          InheritedProvider<SyncActions>.value(value: provider.syncActions),
           InheritedProvider<IdentityActions>.value(value: provider.identityActions),
           InheritedProvider<BackupActions>.value(value: provider.backupActions),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
@@ -2411,7 +2411,7 @@ void main() {
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
-          InheritedProvider<SyncActions>.value(value: provider),
+          InheritedProvider<SyncActions>.value(value: provider.syncActions),
           InheritedProvider<IdentityActions>.value(value: provider.identityActions),
           InheritedProvider<BackupActions>.value(value: provider.backupActions),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
@@ -2502,18 +2502,18 @@ void main() {
     provider.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(provider.isRemoteViewEnabled, isTrue);
     final pullsAfterFirstOpen = jPulls;
     expect(pullsAfterFirstOpen, greaterThan(0));
     expect(provider.slots.any((slot) => slot.label == '远端'), isTrue);
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(provider.slots[0].label, '本地重叠');
 
     // 远端内容变了，并把第二次打开的刷新卡住。
     content = _remoteUpdatedContent;
     gateEnabled = true;
-    final reopen = provider.toggleRemoteScheduleView();
+    final reopen = provider.syncActions.toggleRemoteScheduleView();
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
     // 刷新还卡着，但网格已经用旧缓存出内容 → 证明「先秒显」。
@@ -2538,12 +2538,12 @@ void main() {
     provider.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     final pullsAfterFirstOpen = jPulls;
     expect(pullsAfterFirstOpen, greaterThan(0));
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
 
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(jPulls, greaterThan(pullsAfterFirstOpen), reason: '每次打开都应刷新');
   });
 
@@ -2558,16 +2558,16 @@ void main() {
     provider.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     final pullsAfterFirstOpen = jPulls;
     expect(pullsAfterFirstOpen, greaterThan(0));
     expect(provider.slots[0].label, isNull);
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
 
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(jPulls, greaterThan(pullsAfterFirstOpen));
     expect(provider.slots[0].label, isNull, reason: '空结果不应残留旧数据');
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(provider.slots[0].label, '本地重叠');
   });
 
@@ -2584,9 +2584,9 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
 
-    await provider.toggleRemoteScheduleView();
-    await provider.toggleRemoteScheduleView();
-    await provider.toggleRemoteScheduleView(); // 二次打开，命中缓存
+    await provider.syncActions.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView(); // 二次打开，命中缓存
     expect(provider.isRemoteViewEnabled, isTrue);
     // 远端数据只走内存：磁盘里仍是本机数据，且绝不能出现远端条目。
     final disk = prefs.getString('daily_slots')!;
@@ -2606,7 +2606,7 @@ void main() {
     provider.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(jPulls, greaterThan(0));
     expect(provider.remoteViewCacheEntryCount, lessThanOrEqualTo(1));
   });
@@ -2625,7 +2625,7 @@ void main() {
     provider.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(
         pulledDateKeys.containsAll({'2026-09-05', '2026-09-06', '2026-09-07'}),
         isTrue,
@@ -2652,9 +2652,9 @@ void main() {
     provider.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
     expect(provider.remoteViewCacheEntryCount, greaterThan(0));
-    await provider.toggleRemoteScheduleView();
+    await provider.syncActions.toggleRemoteScheduleView();
 
     await provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(provider.remoteViewCacheEntryCount, 0);

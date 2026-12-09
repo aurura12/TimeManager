@@ -5,7 +5,6 @@ import '../models/category.dart';
 import '../models/category_state.dart';
 import '../models/category_labels.dart' as category_labels;
 import '../services/google_calendar_service.dart';
-import '../models/feishu_calendar_models.dart';
 import '../services/feishu_calendar_sync_service.dart';
 import 'dart:async';
 import '../models/app_identity.dart';
@@ -69,6 +68,7 @@ import 'schedule_sync_state_checker.dart';
 import 'gitee_schedule_overwrite_coordinator.dart';
 import 'remote_view_cache.dart';
 import 'remote_view_toggle_coordinator.dart';
+import 'sync_actions_facade.dart';
 export '../models/category_mutation_result.dart';
 export '../models/deleted_snapshots.dart';
 
@@ -349,8 +349,7 @@ class TimeProvider
         StatisticsQuery,
         EventHistoryQuery,
         ShellStatusView,
-        ScheduleActions,
-        SyncActions {
+        ScheduleActions {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -388,6 +387,7 @@ class TimeProvider
   final Duration _feishuRetryDelay;
   final FeishuCalendarSyncService _feishuSyncService;
   late final FeishuSyncCoordinator _feishu;
+  late final SyncActionsFacade _syncActions;
   final bool? _identityModePlatformOverride;
   final bool? _googleCalendarSyncPlatformOverride;
   final bool? _googleCalendarSignedInOverride;
@@ -665,11 +665,8 @@ class TimeProvider
   /// 身份写入面已由 [ScheduleIdentityCoordinator] 直接实现契约。
   IdentityActions get identityActions => _identity;
 
-  @override
-  Future<void> onAppBackgrounded() => _syncCoordinator.lifecycle.onAppBackgrounded();
-
-  @override
-  Future<void> onAppResumed() => _syncCoordinator.lifecycle.onAppResumed();
+  /// 同步动作面由 [SyncActionsFacade] 组合各协调器，门面只把它交给组合根。
+  SyncActions get syncActions => _syncActions;
 
   Future<SyncOperationResult> syncModuleForCenter(SyncModule module) =>
       _syncCoordinator.syncModuleForCenter(module);
@@ -685,9 +682,6 @@ class TimeProvider
   Future<void> pullAllSchedulesFromGitee() =>
       _bulkSync.pullAllSchedulesFromGitee();
 
-  @override
-  Future<void> toggleRemoteScheduleView() =>
-      _remoteViewToggle.toggleRemoteScheduleView();
 
   void _storeRemoteViewCacheEntry(
     String code,
@@ -738,9 +732,6 @@ class TimeProvider
 
   void _scheduleCalendarSync() => _googleSync.scheduleCalendarSync();
 
-  @override
-  Future<SyncOperationResult?> synchronizeCalendar({bool delay = false}) =>
-      _googleSync.synchronizeCalendar(delay: delay);
 
   Future<SyncOperationResult?> synchronizeAllPendingCalendars() =>
       _googleSync.synchronizeAllPendingCalendars();
@@ -776,9 +767,6 @@ class TimeProvider
   Future<void> syncScheduleToGitee({String? dateKey}) =>
       _giteePush.syncScheduleToGitee(dateKey: dateKey);
 
-  @override
-  Future<bool> setGoogleCalendarSyncEnabled(bool enabled) =>
-      _identity.googleSettings.setGoogleCalendarSyncEnabled(enabled);
 
   /// 身份切换时停掉所有旧身份的定时任务与待同步欠账。
   void _invalidateIdentityScopedOperations() {
@@ -1369,28 +1357,8 @@ class TimeProvider
 
   bool get feishuAutoSyncEnabled => _feishu.autoSyncEnabled;
 
-  @override
-  Future<void> setFeishuAutoSyncEnabled(bool enabled) =>
-      _feishu.setEnabled(enabled);
-
-  /// 设置页从同步仓库拉回授权后调用。
-  @override
-  Future<void> refreshFeishuAutoSyncFromStore() => _feishu.refreshFromStore();
-
-  /// 重新授权成功后调用：解除停推，把磁盘上留着的待推日期重新排上。
-  @override
-  Future<void> resumeFeishuSyncAfterAuth() => _feishu.resumeAfterAuth();
-
   void _markFeishuPendingAfterRemoteApply(String dateKey) =>
       _feishu.markPendingAfterRemoteApply(dateKey);
-
-  @override
-  Future<FeishuSyncSummary?> syncFeishuRecentDays({int days = 7}) =>
-      _feishu.syncRecentDays(days: days);
-
-  @override
-  Future<FeishuSyncSummary?> syncFeishuAllRecordedDays() =>
-      _feishu.syncAllRecordedDays();
 
   // --- Gitee 日程同步 ---
 
@@ -1689,8 +1657,6 @@ class TimeProvider
       _persistence.saveForRemoteViewTransition(epoch);
   bool _shouldReportLocalSaveFailure() =>
       _persistence.shouldReportLocalSaveFailure();
-  @override
-  Future<bool> retryLocalSave() => _persistence.save();
   Future<bool> _saveData({
     ScheduleSaveSnapshot? snapshot,
     ScheduleSaveMode mode = ScheduleSaveMode.normal,

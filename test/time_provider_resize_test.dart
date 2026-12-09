@@ -71,8 +71,8 @@ Future<(TimeProvider, _SlotWriteStore)> _createProvider() async {
   );
   addTearDown(provider.dispose);
   await provider.waitForSyncReady();
-  await provider.onAppBackgrounded();
-  await provider.onAppResumed();
+  await provider.syncActions.onAppBackgrounded();
+  await provider.syncActions.onAppResumed();
   store.slotWrites.clear();
   return (provider, store);
 }
@@ -175,7 +175,7 @@ void main() {
     expect(provider.slots[50].recorded, isFalse);
     expect(provider.slots[50].deletedAt, isNotNull);
 
-    await provider.onAppBackgrounded();
+    await provider.syncActions.onAppBackgrounded();
     final written = jsonDecode(store.slotWrites.last) as Map<String, dynamic>;
     final entries = (written[dateKey] as List).cast<Map<String, dynamic>>();
     final tomb = entries.firstWhere((entry) => entry['i'] == 50);

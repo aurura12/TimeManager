@@ -1062,7 +1062,7 @@ void main() {
             InheritedProvider<CategoryActions>(create: (c) => c.read<TimeProvider>().categoryActions),
             InheritedProvider<TemplateActions>(create: (c) => c.read<TimeProvider>().templateActions),
             InheritedProvider<TargetActions>(create: (c) => c.read<TimeProvider>().targetActions),
-            InheritedProvider<SyncActions>(create: (c) => c.read<TimeProvider>()),
+            InheritedProvider<SyncActions>(create: (c) => c.read<TimeProvider>().syncActions),
             InheritedProvider<IdentityActions>(create: (c) => c.read<TimeProvider>().identityActions),
             InheritedProvider<BackupActions>(create: (c) => c.read<TimeProvider>().backupActions),
             Provider<TimeProviderSearchSource>(create: (c) => TimeProviderSearchSource(c.read<TimeProvider>())),

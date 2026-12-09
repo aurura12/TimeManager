@@ -60,7 +60,7 @@ void main() {
 
     expect(provider.categoriesRevision, greaterThan(revision),
         reason: 'markCategoriesChanged 若被接成空函数，分类侧栏不会刷新');
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
     expect(store.getStringList('categories'), isNotNull);
     expect(store.getStringList('categories')!.any((c) => c.contains('工作')),
         isTrue);
@@ -75,7 +75,7 @@ void main() {
 
     expect(provider.slotsRevision, greaterThan(revision),
         reason: 'markSlotsDirty 若被接成空函数，时间块网格不会刷新');
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
     expect(store.getString('daily_slots'), contains('工作'));
     expect(store.getStringList('pending_gitee_sync_dates'), isNotNull,
         reason: 'markPendingSync 若被接成空函数，改动不会被推到远端');
@@ -88,7 +88,7 @@ void main() {
 
     expect(provider.templateActions.saveTemplateFromCurrentDay('我的模板'), isTrue,
         reason: 'currentSlots 若被接成空函数，取不到当天记录就存不出模板');
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
     expect(store.getString('schedule_templates'), contains('我的模板'));
   });
 
@@ -103,7 +103,7 @@ void main() {
       durationHours: 1,
     ));
 
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
     expect(store.getStringList('targets')!.any((t) => t.contains('每天读书')),
         isTrue);
   });

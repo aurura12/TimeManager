@@ -161,7 +161,7 @@ void main() {
           relation.eventName == '阅读'),
       isTrue,
     );
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
     final prefs = await SharedPreferences.getInstance();
     expect(
       prefs.getStringList(
@@ -221,7 +221,7 @@ void main() {
     expect(state.pullRequests, ['g']);
     expect(provider.categories.any((c) => c.name == '远端分类'), isTrue);
 
-    await provider.onAppResumed();
+    await provider.syncActions.onAppResumed();
     expect(state.pullRequests, ['g']);
   });
 

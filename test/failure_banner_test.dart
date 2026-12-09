@@ -330,7 +330,7 @@ void main() {
       expect(find.byType(DataFailureBanner), findsNothing);
 
       failWrites = true;
-      expect(await provider.retryLocalSave(), isFalse);
+      expect(await provider.syncActions.retryLocalSave(), isFalse);
       await tester.pump();
       expect(provider.hasLocalSaveFailure, isTrue);
       expect(find.text('本地保存失败，最近的修改可能丢失'), findsOneWidget);
@@ -356,7 +356,7 @@ void main() {
       );
       await _pumpMainScreen(tester, provider);
 
-      expect(await provider.retryLocalSave(), isFalse);
+      expect(await provider.syncActions.retryLocalSave(), isFalse);
       await tester.pump();
       await tester.tap(find.text('重试保存'));
       await tester.pump();

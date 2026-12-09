@@ -826,8 +826,12 @@ void main() {
 
   test('身份协调器按持久化 / Google 开关拆开', () {
     final facade = File('lib/providers/time_provider.dart').readAsStringSync();
-    expect(facade, contains('_identity.googleSettings.setGoogleCalendarSyncEnabled'));
     expect(facade, contains('_identity.persistence.migrateLegacyDataToNamespace'));
+
+    // Google 开关走同步动作面，最终仍落到 GoogleSettingsCoordinator。
+    final syncActions =
+        File('lib/providers/sync_actions_facade.dart').readAsStringSync();
+    expect(syncActions, contains('googleSettings.setGoogleCalendarSyncEnabled'));
 
     final file =
         File('lib/providers/identity_coordinator.dart').readAsStringSync();

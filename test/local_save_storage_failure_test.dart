@@ -255,7 +255,7 @@ Future<void> _pumpMainScreen(WidgetTester tester, TimeProvider provider) async {
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
         InheritedProvider<TargetActions>.value(value: provider.targetActions),
-        InheritedProvider<SyncActions>.value(value: provider),
+        InheritedProvider<SyncActions>.value(value: provider.syncActions),
         InheritedProvider<IdentityActions>.value(value: provider.identityActions),
         InheritedProvider<BackupActions>.value(value: provider.backupActions),
         Provider<TimeProviderSearchSource>.value(
@@ -350,7 +350,7 @@ void main() {
 
     store.failSlotWrites = true;
     provider.removeEventFromSlot(48);
-    expect(await provider.retryLocalSave(), isFalse);
+    expect(await provider.syncActions.retryLocalSave(), isFalse);
 
     expect(store.slotWriteAttempts, greaterThan(0));
     expect(store.slotWritesPersisted, 0);
@@ -360,7 +360,7 @@ void main() {
     expect(await _readSlots(), isNot(contains('"del":true')));
 
     store.failSlotWrites = false;
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
 
     expect(provider.hasLocalSaveFailure, isFalse);
     expect(provider.localSaveFailureMessage, isNull);
@@ -375,13 +375,13 @@ void main() {
     store.throwOnSlotWrite = true;
     provider.removeEventFromSlot(48);
     // 不应把异常抛给调用方
-    expect(await provider.retryLocalSave(), isFalse);
+    expect(await provider.syncActions.retryLocalSave(), isFalse);
 
     expect(store.slotWriteAttempts, greaterThan(0));
     expect(provider.hasLocalSaveFailure, isTrue);
 
     store.throwOnSlotWrite = false;
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
     expect(provider.hasLocalSaveFailure, isFalse);
     expect(await _readSlots(), contains('"del":true'));
   });
@@ -391,7 +391,7 @@ void main() {
     addTearDown(provider.dispose);
 
     provider.removeEventFromSlot(48);
-    expect(await provider.retryLocalSave(), isTrue);
+    expect(await provider.syncActions.retryLocalSave(), isTrue);
 
     expect(store.slotWriteAttempts, 1);
     expect(store.slotWritesPersisted, 1);
@@ -540,7 +540,7 @@ void main() {
       (provider, store) = await _createProvider();
       store.failSlotWrites = true;
       provider.removeEventFromSlot(48);
-      expect(await provider.retryLocalSave(), isFalse);
+      expect(await provider.syncActions.retryLocalSave(), isFalse);
     });
     expect(provider.hasLocalSaveFailure, isTrue);
 
@@ -551,7 +551,7 @@ void main() {
 
     await tester.runAsync(() async {
       store.failSlotWrites = false;
-      expect(await provider.retryLocalSave(), isTrue);
+      expect(await provider.syncActions.retryLocalSave(), isTrue);
     });
     await tester.pump();
 

@@ -208,7 +208,7 @@ Future<TimeProvider> _pumpMainScreen(
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
         InheritedProvider<TargetActions>.value(value: provider.targetActions),
-        InheritedProvider<SyncActions>.value(value: provider),
+        InheritedProvider<SyncActions>.value(value: provider.syncActions),
         InheritedProvider<IdentityActions>.value(value: provider.identityActions),
         InheritedProvider<BackupActions>.value(value: provider.backupActions),
         Provider<TimeProviderSearchSource>.value(
@@ -395,7 +395,7 @@ void main() {
     await shortcut(tester, LogicalKeyboardKey.digit4);
     expect(find.byType(ProfileScreen), findsOneWidget, reason: '隐藏标签不占快捷键位置');
     expect(find.byType(DiaryScreen, skipOffstage: false), findsNothing);
-    await tester.runAsync(provider.onAppBackgrounded);
+    await tester.runAsync(provider.syncActions.onAppBackgrounded);
   }, skip: !isDesktopPlatform);
 
   testWidgets('设置快捷键打开我的抽屉，帮助入口进入可编辑的快捷键设置', (tester) async {
