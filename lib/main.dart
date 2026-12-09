@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
@@ -9,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:time_manager/providers/theme_mode_provider.dart';
 import 'package:time_manager/providers/background_image_provider.dart';
+import 'app/error_reference.dart';
 import 'providers/main_tab_provider.dart';
 import 'providers/now_marker_provider.dart';
 import 'providers/event_label_style_provider.dart';
@@ -189,50 +189,6 @@ String safeErrorDescription(SafeErrorPageKind kind) {
     case SafeErrorPageKind.startup:
       return '问题详情已记录。重新加载会重新执行应用启动和依赖初始化。';
   }
-}
-
-String _normalizedErrorScope(String scope) {
-  final normalized = scope.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
-  if (normalized.isEmpty) return 'ERR';
-  return normalized.length > 8 ? normalized.substring(0, 8) : normalized;
-}
-
-int _errorFingerprint(String value) {
-  var hash = 0x811C9DC5;
-  for (final byte in utf8.encode(value)) {
-    hash ^= byte;
-    hash = (hash * 0x01000193) & 4294967295;
-  }
-  return hash;
-}
-
-/// Returns a short, non-sensitive identifier that can be searched in app logs.
-///
-/// The exception and stack trace are used only to derive the fingerprint. They
-/// are never returned to the UI by this function.
-String buildErrorReferenceCode({
-  required String scope,
-  required Object error,
-  StackTrace? stackTrace,
-}) {
-  String errorText;
-  try {
-    errorText = error.toString();
-  } catch (_) {
-    errorText = error.runtimeType.toString();
-  }
-  final fingerprint = _errorFingerprint(
-    '${_normalizedErrorScope(scope)}|$errorText|${stackTrace ?? ''}',
-  ).toRadixString(16).toUpperCase().padLeft(8, '0');
-  return '${_normalizedErrorScope(scope)}-$fingerprint';
-}
-
-String normalizeErrorReferenceCode(String value) {
-  final normalized = value.trim().toUpperCase();
-  final match = RegExp(r'^[A-Z][A-Z0-9]{0,7}-[0-9A-F]{8}$').firstMatch(
-    normalized,
-  );
-  return match?.group(0) ?? 'ERR-00000000';
 }
 
 /// 根层 Esc 只允许关闭真正可关闭的顶层弹层。
