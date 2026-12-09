@@ -174,34 +174,34 @@ void main() {
   test('撤销重做深拷贝快照、更新统计与同步版本并保存删除墓碑', () async {
     final (provider, store) =
         await _createProvider(localSaveDebounce: const Duration(hours: 1));
-    final date = provider.currentDate;
-    expect(provider.canUndo, isFalse);
-    expect(provider.canRedo, isFalse);
+    final date = provider.scheduleQuery.currentDate;
+    expect(provider.scheduleQuery.canUndo, isFalse);
+    expect(provider.scheduleQuery.canRedo, isFalse);
     provider.scheduleActions.assignCategoryToSlots({49}, _focus);
-    final editTime = provider.slots[49].modifiedAt!;
-    expect(provider.canUndo, isTrue);
+    final editTime = provider.scheduleQuery.slots[49].modifiedAt!;
+    expect(provider.scheduleQuery.canUndo, isTrue);
     expect(provider.statistics.getStatistics(date, date)['专注'], closeTo(1 / 6, 1e-9));
     provider.scheduleActions.undo();
-    expect(provider.slots[49].recorded, isFalse);
-    expect(provider.slots[49].deletedAt, isNotNull);
+    expect(provider.scheduleQuery.slots[49].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[49].deletedAt, isNotNull);
     expect(provider.statistics.getStatistics(date, date)['专注'] ?? 0, 0);
-    expect(provider.canUndo, isFalse);
-    expect(provider.canRedo, isTrue);
+    expect(provider.scheduleQuery.canUndo, isFalse);
+    expect(provider.scheduleQuery.canRedo, isTrue);
     await provider.syncActions.onAppBackgrounded();
     var entries =
         jsonDecode(store.completedSlotWrites.last)[_dateKey(date)] as List;
     expect(entries.firstWhere((entry) => entry['i'] == 49)['del'], isTrue);
     await provider.syncActions.onAppResumed();
     provider.scheduleActions.redo();
-    expect(provider.slots[49].recorded, isTrue);
-    expect(provider.slots[49].label, '专注');
-    expect(provider.slots[49].deletedAt, isNull);
-    expect(provider.slots[49].modifiedAt!.isBefore(editTime), isFalse);
+    expect(provider.scheduleQuery.slots[49].recorded, isTrue);
+    expect(provider.scheduleQuery.slots[49].label, '专注');
+    expect(provider.scheduleQuery.slots[49].deletedAt, isNull);
+    expect(provider.scheduleQuery.slots[49].modifiedAt!.isBefore(editTime), isFalse);
     expect(provider.statistics.getStatistics(date, date)['专注'], closeTo(1 / 6, 1e-9));
-    expect(provider.canRedo, isFalse);
+    expect(provider.scheduleQuery.canRedo, isFalse);
     provider.scheduleActions.undo();
     provider.scheduleActions.redo();
-    expect(provider.slots[49].label, '专注', reason: '后续编辑不能污染历史快照');
+    expect(provider.scheduleQuery.slots[49].label, '专注', reason: '后续编辑不能污染历史快照');
     await provider.syncActions.onAppBackgrounded();
     entries =
         jsonDecode(store.completedSlotWrites.last)[_dateKey(date)] as List;
@@ -211,27 +211,27 @@ void main() {
   test('重做以最后编辑的日期为准，新编辑截断重做，历史记录限制 20 步', () async {
     final (provider, _) =
         await _createProvider(localSaveDebounce: const Duration(hours: 1));
-    final neighbor = provider.currentDate.add(const Duration(days: 1));
+    final neighbor = provider.scheduleQuery.currentDate.add(const Duration(days: 1));
     provider.scheduleActions.assignCategoryToSlots({60}, _focus, date: neighbor);
     provider.scheduleActions.undo();
-    expect(provider.slotsForDate(neighbor)[60].recorded, isFalse);
+    expect(provider.scheduleQuery.slotsForDate(neighbor)[60].recorded, isFalse);
     provider.scheduleActions.redo();
-    expect(provider.slotsForDate(neighbor)[60].recorded, isTrue);
-    expect(provider.slots[60].recorded, isFalse);
+    expect(provider.scheduleQuery.slotsForDate(neighbor)[60].recorded, isTrue);
+    expect(provider.scheduleQuery.slots[60].recorded, isFalse);
     provider.scheduleActions.undo();
     provider.scheduleActions.assignCategoryToSlots({50}, _focus);
-    expect(provider.canRedo, isFalse);
+    expect(provider.scheduleQuery.canRedo, isFalse);
     for (var index = 70; index < 95; index++) {
       provider.scheduleActions.assignCategoryToSlots({index}, _focus);
     }
     var undoCount = 0;
-    while (provider.canUndo) {
+    while (provider.scheduleQuery.canUndo) {
       provider.scheduleActions.undo();
       undoCount++;
     }
     expect(undoCount, 20);
     var redoCount = 0;
-    while (provider.canRedo) {
+    while (provider.scheduleQuery.canRedo) {
       provider.scheduleActions.redo();
       redoCount++;
     }
@@ -244,12 +244,12 @@ void main() {
     final backup = provider.backupActions.exportBackupJson();
     provider.scheduleActions.assignCategoryToSlots({49}, _focus);
     provider.scheduleActions.undo();
-    expect(provider.canRedo, isTrue);
+    expect(provider.scheduleQuery.canRedo, isTrue);
     await provider.backupActions.importBackupJson(backup);
-    expect(provider.canUndo, isFalse);
-    expect(provider.canRedo, isFalse);
+    expect(provider.scheduleQuery.canUndo, isFalse);
+    expect(provider.scheduleQuery.canRedo, isFalse);
     provider.scheduleActions.redo();
-    expect(provider.slots[49].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[49].recorded, isFalse);
   });
 
   test('切换身份清空重做，不会恢复上一身份数据', () async {
@@ -257,13 +257,13 @@ void main() {
         mobile: true, localSaveDebounce: const Duration(hours: 1));
     provider.scheduleActions.assignCategoryToSlots({49}, _focus);
     provider.scheduleActions.undo();
-    expect(provider.canRedo, isTrue);
+    expect(provider.scheduleQuery.canRedo, isTrue);
     await provider.identityActions.setScheduleUser(DiaryKind.j);
-    expect(provider.canUndo, isFalse);
-    expect(provider.canRedo, isFalse);
+    expect(provider.scheduleQuery.canUndo, isFalse);
+    expect(provider.scheduleQuery.canRedo, isFalse);
     provider.scheduleActions.redo();
-    expect(provider.slots[49].recorded, isFalse);
-    expect(provider.slots[60].label, '晶晶原始');
+    expect(provider.scheduleQuery.slots[49].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[60].label, '晶晶原始');
   });
 
   test('十次连续编辑合并成一次保存，历史日期保持不变', () async {
@@ -277,7 +277,7 @@ void main() {
     expect(store.slotWrites, hasLength(1));
     final root = jsonDecode(store.completedSlotWrites.single) as Map;
     expect(root['2020-01-01'][0]['l'], '历史');
-    expect(root[_dateKey(provider.currentDate)], hasLength(10));
+    expect(root[_dateKey(provider.scheduleQuery.currentDate)], hasLength(10));
   });
 
   test('切后台立即保存尚未到防抖时间的编辑与同步身份归属', () async {
@@ -290,9 +290,9 @@ void main() {
     expect(store.completedSlotWrites, hasLength(1));
     final prefs = await SharedPreferences.getInstance();
     final owners = jsonDecode(prefs.getString('pending_gitee_sync_owners')!);
-    expect(owners[_dateKey(provider.currentDate)], ['g']);
+    expect(owners[_dateKey(provider.scheduleQuery.currentDate)], ['g']);
     final root = jsonDecode(store.completedSlotWrites.single);
-    expect(root[_dateKey(provider.currentDate)], hasLength(2));
+    expect(root[_dateKey(provider.scheduleQuery.currentDate)], hasLength(2));
   });
 
   test('保存进行中同一天的新编辑不会被旧保存清掉脏标记', () async {
@@ -314,7 +314,7 @@ void main() {
     await provider.syncActions.onAppBackgrounded();
     expect(store.completedSlotWrites, hasLength(2));
     final root = jsonDecode(store.completedSlotWrites.last);
-    expect(root[_dateKey(provider.currentDate)].last['l'], '保存期间的新编辑');
+    expect(root[_dateKey(provider.scheduleQuery.currentDate)].last['l'], '保存期间的新编辑');
   });
 
   test('保存失败保留脏日期，后续保存可以重试', () async {
@@ -326,7 +326,7 @@ void main() {
     await provider.syncActions.onAppBackgrounded();
     expect(store.completedSlotWrites, hasLength(1));
     final root = jsonDecode(store.completedSlotWrites.single);
-    expect(root[_dateKey(provider.currentDate)], hasLength(2));
+    expect(root[_dateKey(provider.scheduleQuery.currentDate)], hasLength(2));
   });
 
   test('分类分组中途写入失败时保留脏标记，下一次补齐全部键', () async {
@@ -371,7 +371,7 @@ void main() {
     provider.scheduleActions.assignCategoryToSlots({49}, _focus);
     provider.categoryActions.setCategoryExpandState('focus', false);
     await _waitUntil(() => store.pendingWriteStarted);
-    final otherDate = provider.currentDate.subtract(const Duration(days: 365));
+    final otherDate = provider.scheduleQuery.currentDate.subtract(const Duration(days: 365));
     provider.scheduleActions.assignCategoryToSlots({49}, _focus, date: otherDate);
     store.pendingWriteGate = null;
     gate.complete();
@@ -381,7 +381,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(
       prefs.getStringList('pending_gitee_sync_dates'),
-      containsAll([_dateKey(provider.currentDate), _dateKey(otherDate)]),
+      containsAll([_dateKey(provider.scheduleQuery.currentDate), _dateKey(otherDate)]),
     );
     final owners = jsonDecode(prefs.getString('pending_gitee_sync_owners')!);
     expect(owners[_dateKey(otherDate)], ['g']);
@@ -399,8 +399,8 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final oldRoot = jsonDecode(prefs.getString('identity_g_daily_slots')!);
     final newRoot = jsonDecode(prefs.getString('identity_j_daily_slots')!);
-    expect(oldRoot[_dateKey(provider.currentDate)].last['l'], '乖乖新编辑');
-    expect(newRoot[_dateKey(provider.currentDate)].single['l'], '晶晶原始');
+    expect(oldRoot[_dateKey(provider.scheduleQuery.currentDate)].last['l'], '乖乖新编辑');
+    expect(newRoot[_dateKey(provider.scheduleQuery.currentDate)].single['l'], '晶晶原始');
     expect(store.slotWriteKeys, ['flutter.identity_g_daily_slots']);
   });
 
@@ -412,7 +412,7 @@ void main() {
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
     await _waitUntil(() => store.completedSlotWrites.isNotEmpty);
     final root = jsonDecode(store.completedSlotWrites.last);
-    expect(root[_dateKey(provider.currentDate)].last['l'], '覆盖前编辑');
+    expect(root[_dateKey(provider.scheduleQuery.currentDate)].last['l'], '覆盖前编辑');
   });
 
   test('桌面切身份在等待普通编辑落盘时已锁定身份，覆盖拉取不能插入', () async {
@@ -426,22 +426,22 @@ void main() {
     await _waitUntil(() => store.slotWrites.isNotEmpty);
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
     expect(provider.lastScheduleOverwriteFailure, contains('身份切换进行中'));
-    final revision = provider.slotsRevision;
+    final revision = provider.scheduleQuery.slotsRevision;
     provider.scheduleActions.assignCategoryToSlots({50}, _focus);
-    expect(provider.slotsRevision, revision);
+    expect(provider.scheduleQuery.slotsRevision, revision);
     store.slotWriteGate = null;
     gate.complete();
     await setter;
     expect(provider.scheduleUser, DiaryKind.j);
     final root = jsonDecode(store.completedSlotWrites.single);
-    expect(root[_dateKey(provider.currentDate)].last['l'], '切身份前编辑');
+    expect(root[_dateKey(provider.scheduleQuery.currentDate)].last['l'], '切身份前编辑');
   });
 
   test('统计在内存编辑后立即更新，不等待防抖保存', () async {
     final (provider, store) = await _createProvider(
       localSaveDebounce: const Duration(hours: 1),
     );
-    final date = provider.currentDate;
+    final date = provider.scheduleQuery.currentDate;
     expect(provider.statistics.getStatistics(date, date)['原始'], closeTo(1 / 6, 1e-9));
     expect(provider.statistics.getEventOccurrenceCounts(date, date)['原始'], 1);
     provider.scheduleActions.assignCategoryToSlots({49}, _focus);
@@ -454,9 +454,9 @@ void main() {
     final (provider, _) = await _createProvider(
       localSaveDebounce: const Duration(hours: 1),
     );
-    final date = provider.currentDate;
+    final date = provider.scheduleQuery.currentDate;
     final counted = _CountingSlot();
-    provider.slotsForDate(date)[48] = counted;
+    provider.scheduleQuery.slotsForDate(date)[48] = counted;
     provider.statistics.getStatistics(date, date);
     provider.statistics.getEventOccurrenceCounts(date, date);
     expect(counted.reads, greaterThan(0));

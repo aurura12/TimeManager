@@ -90,10 +90,10 @@ void main() {
 
   test('趋势独立缓存不覆盖分类区间缓存，结果不可修改', () async {
     final provider = await _createProvider();
-    final end = provider.currentDate;
+    final end = provider.scheduleQuery.currentDate;
     final start = DateTime(end.year, end.month, end.day - 29);
     final counted = _CountingSlot();
-    provider.slotsForDate(end)[48] = counted;
+    provider.scheduleQuery.slotsForDate(end)[48] = counted;
     final stats = provider.statistics.getStatistics(start, end);
     final daily = provider.statistics.getDailyStatistics(start, end);
     expect(daily, hasLength(30));
@@ -112,9 +112,9 @@ void main() {
 
   test('词云在同一自然日改变时分秒仍命中缓存', () async {
     final provider = await _createProvider();
-    final date = provider.currentDate;
+    final date = provider.scheduleQuery.currentDate;
     final counted = _CountingSlot();
-    provider.slotsForDate(date)[48] = counted;
+    provider.scheduleQuery.slotsForDate(date)[48] = counted;
     final first = DateTime(date.year, date.month, date.day);
     final counts = provider.statistics.getEventOccurrenceCounts(first, first);
     expect(counts, {'原始': 1});
@@ -133,7 +133,7 @@ void main() {
 
   test('跨日不足24小时仍包含首末两个自然日，缓存口径一致', () async {
     final provider = await _createProvider();
-    final date = provider.currentDate;
+    final date = provider.scheduleQuery.currentDate;
     final start = DateTime(date.year, date.month, date.day - 1, 23, 59);
     final end = DateTime(date.year, date.month, date.day, 0, 1);
     final stats = provider.statistics.getStatistics(start, end);
@@ -158,10 +158,10 @@ void main() {
 
   test('范围外编辑保留缓存，范围内编辑和撤销立即更新趋势与词云', () async {
     final provider = await _createProvider();
-    final end = provider.currentDate;
+    final end = provider.scheduleQuery.currentDate;
     final start = DateTime(end.year, end.month, end.day - 29);
     final counted = _CountingSlot();
-    provider.slotsForDate(end)[48] = counted;
+    provider.scheduleQuery.slotsForDate(end)[48] = counted;
     final daily = provider.statistics.getDailyStatistics(start, end);
     final stats = provider.statistics.getStatistics(start, end);
     final counts = provider.statistics.getEventOccurrenceCounts(start, end);
@@ -188,7 +188,7 @@ void main() {
 
   test('整日清空与撤销刷新趋势缓存', () async {
     final provider = await _createProvider();
-    final date = provider.currentDate;
+    final date = provider.scheduleQuery.currentDate;
     expect(provider.statistics.getDailyStatistics(date, date).single.count, 1);
     provider.clearAll();
     expect(
@@ -200,17 +200,17 @@ void main() {
 
   test('分类重命名合并标签后趋势的不同事件数更新', () async {
     final provider = await _createProvider();
-    final date = provider.currentDate;
+    final date = provider.scheduleQuery.currentDate;
     provider.scheduleActions.assignCategoryToSlots({49}, _focus);
     expect(provider.statistics.getDailyStatistics(date, date).single.count, 2);
-    final index = provider.categories.indexWhere((cat) => cat.id == _focus.id);
+    final index = provider.scheduleQuery.categories.indexWhere((cat) => cat.id == _focus.id);
     provider.updateCategory(index, _focus.copyWith(name: '原始'));
     expect(provider.statistics.getDailyStatistics(date, date).single.count, 1);
   });
 
   test('切换身份清除同一日期范围的趋势、分类和词云缓存', () async {
     final provider = await _createProvider(mobile: true);
-    final date = provider.currentDate;
+    final date = provider.scheduleQuery.currentDate;
     expect(provider.statistics.getDailyStatistics(date, date).single.hours,
         closeTo(1 / 6, 1e-9));
     provider.statistics.getStatistics(date, date);
@@ -224,7 +224,7 @@ void main() {
 
   test('日期窗口跨到新一天后重新计算趋势', () async {
     final provider = await _createProvider();
-    final date = provider.currentDate;
+    final date = provider.scheduleQuery.currentDate;
     final tomorrow = DateTime(date.year, date.month, date.day + 1);
     final original = provider.statistics.getDailyStatistics(date, date);
     provider.scheduleActions.assignCategoryToSlots({0}, _focus, date: tomorrow);

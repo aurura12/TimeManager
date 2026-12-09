@@ -65,7 +65,7 @@ Future<TimeProvider> _createProvider() async {
 
   final provider = TimeProvider();
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   return provider;
@@ -86,7 +86,7 @@ void main() {
 
     final result = provider.scheduleActions.applyVoiceSchedule(
       VoiceScheduleDraft(
-        date: provider.currentDate,
+        date: provider.scheduleQuery.currentDate,
         startIndex: 90,
         endIndexExclusive: 96,
         label: '开会',
@@ -97,8 +97,8 @@ void main() {
     );
 
     expect(result.appliedSlotCount, 6);
-    expect(provider.slots[90].label, '开会');
-    expect(provider.slots[90].categoryId, 'work');
+    expect(provider.scheduleQuery.slots[90].label, '开会');
+    expect(provider.scheduleQuery.slots[90].categoryId, 'work');
   });
 
   test('应用语音草稿时未匹配事件会写入临时标签但不新增分类', () async {
@@ -107,7 +107,7 @@ void main() {
 
     final result = provider.scheduleActions.applyVoiceSchedule(
       VoiceScheduleDraft(
-        date: provider.currentDate,
+        date: provider.scheduleQuery.currentDate,
         startIndex: 90,
         endIndexExclusive: 96,
         label: '去健身房',
@@ -118,9 +118,9 @@ void main() {
     );
 
     expect(result.appliedSlotCount, 6);
-    expect(provider.slots[90].label, '去健身房');
-    expect(provider.slots[90].categoryId, isNotNull);
-    expect(provider.categories.any((c) => c.name == '去健身房'), isFalse);
+    expect(provider.scheduleQuery.slots[90].label, '去健身房');
+    expect(provider.scheduleQuery.slots[90].categoryId, isNotNull);
+    expect(provider.scheduleQuery.categories.any((c) => c.name == '去健身房'), isFalse);
   });
 
   testWidgets('语音添加弹窗聚焦文字框并提示使用系统键盘麦克风', (tester) async {
@@ -132,10 +132,10 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: VoiceScheduleSheet(
-              query: provider,
-              categories: provider,
+              query: provider.scheduleQuery,
+              categories: provider.categorySidebar,
               actions: provider.scheduleActions,
-              baseDate: provider.currentDate,
+              baseDate: provider.scheduleQuery.currentDate,
             ),
           ),
         ),

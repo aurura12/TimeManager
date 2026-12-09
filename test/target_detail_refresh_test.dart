@@ -76,11 +76,11 @@ Future<TimeProvider> _createProvider(
   await tester.runAsync(() async {
     final deadline = DateTime.now().add(const Duration(seconds: 5));
     while (
-        !provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+        !provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
   });
-  expect(provider.isInitialLoadFinished, isTrue);
+  expect(provider.shellStatus.isInitialLoadFinished, isTrue);
   return provider;
 }
 

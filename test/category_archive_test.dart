@@ -69,18 +69,18 @@ void main() {
     final provider = await providerWith([study, exam]);
 
     expect(provider.categoryActions.setCategoryArchived(exam.id, true), isTrue);
-    expect(provider.activeCategories.map((category) => category.id),
+    expect(provider.categorySidebar.activeCategories.map((category) => category.id),
         isNot(contains(exam.id)));
-    expect(provider.archivedCategories.map((category) => category.id),
+    expect(provider.categorySidebar.archivedCategories.map((category) => category.id),
         contains(exam.id));
     // 归档项固定在完整列表末尾，首页才能直接复用下标。
-    expect(provider.categories.last.id, exam.id);
+    expect(provider.scheduleQuery.categories.last.id, exam.id);
 
     expect(provider.categoryActions.setCategoryArchived(exam.id, false), isTrue);
-    expect(provider.activeCategories.map((category) => category.id),
+    expect(provider.categorySidebar.activeCategories.map((category) => category.id),
         contains(exam.id));
-    expect(provider.archivedCategories, isEmpty);
-    expect(provider.activeCategories.last.id, exam.id);
+    expect(provider.categorySidebar.archivedCategories, isEmpty);
+    expect(provider.categorySidebar.activeCategories.last.id, exam.id);
   });
 
   test('归档事件的历史仍按原事件统计，不落进临时', () async {
@@ -100,12 +100,12 @@ void main() {
 
   test('临时分类不可归档', () async {
     final provider = await providerWith([study]);
-    final temporary = provider.categories.firstWhere(
+    final temporary = provider.scheduleQuery.categories.firstWhere(
         (category) => category.name == TimeProvider.temporaryCategoryName);
 
     expect(provider.categoryActions.setCategoryArchived(temporary.id, true), isFalse);
     expect(
-      provider.activeCategories.any((category) => category.id == temporary.id),
+      provider.categorySidebar.activeCategories.any((category) => category.id == temporary.id),
       isTrue,
     );
   });
@@ -122,8 +122,8 @@ void main() {
     );
     expect(provider.addCategory(added), isTrue);
 
-    expect(provider.activeCategories.last.id, added.id);
-    expect(provider.categories.last.id, exam.id);
+    expect(provider.categorySidebar.activeCategories.last.id, added.id);
+    expect(provider.scheduleQuery.categories.last.id, exam.id);
   });
 
   test('排序不会把未归档事件挪进归档区', () async {
@@ -133,9 +133,9 @@ void main() {
     // 未归档前缀是「学习 + 临时」，任何排序都不应把归档项挪走。
     provider.categoryActions.reorderCategories(0, 99);
     expect(
-      provider.activeCategories.map((category) => category.id),
+      provider.categorySidebar.activeCategories.map((category) => category.id),
       contains(study.id),
     );
-    expect(provider.categories.last.id, exam.id);
+    expect(provider.scheduleQuery.categories.last.id, exam.id);
   });
 }

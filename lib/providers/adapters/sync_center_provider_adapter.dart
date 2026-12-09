@@ -50,7 +50,7 @@ extension SyncCenterProviderBinding on TimeProvider {
 
   /// 读取本机可同步提供的实时同步状态（日程 / Google 日历两项）。
   Map<SyncModule, SyncModuleState> readSyncCenterLiveStates() {
-    if (!isSyncStateReady) return const {};
+    if (!shellStatus.isSyncStateReady) return const {};
     final schedulePending = pendingGiteeSyncDates.length;
     final googlePending = pendingGoogleSyncDates.length;
     return {

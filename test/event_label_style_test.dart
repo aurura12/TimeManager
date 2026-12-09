@@ -85,10 +85,10 @@ void _installPluginMocks({Map<String, Object> prefs = const {}}) {
 }
 
 Future<void> _pumpUntilReady(WidgetTester tester, TimeProvider provider) async {
-  for (var i = 0; i < 40 && !provider.isInitialLoadFinished; i++) {
+  for (var i = 0; i < 40 && !provider.shellStatus.isInitialLoadFinished; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
-  expect(provider.isInitialLoadFinished, isTrue, reason: 'TimeProvider 初始化未完成');
+  expect(provider.shellStatus.isInitialLoadFinished, isTrue, reason: 'TimeProvider 初始化未完成');
 }
 
 /// 把分类/日程的防抖定时器跑干净，避免测试结束时有 pending timer。
@@ -231,7 +231,7 @@ void main() {
         MultiProvider(
           providers: [
             ChangeNotifierProvider<TimeProvider>.value(value: provider),
-            ListenableProvider<ScheduleQuery>.value(value: provider),
+            ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
             if (labelProvider != null)
               ChangeNotifierProvider<EventLabelStyleProvider?>.value(
                 value: labelProvider,

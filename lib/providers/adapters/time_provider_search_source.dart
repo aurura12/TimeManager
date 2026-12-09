@@ -20,18 +20,18 @@ class TimeProviderSearchSource implements SearchLocalSource {
   bool get isWindows => _provider.isWindows;
 
   @override
-  bool get isInitialLoadFinished => _provider.isInitialLoadFinished;
+  bool get isInitialLoadFinished => _provider.shellStatus.isInitialLoadFinished;
 
   @override
-  List<Category> get categories => _provider.categories;
+  List<Category> get categories => _provider.scheduleQuery.categories;
 
   @override
   List<Target> get targets => _provider.targetStats.targets;
 
   @override
-  DateTime get currentDate => _provider.currentDate;
+  DateTime get currentDate => _provider.scheduleQuery.currentDate;
 
   @override
   List<TimeSlot>? slotsForDate(String dateKey) =>
-      _provider.getSlotsForDate(dateKey);
+      _provider.scheduleQuery.getSlotsForDate(dateKey);
 }

@@ -186,7 +186,7 @@ void main() {
       });
 
       final entries = await OnThisDayService.collectEntries(
-        slotsForDate: provider.getSlotsForDate,
+        slotsForDate: provider.scheduleQuery.getSlotsForDate,
       );
       expect(entries.length, 2);
       expect(entries[0].year, y1);
@@ -208,7 +208,7 @@ void main() {
       });
 
       final entries = await OnThisDayService.collectEntries(
-        slotsForDate: provider.getSlotsForDate,
+        slotsForDate: provider.scheduleQuery.getSlotsForDate,
       );
       expect(entries.length, 1);
       final entry = entries[0];
@@ -230,7 +230,7 @@ void main() {
       await _injectDiaryDraft('g', pastDate, '---\ntitle: x\n---\n\n今天去散步了');
 
       final entries = await OnThisDayService.collectEntries(
-        slotsForDate: provider.getSlotsForDate,
+        slotsForDate: provider.scheduleQuery.getSlotsForDate,
       );
       expect(entries.length, 1);
       expect(entries[0].year, y);
@@ -249,7 +249,7 @@ void main() {
       ]));
 
       final entries = await OnThisDayService.collectEntries(
-        slotsForDate: provider.getSlotsForDate,
+        slotsForDate: provider.scheduleQuery.getSlotsForDate,
       );
       expect(entries.length, 1);
       expect(entries[0].year, y);
@@ -272,7 +272,7 @@ void main() {
       ]));
 
       final entries = await OnThisDayService.collectEntries(
-        slotsForDate: provider.getSlotsForDate,
+        slotsForDate: provider.scheduleQuery.getSlotsForDate,
       );
       expect(entries.length, 1);
       final entry = entries[0];
@@ -291,7 +291,7 @@ void main() {
       });
 
       final entries = await OnThisDayService.collectEntries(
-        slotsForDate: provider.getSlotsForDate,
+        slotsForDate: provider.scheduleQuery.getSlotsForDate,
       );
       expect(entries, isEmpty);
     });
@@ -304,7 +304,7 @@ void main() {
       });
 
       final entries = await OnThisDayService.collectEntries(
-        slotsForDate: provider.getSlotsForDate,
+        slotsForDate: provider.scheduleQuery.getSlotsForDate,
       );
       expect(entries, isEmpty);
     });
@@ -322,7 +322,7 @@ void main() {
       });
 
       final entries = await OnThisDayService.collectEntries(
-        slotsForDate: provider.getSlotsForDate,
+        slotsForDate: provider.scheduleQuery.getSlotsForDate,
       );
       expect(entries.length, 1);
       expect(entries[0].totalMinutes, 10);
@@ -342,7 +342,7 @@ void main() {
         '$y-03-01': [_slot(0, '错误数据')],
       });
       final entries = await OnThisDayService.collectEntries(
-        slotsForDate: provider.getSlotsForDate,
+        slotsForDate: provider.scheduleQuery.getSlotsForDate,
       );
       expect(entries, isEmpty);
     });
@@ -351,8 +351,8 @@ void main() {
   group('TimeProvider grid revisions', () {
     test('slot and category changes advance their revisions', () async {
       final provider = await _makeProvider({});
-      final initialSlotsRevision = provider.slotsRevision;
-      final initialCategoriesRevision = provider.categoriesRevision;
+      final initialSlotsRevision = provider.scheduleQuery.slotsRevision;
+      final initialCategoriesRevision = provider.categorySidebar.categoriesRevision;
 
       // 真实写入一个时段（toggleSlot 现在禁止把空槽标记为已记录，故用
       // 带内容的写入来推动槽位版本号）
@@ -362,9 +362,9 @@ void main() {
       );
       provider.addCategory(Category(name: '新分类', color: Colors.blue));
 
-      expect(provider.slotsRevision, greaterThan(initialSlotsRevision));
+      expect(provider.scheduleQuery.slotsRevision, greaterThan(initialSlotsRevision));
       expect(
-          provider.categoriesRevision, greaterThan(initialCategoriesRevision));
+          provider.categorySidebar.categoriesRevision, greaterThan(initialCategoriesRevision));
     });
   });
 
@@ -392,8 +392,8 @@ void main() {
         },
       }));
 
-      expect(provider.categories.any((c) => c.name == '新分类'), isTrue);
-      expect(provider.getSlotsForDate(dateKey)![0].label, '新记录');
+      expect(provider.scheduleQuery.categories.any((c) => c.name == '新分类'), isTrue);
+      expect(provider.scheduleQuery.getSlotsForDate(dateKey)![0].label, '新记录');
     });
 
     test('malformed JSON preserves the current schedule', () async {
@@ -408,7 +408,7 @@ void main() {
         throwsA(isA<FormatException>()),
       );
 
-      expect(provider.getSlotsForDate(dateKey)![0].label, '必须保留');
+      expect(provider.scheduleQuery.getSlotsForDate(dateKey)![0].label, '必须保留');
     });
 
     test('dailySlots non-list value is rejected without clearing the day',
@@ -429,7 +429,7 @@ void main() {
         throwsA(isA<FormatException>()),
       );
 
-      expect(provider.getSlotsForDate(dateKey)![0].label, '必须保留');
+      expect(provider.scheduleQuery.getSlotsForDate(dateKey)![0].label, '必须保留');
     });
 
     test('invalid optional field type rejects the whole import', () async {
@@ -450,7 +450,7 @@ void main() {
         throwsA(isA<FormatException>()),
       );
 
-      expect(provider.getSlotsForDate(dateKey)![0].label, '必须保留');
+      expect(provider.scheduleQuery.getSlotsForDate(dateKey)![0].label, '必须保留');
     });
 
     test('invalid slot fields reject the whole import', () async {
@@ -472,7 +472,7 @@ void main() {
         throwsA(isA<FormatException>()),
       );
 
-      expect(provider.getSlotsForDate(dateKey)![0].label, '必须保留');
+      expect(provider.scheduleQuery.getSlotsForDate(dateKey)![0].label, '必须保留');
     });
 
     test('oversized strings, nesting and files are rejected', () async {
@@ -514,7 +514,7 @@ void main() {
         throwsA(isA<FormatException>()),
       );
 
-      expect(provider.getSlotsForDate(dateKey)![0].label, '必须保留');
+      expect(provider.scheduleQuery.getSlotsForDate(dateKey)![0].label, '必须保留');
     });
 
     test('failed persistence rolls back memory and preferences', () async {
@@ -546,7 +546,7 @@ void main() {
         throwsA(isA<StateError>()),
       );
 
-      expect(provider.getSlotsForDate(dateKey)![0].label, '必须保留');
+      expect(provider.scheduleQuery.getSlotsForDate(dateKey)![0].label, '必须保留');
       final persisted = jsonDecode(prefs.getString('daily_slots')!);
       expect(persisted[dateKey][0]['l'], '必须保留');
     });

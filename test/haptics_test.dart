@@ -106,10 +106,10 @@ _Haptics _installPluginMocks(Map<String, Object> prefs) {
 }
 
 Future<void> _pumpUntilReady(WidgetTester tester, TimeProvider provider) async {
-  for (var i = 0; i < 40 && !provider.isInitialLoadFinished; i++) {
+  for (var i = 0; i < 40 && !provider.shellStatus.isInitialLoadFinished; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
-  expect(provider.isInitialLoadFinished, isTrue, reason: 'TimeProvider 初始化未完成');
+  expect(provider.shellStatus.isInitialLoadFinished, isTrue, reason: 'TimeProvider 初始化未完成');
 }
 
 /// 把日程/分类的 Gitee 防抖定时器跑干净，避免测试结束时残留 pending timer。
@@ -145,14 +145,14 @@ Future<_HomeHarness> _pumpHome(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
-        ListenableProvider<ScheduleQuery>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
         ListenableProvider<SyncStatusView>.value(value: provider),
         ListenableProvider<SettingsStatusView>.value(value: provider),
         ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
         ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-        ListenableProvider<ShellStatusView>.value(value: provider),
+        ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
         ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-        ListenableProvider<CategorySidebarView>.value(value: provider),
+        ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
         InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -396,14 +396,14 @@ void main() {
       ]);
 
       expect(harness.haptics.total, 0);
-      expect(harness.provider.slots[54].label, '学习',
+      expect(harness.provider.scheduleQuery.slots[54].label, '学习',
           reason: '震动只是反馈，不能影响刷子本身');
       await _drainPendingSync(tester);
     });
 
     testWidgets('拖边界每跨一格震一次，松手提交再震一次', (tester) async {
       final harness = await _pumpHome(tester);
-      final date = harness.provider.currentDate;
+      final date = harness.provider.scheduleQuery.currentDate;
       final handle = find.byKey(
         ValueKey('grid-resize-end-${_gridKey(date)}:9:54'),
       );
@@ -424,7 +424,7 @@ void main() {
       await tester.pump();
 
       expect(harness.haptics.countOf(_light), 1, reason: '提交成功一次确认');
-      expect(harness.provider.slots[55].recorded, isTrue);
+      expect(harness.provider.scheduleQuery.slots[55].recorded, isTrue);
 
       await _drainPendingSync(tester);
     });
@@ -436,7 +436,7 @@ void main() {
 
       await _doubleTapAt(tester, _visiblePoint(geometry, 54));
       expect(harness.haptics.countOf(_light), 1);
-      expect(harness.provider.slots[54].recorded, isFalse);
+      expect(harness.provider.scheduleQuery.slots[54].recorded, isFalse);
 
       await _doubleTapAt(tester, _visiblePoint(geometry, 55));
       expect(harness.haptics.countOf(_light), 1, reason: '空格位不该震');

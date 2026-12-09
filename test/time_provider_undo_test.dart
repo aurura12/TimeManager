@@ -64,7 +64,7 @@ Future<TimeProvider> _createProvider() async {
 
   final provider = TimeProvider();
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   return provider;
@@ -77,7 +77,7 @@ void main() {
     final provider = await _createProvider();
     addTearDown(provider.dispose);
 
-    final dateA = provider.currentDate;
+    final dateA = provider.scheduleQuery.currentDate;
     final dateB = dateA.add(const Duration(days: 1));
     final category = Category(
       id: 'work',
@@ -91,15 +91,15 @@ void main() {
 
     // 删除 A 日的块：即时生效。
     expect(provider.scheduleActions.removeEventFromSlot(100, date: dateA), isTrue);
-    expect(provider.slotsForDate(dateA)[100].recorded, isFalse);
-    expect(provider.slotsForDate(dateB)[110].recorded, isTrue);
+    expect(provider.scheduleQuery.slotsForDate(dateA)[100].recorded, isFalse);
+    expect(provider.scheduleQuery.slotsForDate(dateB)[110].recorded, isTrue);
 
     // 提示条撤销：按 A 日定位。
     expect(provider.scheduleActions.undoLastChangeOnDate(provider.scheduleActions.dateKeyFor(dateA)), isTrue);
-    expect(provider.slotsForDate(dateA)[100].recorded, isTrue);
-    expect(provider.slotsForDate(dateA)[100].label, '工作');
+    expect(provider.scheduleQuery.slotsForDate(dateA)[100].recorded, isTrue);
+    expect(provider.scheduleQuery.slotsForDate(dateA)[100].label, '工作');
     // B 日编辑不受影响。
-    expect(provider.slotsForDate(dateB)[110].recorded, isTrue);
+    expect(provider.scheduleQuery.slotsForDate(dateB)[110].recorded, isTrue);
   });
 
   test('没有可撤销编辑的日期返回 false', () async {
@@ -113,7 +113,7 @@ void main() {
     final provider = await _createProvider();
     addTearDown(provider.dispose);
 
-    final date = provider.currentDate;
+    final date = provider.scheduleQuery.currentDate;
     final dateKey = provider.scheduleActions.dateKeyFor(date);
     final category = Category(
       id: 'work',
@@ -134,8 +134,8 @@ void main() {
       isFalse,
     );
     // 两次编辑都还在，没有任何一次被误撤。
-    expect(provider.slotsForDate(date)[100].recorded, isFalse);
-    expect(provider.slotsForDate(date)[102].recorded, isTrue);
+    expect(provider.scheduleQuery.slotsForDate(date)[100].recorded, isFalse);
+    expect(provider.scheduleQuery.slotsForDate(date)[102].recorded, isTrue);
 
     // 用当前版本撤销，撤的是最后一次编辑（刷的那格），符合「撤销最近一次」。
     expect(
@@ -143,14 +143,14 @@ void main() {
           expectedVersion: provider.scheduleActions.editVersionOn(dateKey)),
       isTrue,
     );
-    expect(provider.slotsForDate(date)[102].recorded, isFalse);
+    expect(provider.scheduleQuery.slotsForDate(date)[102].recorded, isFalse);
   });
 
   test('撤销后栈耗尽再撤销返回 false', () async {
     final provider = await _createProvider();
     addTearDown(provider.dispose);
 
-    final dateA = provider.currentDate;
+    final dateA = provider.scheduleQuery.currentDate;
     final category = Category(
       id: 'work',
       name: '工作',
@@ -178,19 +178,19 @@ void main() {
     );
     provider.scheduleActions.assignCategoryToSlots(const {100, 101}, category);
     expect(provider.templateActions.saveTemplateFromCurrentDay('晨间例程'), isTrue);
-    final template = provider.templates.single;
+    final template = provider.categorySidebar.templates.single;
     expect(template.name, '晨间例程');
 
     provider.templateActions.deleteTemplate(template.id);
-    expect(provider.templates, isEmpty);
+    expect(provider.categorySidebar.templates, isEmpty);
 
     // 撤销：恢复同一模板对象。
     expect(provider.templateActions.undoDeleteTemplate(template), isTrue);
-    expect(provider.templates.single.id, template.id);
+    expect(provider.categorySidebar.templates.single.id, template.id);
 
     // 同 id 已存在（例如用户已重建）时撤销失效。
     expect(provider.templateActions.undoDeleteTemplate(template), isFalse);
-    expect(provider.templates.single.id, template.id);
+    expect(provider.categorySidebar.templates.single.id, template.id);
   });
 
   test('分类撤销只清掉本次删除写入的关系，保留之前单独删掉的子事件', () async {
@@ -203,10 +203,10 @@ void main() {
       subCategories: ['开会', '写文档'],
     ));
     // 先单独把「写文档」这个子事件删掉（编辑分类时移除子事件）。
-    final index = provider.categories.indexWhere((c) => c.name == '工作');
+    final index = provider.scheduleQuery.categories.indexWhere((c) => c.name == '工作');
     provider.updateCategory(
       index,
-      provider.categories[index].copyWith(subCategories: ['开会']),
+      provider.scheduleQuery.categories[index].copyWith(subCategories: ['开会']),
     );
     final before = provider.eventHistory.deletedEventRelations
         .where((relation) => relation.eventName == '写文档')
@@ -214,7 +214,7 @@ void main() {
         .deletedAt;
 
     final snapshot = provider.categoryActions.deleteCategory(
-        provider.categories.indexWhere((c) => c.name == '工作'));
+        provider.scheduleQuery.categories.indexWhere((c) => c.name == '工作'));
     expect(snapshot, isNotNull);
     expect(provider.categoryActions.undoDeleteCategory(snapshot!), isTrue);
 
@@ -273,7 +273,7 @@ void main() {
     addTearDown(provider.dispose);
 
     provider.addCategory(Category(name: '工作', color: Colors.blue));
-    final category = provider.categories.firstWhere((c) => c.name == '工作');
+    final category = provider.scheduleQuery.categories.firstWhere((c) => c.name == '工作');
     Target makeTarget(String id) => Target(
           id: id,
           name: id,
@@ -300,7 +300,7 @@ void main() {
 
     // 分类删除级联带走的目标同样按原位置恢复。
     final snapshot = provider.categoryActions.deleteCategory(
-        provider.categories.indexWhere((c) => c.id == category.id));
+        provider.scheduleQuery.categories.indexWhere((c) => c.id == category.id));
     expect(snapshot, isNotNull);
     expect(provider.targetStats.targets, isEmpty);
     expect(provider.categoryActions.undoDeleteCategory(snapshot!), isTrue);
@@ -317,9 +317,9 @@ void main() {
       subCategories: ['开会'],
     ));
     // 空偏好下 provider 会预置默认分类，按名称定位刚加的分类。
-    final workIndex = provider.categories.indexWhere((c) => c.name == '工作');
+    final workIndex = provider.scheduleQuery.categories.indexWhere((c) => c.name == '工作');
     expect(workIndex, greaterThanOrEqualTo(0));
-    final categoryId = provider.categories[workIndex].id;
+    final categoryId = provider.scheduleQuery.categories[workIndex].id;
     final target = Target(
       id: 'target-1',
       name: '健身',
@@ -343,7 +343,7 @@ void main() {
     expect(snapshot, isNotNull);
     expect(snapshot!.category.name, '工作');
     expect(snapshot.cascadeDeletedTargets.single.target.id, 'target-1');
-    expect(provider.categories.any((c) => c.name == '工作'), isFalse);
+    expect(provider.scheduleQuery.categories.any((c) => c.name == '工作'), isFalse);
     expect(provider.targetStats.targets, isEmpty);
     // 历史标签「开会」落入临时口径，不再归入已删除的分类。
     final statsAfterDelete =
@@ -353,7 +353,7 @@ void main() {
     // 撤销：分类放回原位置、目标恢复、删除关系清理，
     // 历史标签重新归入恢复的分类。
     expect(provider.categoryActions.undoDeleteCategory(snapshot), isTrue);
-    final restored = provider.categories
+    final restored = provider.scheduleQuery.categories
         .firstWhere((c) => c.name == '工作');
     expect(restored.updatedAt, greaterThan(snapshot.category.updatedAt));
     expect(provider.targetStats.targets.single.id, 'target-1');
@@ -365,7 +365,7 @@ void main() {
 
     // 分类已回到列表时再次撤销失效。
     expect(provider.categoryActions.undoDeleteCategory(snapshot), isFalse);
-    expect(provider.categories.where((c) => c.name == '工作').length, 1);
+    expect(provider.scheduleQuery.categories.where((c) => c.name == '工作').length, 1);
   });
 
   // 跨身份安全说明：移动端身份切换经 _invalidateIdentityScopedOperations

@@ -63,7 +63,7 @@ Future<TimeProvider> createProvider(
     scheduleSyncDependencies: _offlineScheduleDependencies(),
     targetSyncDependencies: targetDependencies,
   );
-  await waitUntil(() => provider.isInitialLoadFinished);
+  await waitUntil(() => provider.shellStatus.isInitialLoadFinished);
   return provider;
 }
 

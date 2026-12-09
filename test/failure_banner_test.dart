@@ -150,7 +150,7 @@ Future<void> _pumpMainScreen(
       ),
     ),
   );
-  for (var i = 0; i < 40 && !provider.isInitialLoadFinished; i++) {
+  for (var i = 0; i < 40 && !provider.shellStatus.isInitialLoadFinished; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
   await tester.pump();
@@ -173,7 +173,7 @@ Future<TimeProvider> _failedInitProvider(
     googleCalendarSyncPlatformOverride: false,
   );
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await tester.pump(const Duration(milliseconds: 20));
   }
   await tester.pump(const Duration(milliseconds: 100));
@@ -286,12 +286,12 @@ void main() {
   group('主壳故障横幅', () {
     testWidgets('初始化失败时置顶显示横幅并可进入日志页', (tester) async {
       final provider = await _failedInitProvider(tester);
-      expect(provider.hasInitializationFailure, isTrue);
+      expect(provider.shellStatus.hasInitializationFailure, isTrue);
       await _pumpMainScreen(tester, provider);
 
       expect(find.byType(DataFailureBanner), findsOneWidget);
       expect(find.text('本地数据未能加载，编辑已暂停'), findsOneWidget);
-      final message = provider.initializationFailureMessage!;
+      final message = provider.shellStatus.initializationFailureMessage!;
       expect(find.text(message), findsOneWidget);
 
       await tester.tap(find.text('查看日志'));
@@ -332,7 +332,7 @@ void main() {
       failWrites = true;
       expect(await provider.syncActions.retryLocalSave(), isFalse);
       await tester.pump();
-      expect(provider.hasLocalSaveFailure, isTrue);
+      expect(provider.shellStatus.hasLocalSaveFailure, isTrue);
       expect(find.text('本地保存失败，最近的修改可能丢失'), findsOneWidget);
       expect(find.text('重试保存'), findsOneWidget);
 
@@ -341,7 +341,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(provider.hasLocalSaveFailure, isFalse);
+      expect(provider.shellStatus.hasLocalSaveFailure, isFalse);
       expect(find.byType(DataFailureBanner), findsNothing);
     });
 
@@ -374,8 +374,8 @@ void main() {
       );
       await _pumpMainScreen(tester, provider);
 
-      expect(provider.hasInitializationFailure, isFalse);
-      expect(provider.hasLocalSaveFailure, isFalse);
+      expect(provider.shellStatus.hasInitializationFailure, isFalse);
+      expect(provider.shellStatus.hasLocalSaveFailure, isFalse);
       expect(find.byType(DataFailureBanner), findsNothing);
     });
   });

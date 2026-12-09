@@ -337,11 +337,8 @@ class _BackupImportSnapshot {
 class TimeProvider
     with ChangeNotifier
     implements
-        ScheduleQuery,
-        CategorySidebarView,
         SyncStatusView,
-        SettingsStatusView,
-        ShellStatusView {
+        SettingsStatusView {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -384,6 +381,9 @@ class TimeProvider
   late final StatisticsQueryView _statisticsView;
   late final TargetStatsQueryView _targetStatsView;
   late final EventHistoryQueryView _eventHistoryView;
+  late final ScheduleQueryView _scheduleQueryView;
+  late final CategorySidebarViewImpl _categorySidebarView;
+  late final ShellStatusViewImpl _shellStatusView;
   final bool? _identityModePlatformOverride;
   final bool? _googleCalendarSyncPlatformOverride;
   final bool? _googleCalendarSignedInOverride;
@@ -536,9 +536,6 @@ class TimeProvider
   ///
   /// 只读判断给界面用（禁用入口 + 说明原因），不做副作用；
   /// 真正写入前仍由 [assignCategoryToSlots] 内部再校验一次。
-  @override
-  String? get scheduleEditBlockedReason => _scheduleMutationBlockedMessage();
-
   bool _allowScheduleMutation() {
     final message = _scheduleMutationBlockedMessage();
     if (message == null) return true;
@@ -836,10 +833,6 @@ class TimeProvider
   @override
   bool get isRemoteViewEnabled => _remoteViewEnabled;
 
-  /// 时间块提醒的数据源是否可用：身份数据已加载，且没有处在「查看对方日程」。
-  @override
-  bool get isTimeBlockReminderSourceReady =>
-      _isScheduleIdentityReady && !_remoteViewEnabled;
   Map<String, String> get _remoteViewBackup => _remoteViewToggle.backup;
   int get _schedulePullRevision => _giteeOverwrite.pullRevision;
   set _schedulePullRevision(int value) =>
@@ -910,20 +903,6 @@ class TimeProvider
   bool get _categoryExpandDirty => _categoryState.expandDirty;
   set _categoryExpandDirty(bool value) => _categoryState.expandDirty = value;
 
-  @override
-  bool getCategoryExpandState(String categoryId) =>
-      _category.getCategoryExpandState(categoryId);
-
-  // 展开态与排序同时属于读视图 CategorySidebarView 与写入面 CategoryActions；
-  // 门面保留这两条转发，读分类树的组件不必为了收起/拖拽去拿写接口。
-  @override
-  void setCategoryExpandState(String categoryId, bool isExpanded) =>
-      _category.setCategoryExpandState(categoryId, isExpanded);
-
-  @override
-  void reorderCategories(int oldIndex, int newIndex) =>
-      _category.reorderCategories(oldIndex, newIndex);
-
 
   // 存储模型对象 Map
   /// 每日槽位存储；生成、编解码都在 store 里，本类只管何时读写它。
@@ -936,34 +915,16 @@ class TimeProvider
   bool get _scheduleUserLoadFinished => _identity.scheduleUserLoadFinished;
   final Completer<void> _initialLoadCompleter = Completer<void>();
   final Completer<void> _syncReadyCompleter = Completer<void>();
-  @override
-  bool get isInitialLoadFinished => _isInitialLoadFinished;
-  @override
-  bool get isSyncStateReady =>
-      _isInitialLoadFinished &&
-      _scheduleUserLoadFinished &&
-      !_initializationFailed &&
-      !_isDisposed &&
-      !_scheduleIdentityMutationInProgress;
-
   /// 等待本地数据和当前身份都已加载完成，供同步中心读取 live 状态。
   Future<void> waitForSyncReady() => _syncReadyCompleter.future;
 
   bool _initializationFailed = false;
   String? _initializationFailureMessage;
-  @override
-  bool get hasInitializationFailure => _initializationFailed;
-  @override
-  String? get initializationFailureMessage => _initializationFailureMessage;
 
   /// 最近一次落盘是否失败（只在会有界面反馈的状态下置位，见
   /// [_shouldReportLocalSaveFailure]）。失败时脏标记仍然保留，下一次编辑会重试；
   /// 但用户如果就此退出，最后几次修改会丢，所以要主动提示。
   /// 状态本身由保存协调器持有，门面只转发给横幅。
-  @override
-  bool get hasLocalSaveFailure => _saveCoordinator.hasFailure;
-  @override
-  String? get localSaveFailureMessage => _saveCoordinator.failureMessage;
 
   /// 用户在 App 内删除的 Google 日历导入（按日期），不再自动拉回
   Map<String, Set<String>> get _ignoredCalendarImports =>
@@ -979,23 +940,6 @@ class TimeProvider
   String get _targetsUserCode => _targetState.userCode;
   set _targetsUserCode(String value) => _targetState.userCode = value;
 
-  @override
-
-  /// 按稳定 ID 获取当前目标，供详情页等长生命周期页面实时解析。
-  @override
-
-  @override
-  List<Category> get categories => _category.categories;
-
-  /// 首页/选择器里可见的事件。归档项始终排在 [_categories] 末尾，
-  /// 所以这里就是完整列表的前缀，拖拽下标可以直接复用。
-  @override
-  List<Category> get activeCategories => _category.activeCategories;
-
-  /// 「已归档」页展示的事件；归档只隐藏入口，分类本身仍参与归属与统计。
-  @override
-  List<Category> get archivedCategories => _category.archivedCategories;
-
   /// 模板域的状态（列表 / 脏标记 / 版本号）由纯状态类持有。
   ///
   /// 下面的私有 getter/setter 是桥接：Provider 内部、备份快照与恢复仍按原字段名
@@ -1007,24 +951,16 @@ class TimeProvider
   int get _templatesRevision => _templateState.revision;
   set _templatesRevision(int value) => _templateState.revision = value;
 
-  @override
-  List<ScheduleTemplate> get templates => List.unmodifiable(_templates);
   final int _startHour = 7; // 默认从 7 点开始
   int get startHour => _startHour;
 
   // --- 增量保存脏标记 ---
   int get _categoriesRevision => _domain.categoriesRevision;
   set _categoriesRevision(int value) => _domain.categoriesRevision = value;
-  @override
-  int get categoriesRevision => _categoriesRevision;
-  @override
-  int get templatesRevision => _templatesRevision;
   /// 保存脏标记、槽位改动集合与修订号统一由记账对象持有，
   /// 用到的地方直接读 [_saveTracker]，门面不再做同名字段桥接。
   ScheduleSaveTracker get _saveTracker => _domain.saveTracker;
 
-  @override
-  int get slotsRevision => _saveTracker.slotsRevision;
 
   // --- 目标统计 / 统计 / 搜索 ---
   late final StatisticsController _stats;
@@ -1213,24 +1149,8 @@ class TimeProvider
   }
 
 
-  @override
-  DateTime get currentDate => _currentDate;
-
   /// 槽位编辑与撤销历史。本类只保留校验、落盘、同步标记这些编排职责。
   ScheduleEditor get _editor => _domain.editor;
-
-  @override
-  List<TimeSlot> get slots => _edit.slots;
-
-  /// 获取指定日期的时间块列表
-  @override
-  List<TimeSlot>? getSlotsForDate(String dateKey) =>
-      _edit.getSlotsForDate(dateKey);
-
-  /// 获取（必要时生成）指定日期的 144 槽位，供双列视图等按日期渲染使用。
-  /// 空槽不会被标记为 dirty，不会触发落盘。
-  @override
-  List<TimeSlot> slotsForDate(DateTime date) => _edit.slotsForDate(date);
 
   // 生成一天 144 个初始槽位对象
   List<TimeSlot> _generateInitialSlots() => ScheduleDayStore.emptyDay();
@@ -1293,12 +1213,6 @@ class TimeProvider
 
 
   void clearAll() => _edit.clearAll();
-
-  @override
-  bool get canUndo => _edit.canUndo;
-
-  @override
-  bool get canRedo => _edit.canRedo;
 
   /// 日程写入面由 [ScheduleActionsFacade] 组合编辑控制器与日期导航。
   ScheduleActions get scheduleActions => _scheduleActions;
@@ -1614,7 +1528,7 @@ class TimeProvider
     if (!supportsHomeWidget || !_isScheduleReady) return;
     try {
       await HomeWidgetService.updateFromDay(
-        slots: slots,
+        slots: _edit.slots,
         date: _currentDate,
         pendingSync: hasPendingSyncForCurrentDate,
       );
@@ -1645,6 +1559,9 @@ class TimeProvider
   TargetActions get targetActions => _target;
 
   /// 读视图由独立对象按契约组合，门面只把它们交给组合根。
+  ScheduleQuery get scheduleQuery => _scheduleQueryView;
+  ShellStatusView get shellStatus => _shellStatusView;
+  CategorySidebarView get categorySidebar => _categorySidebarView;
   StatisticsQuery get statistics => _statisticsView;
   TargetStatsQuery get targetStats => _targetStatsView;
   EventHistoryQuery get eventHistory => _eventHistoryView;

@@ -53,9 +53,9 @@ void main() {
       categoryName: '原分类',
       slotLabel: '原记录',
     )));
-    expect(provider.categories.any((c) => c.name == '原分类'), isTrue);
-    expect(provider.categories.any((c) => c.name == '新分类'), isFalse);
-    expect(provider.slotsForDate(DateTime(2026, 12, 8)).first.label, '原记录');
+    expect(provider.scheduleQuery.categories.any((c) => c.name == '原分类'), isTrue);
+    expect(provider.scheduleQuery.categories.any((c) => c.name == '新分类'), isFalse);
+    expect(provider.scheduleQuery.slotsForDate(DateTime(2026, 12, 8)).first.label, '原记录');
 
     final prefs = await SharedPreferences.getInstance();
     final slotsBefore = prefs.getString('daily_slots');
@@ -70,9 +70,9 @@ void main() {
     );
 
     // 内存与磁盘都回到导入前，不能留下半份新数据。
-    expect(provider.categories.any((c) => c.name == '原分类'), isTrue);
-    expect(provider.categories.any((c) => c.name == '新分类'), isFalse);
-    expect(provider.slotsForDate(DateTime(2026, 12, 8)).first.label, '原记录');
+    expect(provider.scheduleQuery.categories.any((c) => c.name == '原分类'), isTrue);
+    expect(provider.scheduleQuery.categories.any((c) => c.name == '新分类'), isFalse);
+    expect(provider.scheduleQuery.slotsForDate(DateTime(2026, 12, 8)).first.label, '原记录');
     expect(prefs.getString('daily_slots'), slotsBefore);
 
     failSave = false;
@@ -80,8 +80,8 @@ void main() {
       categoryName: '新分类',
       slotLabel: '新记录',
     )));
-    expect(provider.categories.any((c) => c.name == '新分类'), isTrue);
-    expect(provider.categories.any((c) => c.name == '原分类'), isFalse);
-    expect(provider.slotsForDate(DateTime(2026, 12, 8)).first.label, '新记录');
+    expect(provider.scheduleQuery.categories.any((c) => c.name == '新分类'), isTrue);
+    expect(provider.scheduleQuery.categories.any((c) => c.name == '原分类'), isFalse);
+    expect(provider.scheduleQuery.slotsForDate(DateTime(2026, 12, 8)).first.label, '新记录');
   });
 }

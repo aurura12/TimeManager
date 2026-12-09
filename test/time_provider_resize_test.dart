@@ -88,7 +88,7 @@ TimeSlotResizeRequest _request({
   int color = _focusColor,
 }) {
   return TimeSlotResizeRequest(
-    date: provider.currentDate,
+    date: provider.scheduleQuery.currentDate,
     anchorIndex: anchorIndex,
     edge: edge,
     targetIndex: targetIndex,
@@ -130,21 +130,21 @@ void main() {
     ));
 
     expect(ok, isTrue);
-    expect(provider.slots[48].label, '原始');
-    expect(provider.slots[49].label, '原始');
-    expect(provider.slots[50].label, '原始');
-    expect(provider.slots[50].color, const Color(_focusColor));
-    expect(provider.canUndo, isTrue);
+    expect(provider.scheduleQuery.slots[48].label, '原始');
+    expect(provider.scheduleQuery.slots[49].label, '原始');
+    expect(provider.scheduleQuery.slots[50].label, '原始');
+    expect(provider.scheduleQuery.slots[50].color, const Color(_focusColor));
+    expect(provider.scheduleQuery.canUndo, isTrue);
 
     provider.scheduleActions.undo();
-    expect(provider.slots[49].recorded, isFalse);
-    expect(provider.slots[50].label, '相邻');
-    expect(provider.slots[50].color, const Color(_otherColor));
+    expect(provider.scheduleQuery.slots[49].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[50].label, '相邻');
+    expect(provider.scheduleQuery.slots[50].color, const Color(_otherColor));
   });
 
   test('缩短终点：被裁掉的槽写删除墓碑并落盘', () async {
     final (provider, store) = await _createProvider();
-    final dateKey = _dateKey(provider.currentDate);
+    final dateKey = _dateKey(provider.scheduleQuery.currentDate);
 
     // 先拉长成 48..50
     expect(
@@ -171,9 +171,9 @@ void main() {
       isTrue,
     );
 
-    expect(provider.slots[49].label, '原始');
-    expect(provider.slots[50].recorded, isFalse);
-    expect(provider.slots[50].deletedAt, isNotNull);
+    expect(provider.scheduleQuery.slots[49].label, '原始');
+    expect(provider.scheduleQuery.slots[50].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[50].deletedAt, isNotNull);
 
     await provider.syncActions.onAppBackgrounded();
     final written = jsonDecode(store.slotWrites.last) as Map<String, dynamic>;
@@ -209,10 +209,10 @@ void main() {
       isTrue,
     );
 
-    expect(provider.slots[48].recorded, isFalse);
-    expect(provider.slots[48].deletedAt, isNotNull);
-    expect(provider.slots[49].recorded, isFalse);
-    expect(provider.slots[50].label, '原始');
+    expect(provider.scheduleQuery.slots[48].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[48].deletedAt, isNotNull);
+    expect(provider.scheduleQuery.slots[49].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[50].label, '原始');
   });
 
   test('至少保留 1 格，不会把块缩没', () async {
@@ -243,9 +243,9 @@ void main() {
       isTrue,
     );
 
-    expect(provider.slots[48].recorded, isFalse);
-    expect(provider.slots[49].recorded, isFalse);
-    expect(provider.slots[50].label, '原始');
+    expect(provider.scheduleQuery.slots[48].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[49].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[50].label, '原始');
   });
 
   test('拖拽期间块被改写则拒绝提交', () async {
@@ -258,16 +258,16 @@ void main() {
       expectedStart: 48,
       expectedEnd: 48,
     );
-    final revision = provider.slotsRevision;
+    final revision = provider.scheduleQuery.slotsRevision;
 
     provider.scheduleActions.assignCategoryToSlots({48}, _focus, subLabel: '被改过');
-    final revisionAfterEdit = provider.slotsRevision;
+    final revisionAfterEdit = provider.scheduleQuery.slotsRevision;
 
     expect(provider.scheduleActions.resizeTimeBlock(request), isFalse);
-    expect(provider.slotsRevision, revisionAfterEdit);
+    expect(provider.scheduleQuery.slotsRevision, revisionAfterEdit);
     expect(revisionAfterEdit, isNot(revision));
-    expect(provider.slots[48].label, '被改过');
-    expect(provider.slots[49].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[48].label, '被改过');
+    expect(provider.scheduleQuery.slots[49].recorded, isFalse);
   });
 
   test('日历块拒绝调整', () async {
@@ -284,8 +284,8 @@ void main() {
     ));
 
     expect(ok, isFalse);
-    expect(provider.slots[61].recorded, isFalse);
-    expect(provider.canUndo, isFalse);
+    expect(provider.scheduleQuery.slots[61].recorded, isFalse);
+    expect(provider.scheduleQuery.canUndo, isFalse);
   });
 
   test('跨小时的块按整段处理', () async {
@@ -305,14 +305,14 @@ void main() {
 
     expect(ok, isTrue);
     for (var index = 4; index <= 9; index++) {
-      expect(provider.slots[index].label, '凌晨');
+      expect(provider.scheduleQuery.slots[index].label, '凌晨');
     }
   });
 
   test('一次拖拽只产生一条撤销记录并进入待同步队列', () async {
     final (provider, _) = await _createProvider();
-    final dateKey = _dateKey(provider.currentDate);
-    final before = provider.slotsRevision;
+    final dateKey = _dateKey(provider.scheduleQuery.currentDate);
+    final before = provider.scheduleQuery.slotsRevision;
 
     expect(
       provider.scheduleActions.resizeTimeBlock(_request(
@@ -326,11 +326,11 @@ void main() {
       isTrue,
     );
 
-    expect(provider.slotsRevision, greaterThan(before));
+    expect(provider.scheduleQuery.slotsRevision, greaterThan(before));
     expect(provider.pendingGiteeSyncDates, contains(dateKey));
 
     provider.scheduleActions.undo();
-    expect(provider.canUndo, isFalse);
-    expect(provider.slots[49].recorded, isFalse);
+    expect(provider.scheduleQuery.canUndo, isFalse);
+    expect(provider.scheduleQuery.slots[49].recorded, isFalse);
   });
 }

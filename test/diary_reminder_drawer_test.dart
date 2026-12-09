@@ -118,14 +118,14 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider<TimeProvider>(create: (_) => TimeProvider()),
-          ListenableProvider<ScheduleQuery>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<ScheduleQuery>(create: (c) => c.read<TimeProvider>().scheduleQuery),
           ListenableProvider<SyncStatusView>(create: (c) => c.read<TimeProvider>()),
           ListenableProvider<SettingsStatusView>(create: (c) => c.read<TimeProvider>()),
           ListenableProvider<StatisticsQuery>(create: (c) => c.read<TimeProvider>().statistics),
           ListenableProvider<EventHistoryQuery>(create: (c) => c.read<TimeProvider>().eventHistory),
-          ListenableProvider<ShellStatusView>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<ShellStatusView>(create: (c) => c.read<TimeProvider>().shellStatus),
           ListenableProvider<TargetStatsQuery>(create: (c) => c.read<TimeProvider>().targetStats),
-          ListenableProvider<CategorySidebarView>(create: (c) => c.read<TimeProvider>()),
+          ListenableProvider<CategorySidebarView>(create: (c) => c.read<TimeProvider>().categorySidebar),
           InheritedProvider<ScheduleActions>(create: (c) => c.read<TimeProvider>().scheduleActions),
           InheritedProvider<CategoryActions>(create: (c) => c.read<TimeProvider>().categoryActions),
           InheritedProvider<TemplateActions>(create: (c) => c.read<TimeProvider>().templateActions),

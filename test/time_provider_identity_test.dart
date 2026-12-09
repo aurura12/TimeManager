@@ -36,7 +36,7 @@ Future<TimeProvider> _createMobileIdentityProvider(
     scheduleSyncDependencies: _offlineDependencies(),
   );
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   return provider;
@@ -80,7 +80,7 @@ void main() {
     expect(provider.scheduleUser, DiaryKind.j);
     expect(provider.hasSelectedScheduleUser, isTrue);
     expect(
-      provider.getSlotsForDate('2026-09-08')?.first.label,
+      provider.scheduleQuery.getSlotsForDate('2026-09-08')?.first.label,
       '晶晶专属日程',
     );
   });
@@ -97,6 +97,6 @@ void main() {
     addTearDown(provider.dispose);
 
     expect(provider.hasSelectedScheduleUser, isFalse);
-    expect(provider.getSlotsForDate('2026-09-08'), isNull);
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-08'), isNull);
   });
 }

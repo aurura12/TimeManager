@@ -106,7 +106,7 @@ Future<TimeProvider> _createProvider(
     scheduleSyncDependencies: _offlineScheduleDependencies(),
     categorySyncDependencies: _categoryDependencies(state),
   );
-  await _waitUntil(() => provider.isInitialLoadFinished);
+  await _waitUntil(() => provider.shellStatus.isInitialLoadFinished);
   await _waitUntil(() => state.pullRequests.isNotEmpty);
   return provider;
 }
@@ -152,7 +152,7 @@ void main() {
       },
     );
     addTearDown(provider.dispose);
-    await _waitUntil(() => provider.categories.any((category) =>
+    await _waitUntil(() => provider.scheduleQuery.categories.any((category) =>
         category.id == old.id && !category.subCategories.contains('阅读')));
     expect(
       provider.eventHistory.deletedEventRelations.any((relation) =>
@@ -200,7 +200,7 @@ void main() {
     );
     addTearDown(provider.dispose);
     await _waitUntil(
-        () => provider.categories.any((item) => item.id == 'study'));
+        () => provider.scheduleQuery.categories.any((item) => item.id == 'study'));
     expect(
         provider.statistics.getParentStatistics(date, date)['已删除'], closeTo(1 / 6, 1e-9));
     final history = provider.eventHistory.getEventHistory('已删除', 0);
@@ -219,7 +219,7 @@ void main() {
     addTearDown(provider.dispose);
 
     expect(state.pullRequests, ['g']);
-    expect(provider.categories.any((c) => c.name == '远端分类'), isTrue);
+    expect(provider.scheduleQuery.categories.any((c) => c.name == '远端分类'), isTrue);
 
     await provider.syncActions.onAppResumed();
     expect(state.pullRequests, ['g']);
@@ -242,7 +242,7 @@ void main() {
     await _waitUntil(() => state.pullRequests.length >= 2);
 
     expect(state.pullRequests, ['g', 'j']);
-    expect(provider.categories.any((c) => c.name == '晶晶分类'), isTrue);
+    expect(provider.scheduleQuery.categories.any((c) => c.name == '晶晶分类'), isTrue);
   });
 
   test('手动同步会强制刷新分类', () async {
@@ -287,7 +287,7 @@ void main() {
     state.contents['g'] = encodeCategoryDocument(
       CategoryDocument(
         updatedAt: 999,
-        categories: List<Category>.from(provider.categories),
+        categories: List<Category>.from(provider.scheduleQuery.categories),
       ),
       nowMs: 999,
     );
@@ -306,7 +306,7 @@ void main() {
 
     // 先制造一个待上传状态，再让远端只存在名称首尾空白的格式问题。
     provider.addCategory(Category(name: '本地分类', color: Colors.green));
-    final categories = provider.categories.toList(growable: false);
+    final categories = provider.scheduleQuery.categories.toList(growable: false);
     final malformedCategories = [
       categories.first.copyWith(name: ' ${categories.first.name} '),
       ...categories.skip(1),
@@ -346,7 +346,7 @@ void main() {
       ),
       isTrue,
     );
-    final added = provider.categories.last;
+    final added = provider.scheduleQuery.categories.last;
     expect(added.name, '新分类');
     expect(added.subCategories, ['子事件']);
 
@@ -355,7 +355,7 @@ void main() {
       isFalse,
     );
     expect(
-      provider.categories.where((category) => category.name == '新分类'),
+      provider.scheduleQuery.categories.where((category) => category.name == '新分类'),
       hasLength(1),
     );
 
@@ -363,9 +363,9 @@ void main() {
       provider.addCategory(Category(name: '另一个分类', color: Colors.green)),
       isTrue,
     );
-    final secondIndex = provider.categories
+    final secondIndex = provider.scheduleQuery.categories
         .lastIndexWhere((category) => category.name == '另一个分类');
-    final second = provider.categories[secondIndex];
+    final second = provider.scheduleQuery.categories[secondIndex];
     expect(
       provider.updateCategory(
         secondIndex,
@@ -373,7 +373,7 @@ void main() {
       ),
       isFalse,
     );
-    expect(provider.categories[secondIndex].name, '另一个分类');
+    expect(provider.scheduleQuery.categories[secondIndex].name, '另一个分类');
   });
 
   test('同一分类内阻止重复子事件（包括可见和隐藏列表）', () async {
@@ -393,7 +393,7 @@ void main() {
       isFalse,
     );
     expect(
-        provider.categories.any((category) => category.name == '父事件'), isFalse);
+        provider.scheduleQuery.categories.any((category) => category.name == '父事件'), isFalse);
   });
 
   test('启动加载会规范化存量同名分类并迁移时间块分类 ID', () async {
@@ -433,11 +433,11 @@ void main() {
     addTearDown(provider.dispose);
 
     final workCategories =
-        provider.categories.where((category) => category.name == '工作').toList();
+        provider.scheduleQuery.categories.where((category) => category.name == '工作').toList();
     expect(workCategories, hasLength(1));
     expect(workCategories.single.id, 'new-category');
     expect(
-        provider.getSlotsForDate('2026-09-06')![0].categoryId, 'new-category');
+        provider.scheduleQuery.getSlotsForDate('2026-09-06')![0].categoryId, 'new-category');
   });
 
   test('启动加载空 ID 同名分类时保留较新载荷和有效引用 ID', () async {
@@ -477,7 +477,7 @@ void main() {
     addTearDown(provider.dispose);
 
     final workCategories =
-        provider.categories.where((category) => category.name == '工作').toList();
+        provider.scheduleQuery.categories.where((category) => category.name == '工作').toList();
     expect(workCategories, hasLength(1));
     expect(workCategories.single.id, 'local1');
     expect(
@@ -485,7 +485,7 @@ void main() {
       Colors.red.toARGB32(),
     );
     expect(
-      provider.getSlotsForDate('2026-09-06')![0].categoryId,
+      provider.scheduleQuery.getSlotsForDate('2026-09-06')![0].categoryId,
       'local1',
     );
   });
@@ -527,11 +527,11 @@ void main() {
     await provider.backupActions.importBackupJson(jsonEncode(backup));
 
     final workCategories =
-        provider.categories.where((category) => category.name == '工作').toList();
+        provider.scheduleQuery.categories.where((category) => category.name == '工作').toList();
     expect(workCategories, hasLength(1));
     expect(workCategories.single.id, 'new-category');
     expect(
-        provider.getSlotsForDate('2026-09-06')![0].categoryId, 'new-category');
+        provider.scheduleQuery.getSlotsForDate('2026-09-06')![0].categoryId, 'new-category');
   });
 
   test('新装不再注入默认分类：本地只剩「临时」', () async {
@@ -540,7 +540,7 @@ void main() {
     addTearDown(provider.dispose);
 
     expect(
-      provider.categories.map((category) => category.name).toList(),
+      provider.scheduleQuery.categories.map((category) => category.name).toList(),
       ['临时'],
     );
     expect(state.pushRequests, isEmpty);
@@ -555,7 +555,7 @@ void main() {
     final provider = await _createProvider(state);
     addTearDown(provider.dispose);
 
-    final names = provider.categories.map((category) => category.name).toList();
+    final names = provider.scheduleQuery.categories.map((category) => category.name).toList();
     // 远端真实分类被采纳，本机「临时」入口仍在
     expect(names, contains('学习'));
     expect(names, contains('临时'));
@@ -640,7 +640,7 @@ void main() {
     addTearDown(provider.dispose);
 
     final byName = {
-      for (final category in provider.categories) category.name: category,
+      for (final category in provider.scheduleQuery.categories) category.name: category,
     };
     // 种子版的 学习/工作 被远端真实数据治愈
     expect(byName['学习']!.subCategories, ['多邻国', '看书']);

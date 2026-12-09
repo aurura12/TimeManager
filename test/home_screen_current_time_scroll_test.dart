@@ -114,14 +114,14 @@ Future<TimeProvider> _pumpHome(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
-        ListenableProvider<ScheduleQuery>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
         ListenableProvider<SyncStatusView>.value(value: provider),
         ListenableProvider<SettingsStatusView>.value(value: provider),
         ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
         ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-        ListenableProvider<ShellStatusView>.value(value: provider),
+        ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
         ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-        ListenableProvider<CategorySidebarView>.value(value: provider),
+        ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
         InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -140,7 +140,7 @@ Future<TimeProvider> _pumpHome(
       ),
     ),
   );
-  for (var i = 0; i < 40 && !provider.isInitialLoadFinished; i++) {
+  for (var i = 0; i < 40 && !provider.shellStatus.isInitialLoadFinished; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
   await tester.pump();
@@ -180,13 +180,13 @@ void main() {
 
     provider.scheduleActions.goToDate(_day(now, -1));
     await tester.pump();
-    expect(provider.currentDate, _day(now, -1), reason: '应能切到昨天');
+    expect(provider.scheduleQuery.currentDate, _day(now, -1), reason: '应能切到昨天');
     _axis(tester).jumpTo(0);
     await tester.pump();
 
     provider.scheduleActions.goToDate(_day(now, 0));
     await tester.pump();
-    expect(provider.currentDate, _day(now, 0), reason: '应能切回今天');
+    expect(provider.scheduleQuery.currentDate, _day(now, 0), reason: '应能切回今天');
     // 定位动画在 post-frame 里启动，需要再走两帧才滚完。
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));

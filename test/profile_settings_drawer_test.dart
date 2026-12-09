@@ -38,14 +38,14 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: provider),
-          ListenableProvider<ScheduleQuery>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
           ListenableProvider<SyncStatusView>.value(value: provider),
           ListenableProvider<SettingsStatusView>.value(value: provider),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
           ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-          ListenableProvider<CategorySidebarView>.value(value: provider),
+          ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
           InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -100,14 +100,14 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: provider),
-          ListenableProvider<ScheduleQuery>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
           ListenableProvider<SyncStatusView>.value(value: provider),
           ListenableProvider<SettingsStatusView>.value(value: provider),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
           ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-          ListenableProvider<CategorySidebarView>.value(value: provider),
+          ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
           InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -171,14 +171,14 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: provider),
-          ListenableProvider<ScheduleQuery>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
           ListenableProvider<SyncStatusView>.value(value: provider),
           ListenableProvider<SettingsStatusView>.value(value: provider),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
           ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-          ListenableProvider<CategorySidebarView>.value(value: provider),
+          ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
           InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -244,7 +244,7 @@ void main() {
     final provider = TimeProvider(identityModePlatformOverride: false);
     await tester.runAsync(() async {
       final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (!provider.isInitialLoadFinished &&
+      while (!provider.shellStatus.isInitialLoadFinished &&
           DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
@@ -264,14 +264,14 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: provider),
-          ListenableProvider<ScheduleQuery>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
           ListenableProvider<SyncStatusView>.value(value: provider),
           ListenableProvider<SettingsStatusView>.value(value: provider),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
           ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-          ListenableProvider<CategorySidebarView>.value(value: provider),
+          ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
           InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -639,7 +639,7 @@ void main() {
     addTearDown(provider.dispose);
     await tester.runAsync(() async {
       final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (!provider.isInitialLoadFinished &&
+      while (!provider.shellStatus.isInitialLoadFinished &&
           DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
@@ -666,14 +666,14 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: provider),
-          ListenableProvider<ScheduleQuery>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
           ListenableProvider<SyncStatusView>.value(value: provider),
           ListenableProvider<SettingsStatusView>.value(value: provider),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
           ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-          ListenableProvider<CategorySidebarView>.value(value: provider),
+          ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
           InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -750,14 +750,14 @@ void main() {
         MultiProvider(
           providers: [
             ChangeNotifierProvider.value(value: provider),
-          ListenableProvider<ScheduleQuery>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
           ListenableProvider<SyncStatusView>.value(value: provider),
           ListenableProvider<SettingsStatusView>.value(value: provider),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
           ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-          ListenableProvider<CategorySidebarView>.value(value: provider),
+          ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
           InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -790,7 +790,7 @@ void main() {
       );
       await tester.runAsync(() async {
         final deadline = DateTime.now().add(const Duration(seconds: 2));
-        while (!provider.isInitialLoadFinished &&
+        while (!provider.shellStatus.isInitialLoadFinished &&
             DateTime.now().isBefore(deadline)) {
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }

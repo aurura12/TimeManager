@@ -178,7 +178,7 @@ Future<TimeProvider> _createProvider(
   );
   if (!waitForInit) return provider;
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -236,7 +236,7 @@ void main() {
       state.pullRequests.toSet(),
       {'g/2026-09-05', 'g/2026-09-06', 'g/2026-09-07'},
     );
-    expect(provider.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
 
     // 第二次刷新：远端 SHA 与本地指纹都没变 → 0 次正文下载、0 次通知。
     state.clearCounters();
@@ -259,7 +259,7 @@ void main() {
     );
     expect(await provider.refreshSchedulesFromRemoteInBackground(), isTrue);
     expect(state.pullRequests, ['g/2026-09-06']);
-    expect(provider.getSlotsForDate('2026-09-06')?[60].label, '改过的当天');
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label, '改过的当天');
   });
 
   test('推送成功后回写基线，下一次刷新不会重新下载这一天', () async {
@@ -283,7 +283,7 @@ void main() {
     );
     // 先刷新一次，让本地拿到远端内容并把基线建起来。
     expect(await provider.refreshSchedulesFromRemoteInBackground(), isTrue);
-    expect(provider.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
 
     // 本地改一笔：取消该槽位的记录 → 生成删除墓碑，触发防抖自动推送。
     provider.scheduleActions.toggleSlot(60);
@@ -322,7 +322,7 @@ void main() {
 
     expect(await provider.refreshSchedulesFromRemoteInBackground(), isFalse);
     expect(state.pullRequests, ['g/2026-09-06']);
-    expect(provider.getSlotsForDate('2026-09-06')?[60].label, isNot('远端当天'));
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label, isNot('远端当天'));
 
     var manifest = await ScheduleSyncManifestStore.load('g');
     expect(
@@ -341,7 +341,7 @@ void main() {
     state.failPull = false;
     state.clearCounters();
     expect(await provider.refreshSchedulesFromRemoteInBackground(), isTrue);
-    expect(provider.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
     manifest = await ScheduleSyncManifestStore.load('g');
     expect(manifest?.pendingKinds.containsKey('2026-09-06'), isFalse);
     expect(manifest?.localFingerprintByDate.containsKey('2026-09-06'), isTrue);
@@ -362,7 +362,7 @@ void main() {
     // 切日会主动拉一次，本地因此有 09-06 的数据，但轮询基线还没建立。
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 10));
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -502,7 +502,7 @@ void main() {
       'sha-06',
     );
     await first.refreshSchedulesFromRemoteInBackground();
-    expect(first.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
+    expect(first.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
 
     // 本地改一笔但推送失败：待同步日期会被持久化，但只存在 _pendingSyncState 里。
     state.failPush = true;
@@ -551,14 +551,14 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
 
     state.failPush = true;
     provider.scheduleActions.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
     await provider.syncActions.onAppBackgrounded();
-    expect(provider.getSlotsForDate('2026-09-06')?[60].recorded, isFalse);
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].recorded, isFalse);
     expect(provider.pendingGiteeSyncDates, contains('2026-09-06'));
 
     state.failPush = false;
@@ -566,7 +566,7 @@ void main() {
     await provider.syncActions.onAppResumed();
 
     expect(state.pushRequests, ['g/2026-09-06']);
-    expect(provider.getSlotsForDate('2026-09-06')?[60].recorded, isFalse);
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].recorded, isFalse);
     expect(provider.pendingGiteeSyncDates, isEmpty);
   });
 
@@ -670,7 +670,7 @@ void main() {
       'sha-06',
     );
     expect(await provider.overwriteAllSchedulesFromGitee(), isTrue);
-    expect(provider.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
 
     state.clearCounters();
     expect(await provider.refreshSchedulesFromRemoteInBackground(), isFalse);
@@ -730,7 +730,7 @@ void main() {
 
     // 初始化还没跑完就切后台
     await provider.syncActions.onAppBackgrounded();
-    await _waitUntil(() => provider.isInitialLoadFinished);
+    await _waitUntil(() => provider.shellStatus.isInitialLoadFinished);
     await Future<void>.delayed(const Duration(milliseconds: 150));
 
     expect(
@@ -784,7 +784,7 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
     // 先跑一轮，让基线知道这一天原本在远端存在
     await provider.refreshSchedulesFromRemoteInBackground();
@@ -814,7 +814,7 @@ void main() {
       reason: '远端文件应该被重新创建',
     );
     expect(
-      provider.getSlotsForDate('2026-09-06')?[60].label,
+      provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label,
       '远端当天',
       reason: '本地数据不能被远端文件的消失清掉',
     );
@@ -833,7 +833,7 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
 
     // 远端清空，且此前没有建立过基线（模拟"刚切到另一个身份、该身份下还没有文件"）
@@ -847,7 +847,7 @@ void main() {
     expect(state.pushRequests, isEmpty, reason: '从未存在过的远端文件不该被轮询创建');
     expect(provider.pendingGiteeSyncDates, isEmpty);
     expect(manifest?.pendingKinds.containsKey('2026-09-06'), isFalse);
-    expect(provider.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
   });
 
   test('轮询进行中切后台后不再继续下载后续日期，也不补推', () async {
@@ -900,7 +900,7 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
     state.remoteContents.clear();
     state.remoteShas.clear();
@@ -933,7 +933,7 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
 
     // g 身份下改一笔但推送失败 → 待推送队列归属 g
@@ -1015,7 +1015,7 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
     );
 
     // g 身份下改 09-06 但推送失败
@@ -1034,7 +1034,7 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 5));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-05')?[60].label == 'j前一天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-05')?[60].label == 'j前一天',
     );
     provider.scheduleActions.toggleSlot(60);
     await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -1077,7 +1077,7 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
     );
 
     // g 身份改同一天但推送失败
@@ -1176,7 +1176,7 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
 
     // 本地改一笔但推送失败 → 留在待推送队列
@@ -1224,7 +1224,7 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
 
     state.failPush = true;
@@ -1278,7 +1278,7 @@ void main() {
     );
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
     );
     await provider.refreshSchedulesFromRemoteInBackground();
 
@@ -1316,7 +1316,7 @@ void main() {
     );
     source.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => source.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
+      () => source.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
     );
     state.failPush = true;
     source.scheduleActions.toggleSlot(60);
@@ -1436,7 +1436,7 @@ void main() {
       'sha-06',
     );
     expect(await provider.refreshSchedulesFromRemoteInBackground(), isTrue);
-    expect(provider.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
+    expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
 
     // 拉回来必须补推飞书，否则被本机误删的日程永远回不来。
     expect(

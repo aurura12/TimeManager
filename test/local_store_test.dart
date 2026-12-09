@@ -136,10 +136,10 @@ void main() {
     addTearDown(provider.dispose);
 
     final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+    while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    expect(provider.isInitialLoadFinished, isTrue);
+    expect(provider.shellStatus.isInitialLoadFinished, isTrue);
 
     provider.scheduleActions.assignCategoryToSlots(
       const {10},

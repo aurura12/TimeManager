@@ -66,7 +66,7 @@ Future<TimeProvider> createProvider(Map<String, Object> preferences) async {
     targetSyncDependencies: _offlineTargetDependencies(),
   );
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   return provider;

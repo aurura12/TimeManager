@@ -49,10 +49,10 @@ void _installPluginMocks(Map<String, Object> prefs) {
 }
 
 Future<void> _pumpUntilReady(WidgetTester tester, TimeProvider provider) async {
-  for (var i = 0; i < 40 && !provider.isInitialLoadFinished; i++) {
+  for (var i = 0; i < 40 && !provider.shellStatus.isInitialLoadFinished; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
-  expect(provider.isInitialLoadFinished, isTrue, reason: 'TimeProvider 初始化未完成');
+  expect(provider.shellStatus.isInitialLoadFinished, isTrue, reason: 'TimeProvider 初始化未完成');
 }
 
 Future<void> _drainPendingSync(WidgetTester tester) async {
@@ -104,7 +104,7 @@ Future<_Harness> _pumpGrid(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
-        ListenableProvider<ScheduleQuery>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
@@ -142,7 +142,7 @@ Finder _handle(DateTime date, String edge, int hour, int index) => find.byKey(
 void main() {
   testWidgets('桌面鼠标拖右边缘：松手前只预览，松手后提交一次', (tester) async {
     final harness = await _pumpGrid(tester);
-    final date = harness.provider.currentDate;
+    final date = harness.provider.scheduleQuery.currentDate;
 
     final end = _handle(date, 'end', 0, 0);
     expect(end, findsOneWidget);
@@ -183,7 +183,7 @@ void main() {
 
   testWidgets('鼠标在把手上按一下不拖：仍然是普通点选', (tester) async {
     final harness = await _pumpGrid(tester);
-    final date = harness.provider.currentDate;
+    final date = harness.provider.scheduleQuery.currentDate;
 
     final gesture = await tester.startGesture(
       tester.getCenter(_handle(date, 'end', 0, 0)),
@@ -201,7 +201,7 @@ void main() {
 
   testWidgets('触摸未点选时不响应把手，点选后可以拖', (tester) async {
     final notSelected = await _pumpGrid(tester);
-    final date = notSelected.provider.currentDate;
+    final date = notSelected.provider.scheduleQuery.currentDate;
 
     final handleCenter = tester.getCenter(_handle(date, 'end', 0, 0));
     final first = await tester.startGesture(handleCenter);
@@ -232,7 +232,7 @@ void main() {
 
   testWidgets('纵向拖动整行按 6 格（1 小时）折算', (tester) async {
     final harness = await _pumpGrid(tester);
-    final date = harness.provider.currentDate;
+    final date = harness.provider.scheduleQuery.currentDate;
 
     final gesture = await tester.startGesture(
       tester.getCenter(_handle(date, 'end', 0, 0)),
@@ -251,7 +251,7 @@ void main() {
 
   testWidgets('日历块、只读与刷子模式都不出现把手', (tester) async {
     final calendar = await _pumpGrid(tester);
-    final date = calendar.provider.currentDate;
+    final date = calendar.provider.scheduleQuery.currentDate;
     expect(_handle(date, 'end', 1, 6), findsNothing);
 
     await _pumpGrid(tester, readOnly: true);
@@ -266,7 +266,7 @@ void main() {
 
   testWidgets('把手使用左右拖动光标', (tester) async {
     final harness = await _pumpGrid(tester);
-    final date = harness.provider.currentDate;
+    final date = harness.provider.scheduleQuery.currentDate;
 
     final region = tester.widget<MouseRegion>(find.descendant(
       of: _handle(date, 'end', 0, 0),

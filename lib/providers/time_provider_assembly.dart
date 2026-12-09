@@ -388,7 +388,7 @@ void _assembleTimeProvider(TimeProvider self) {
     invalidateTargetStats: self._invalidateTargetStats,
     markTemplatesChanged: self._markTemplatesChanged,
     currentDate: () => self._currentDate,
-    currentSlots: () => self.slots,
+    currentSlots: () => self._edit.slots,
     applySlotEntries: self._applySlotEntries,
     markTargetsPending: self._markTargetsGiteePending,
     saveNow: self._saveData,
@@ -877,6 +877,35 @@ void _assembleTimeProvider(TimeProvider self) {
     days: self._days,
     debounce: self._feishuCalendarDebounce,
     retryDelay: self._feishuRetryDelay,
+  );
+  self._shellStatusView = ShellStatusViewImpl(
+    self,
+    isInitialLoadFinished: () => self._isInitialLoadFinished,
+    isSyncStateReady: () =>
+        self._isInitialLoadFinished &&
+        self._scheduleUserLoadFinished &&
+        !self._initializationFailed &&
+        !self._isDisposed &&
+        !self._scheduleIdentityMutationInProgress,
+    hasInitializationFailure: () => self._initializationFailed,
+    initializationFailureMessage: () => self._initializationFailureMessage,
+    hasLocalSaveFailure: () => self._saveCoordinator.hasFailure,
+    localSaveFailureMessage: () => self._saveCoordinator.failureMessage,
+    isTimeBlockReminderSourceReady: () =>
+        self._isScheduleIdentityReady && !self._remoteViewEnabled,
+  );
+  self._scheduleQueryView = ScheduleQueryView(
+    self,
+    edit: self._edit,
+    currentDate: () => self._currentDate,
+    slotsRevision: () => self._saveTracker.slotsRevision,
+    categories: () => self._category.categories,
+    blockedReason: self._scheduleMutationBlockedMessage,
+  );
+  self._categorySidebarView = CategorySidebarViewImpl(
+    self,
+    category: self._category,
+    template: self._template,
   );
   self._statisticsView = StatisticsQueryView(self, stats: self._stats);
   self._targetStatsView = TargetStatsQueryView(

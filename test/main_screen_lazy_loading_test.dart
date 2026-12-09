@@ -207,14 +207,14 @@ Future<TimeProvider> _pumpMainScreen(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
-        ListenableProvider<ScheduleQuery>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
         ListenableProvider<SyncStatusView>.value(value: provider),
         ListenableProvider<SettingsStatusView>.value(value: provider),
         ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
         ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-        ListenableProvider<ShellStatusView>.value(value: provider),
+        ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
         ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-        ListenableProvider<CategorySidebarView>.value(value: provider),
+        ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
         InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -251,10 +251,10 @@ Future<TimeProvider> _pumpMainScreen(
     ),
   );
 
-  for (var i = 0; i < 40 && !provider.isInitialLoadFinished; i++) {
+  for (var i = 0; i < 40 && !provider.shellStatus.isInitialLoadFinished; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
-  expect(provider.isInitialLoadFinished, isTrue);
+  expect(provider.shellStatus.isInitialLoadFinished, isTrue);
   await tester.pump();
   return provider;
 }
@@ -397,10 +397,10 @@ void main() {
     await shortcut(tester, LogicalKeyboardKey.digit1);
     expect(tester.element(find.byType(TargetScreen)), same(targetElement));
     await shortcut(tester, LogicalKeyboardKey.keyZ);
-    expect(provider.slots[48].recorded, isTrue, reason: '目标页不能撤销记录页的编辑');
+    expect(provider.scheduleQuery.slots[48].recorded, isTrue, reason: '目标页不能撤销记录页的编辑');
     await shortcut(tester, LogicalKeyboardKey.digit2);
     await shortcut(tester, LogicalKeyboardKey.keyZ);
-    expect(provider.slots[48].recorded, isFalse);
+    expect(provider.scheduleQuery.slots[48].recorded, isFalse);
     await shortcut(tester, LogicalKeyboardKey.digit3);
     expect(find.byType(ProfileScreen), findsOneWidget);
     await shortcut(tester, LogicalKeyboardKey.digit4);
@@ -917,7 +917,7 @@ void main() {
     state.openRecordAtDate(target);
     await tester.pumpAndSettle();
 
-    expect(provider.currentDate, target);
+    expect(provider.scheduleQuery.currentDate, target);
     expect(find.byType(HomeScreen), findsOneWidget);
     final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
     expect(bar.selectedIndex, 0, reason: '默认顺序下第一个可见标签是记录');
@@ -941,7 +941,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(provider.currentDate, target);
+    expect(provider.scheduleQuery.currentDate, target);
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.byType(BackButton), findsOneWidget);

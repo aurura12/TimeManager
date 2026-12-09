@@ -68,7 +68,7 @@ Future<TimeProvider> _createProvider(
     scheduleSyncDependencies: _fakeDependencies(state),
   );
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -107,12 +107,12 @@ void main() {
       reason: '日期切换的后台拉取不应显示底部进度条',
     );
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == 'Windows日程',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == 'Windows日程',
     );
 
     expect(state.pullRequests, ['g/2026-09-06']);
     expect(
-      provider.getSlotsForDate('2026-09-06')?[60].label,
+      provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label,
       'Windows日程',
     );
   });
@@ -130,7 +130,7 @@ void main() {
 
     provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
-      () => provider.getSlotsForDate('2026-09-06')?[60].label == 'Windows日程',
+      () => provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label == 'Windows日程',
     );
 
     expect(
@@ -138,7 +138,7 @@ void main() {
       ['g/2026-09-05', 'g/2026-09-06', 'g/2026-09-07'],
     );
     expect(
-      provider.getSlotsForDate('2026-09-06')?[60].label,
+      provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].label,
       'Windows日程',
     );
   });
@@ -156,7 +156,7 @@ void main() {
 
     expect(provider.scheduleActions.advanceToTodayIfNeeded(now: tomorrow), isTrue);
     expect(
-      provider.currentDate,
+      provider.scheduleQuery.currentDate,
       DateTime(now.year, now.month, now.day + 1),
     );
     // 跨日推进只应通知一次：多通知会让 144 格网格重复重建。
@@ -180,12 +180,12 @@ void main() {
     final now = DateTime.now();
     final yesterday = DateTime(now.year, now.month, now.day - 1);
     provider.scheduleActions.goToDate(yesterday);
-    final selected = provider.currentDate;
+    final selected = provider.scheduleQuery.currentDate;
     expect(selected, yesterday);
 
     final tomorrow = DateTime(now.year, now.month, now.day + 1, 9);
     expect(provider.scheduleActions.advanceToTodayIfNeeded(now: tomorrow), isFalse);
-    expect(provider.currentDate, selected);
+    expect(provider.scheduleQuery.currentDate, selected);
 
     // 之后每天检查也不会把用户从历史日期拉走
     expect(
@@ -194,6 +194,6 @@ void main() {
       ),
       isFalse,
     );
-    expect(provider.currentDate, selected);
+    expect(provider.scheduleQuery.currentDate, selected);
   });
 }

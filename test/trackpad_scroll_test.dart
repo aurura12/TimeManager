@@ -85,10 +85,10 @@ void _installPluginMocks(Map<String, Object> prefs) {
 }
 
 Future<void> _pumpUntilReady(WidgetTester tester, TimeProvider provider) async {
-  for (var i = 0; i < 40 && !provider.isInitialLoadFinished; i++) {
+  for (var i = 0; i < 40 && !provider.shellStatus.isInitialLoadFinished; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
-  expect(provider.isInitialLoadFinished, isTrue);
+  expect(provider.shellStatus.isInitialLoadFinished, isTrue);
 }
 
 /// 触控板双指滑动：pan 为累计位移，分两步推过拖动阈值。
@@ -131,14 +131,14 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider<TimeProvider>.value(value: provider),
-          ListenableProvider<ScheduleQuery>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
           ListenableProvider<SyncStatusView>.value(value: provider),
           ListenableProvider<SettingsStatusView>.value(value: provider),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
           ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-          ListenableProvider<CategorySidebarView>.value(value: provider),
+          ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
           InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -209,14 +209,14 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider<TimeProvider>.value(value: provider),
-          ListenableProvider<ScheduleQuery>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
           ListenableProvider<SyncStatusView>.value(value: provider),
           ListenableProvider<SettingsStatusView>.value(value: provider),
           ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
           ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
           ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-          ListenableProvider<CategorySidebarView>.value(value: provider),
+          ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
           InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),

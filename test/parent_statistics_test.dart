@@ -59,7 +59,7 @@ Future<TimeProvider> _createProvider() async {
   final provider = TimeProvider();
   // 等待本地数据加载完成，避免后续 addCategory 被初始化覆盖
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isSyncStateReady && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isSyncStateReady && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   return provider;
@@ -209,14 +209,14 @@ void main() {
       subCategories: ['开发'],
       updatedAt: 1,
     ));
-    final project = provider.categories.firstWhere((cat) => cat.name == '项目');
+    final project = provider.scheduleQuery.categories.firstWhere((cat) => cat.name == '项目');
 
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
     provider.scheduleActions.assignCategoryToSlots({0}, project, date: yesterday);
     provider.scheduleActions
         .assignCategoryToSlots({1}, project, subLabel: '开发', date: yesterday);
 
-    final index = provider.categories.indexWhere((cat) => cat.name == '项目');
+    final index = provider.scheduleQuery.categories.indexWhere((cat) => cat.name == '项目');
     provider.categoryActions.deleteCategory(index);
 
     final stats = provider.statistics.getParentStatistics(yesterday, yesterday);
@@ -246,8 +246,8 @@ void main() {
       updatedAt: 1,
     ));
     final categoryIndex =
-        provider.categories.indexWhere((cat) => cat.name == '专项工作');
-    final category = provider.categories[categoryIndex];
+        provider.scheduleQuery.categories.indexWhere((cat) => cat.name == '专项工作');
+    final category = provider.scheduleQuery.categories[categoryIndex];
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
     provider.scheduleActions.assignCategoryToSlots(
       {0},
@@ -288,13 +288,13 @@ void main() {
       updatedAt: 1,
     ));
 
-    final project = provider.categories.firstWhere((cat) => cat.name == '项目');
-    final work = provider.categories.firstWhere((cat) => cat.name == '工作');
+    final project = provider.scheduleQuery.categories.firstWhere((cat) => cat.name == '项目');
+    final work = provider.scheduleQuery.categories.firstWhere((cat) => cat.name == '工作');
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
     provider.scheduleActions.assignCategoryToSlots({0}, project, date: yesterday);
     provider.scheduleActions.assignCategoryToSlots({1}, work, date: yesterday);
     provider.categoryActions.deleteCategory(
-        provider.categories.indexWhere((cat) => cat.name == '项目'));
+        provider.scheduleQuery.categories.indexWhere((cat) => cat.name == '项目'));
 
     final grouped =
         provider.statistics.getStatisticsWithTemporaryGrouped(yesterday, yesterday);

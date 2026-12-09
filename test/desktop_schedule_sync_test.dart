@@ -101,7 +101,7 @@ Future<TimeProvider> _createProvider({
   final deadline = DateTime.now().add(const Duration(seconds: 5));
   // 身份加载与本地数据加载是两段异步；等身份也完成再开始操作，
   // 否则前几个编辑会被 _allowScheduleMutation 静默丢弃。
-  while (!provider.isSyncStateReady && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isSyncStateReady && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   return provider;
@@ -132,7 +132,7 @@ void main() {
     final subscription = provider.scheduleGiteeSyncStream.listen(messages.add);
     addTearDown(subscription.cancel);
 
-    final targetDate = provider.currentDate.subtract(const Duration(days: 1));
+    final targetDate = provider.scheduleQuery.currentDate.subtract(const Duration(days: 1));
     provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '测试', color: Colors.blue),
@@ -147,28 +147,28 @@ void main() {
     final provider = await _createProvider();
     addTearDown(provider.dispose);
 
-    final targetDate = provider.currentDate.subtract(const Duration(days: 1));
+    final targetDate = provider.scheduleQuery.currentDate.subtract(const Duration(days: 1));
     provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '测试', color: Colors.blue),
       date: targetDate,
     );
-    expect(provider.slotsForDate(targetDate)[0].recorded, isTrue);
+    expect(provider.scheduleQuery.slotsForDate(targetDate)[0].recorded, isTrue);
 
     provider.scheduleActions.undo();
 
-    expect(provider.slotsForDate(targetDate)[0].recorded, isFalse);
+    expect(provider.scheduleQuery.slotsForDate(targetDate)[0].recorded, isFalse);
   });
 
   test('category reorder accepts the final destination index', () async {
     final provider = await _createProvider();
     addTearDown(provider.dispose);
     final originalNames =
-        provider.categories.map((category) => category.name).toList();
+        provider.scheduleQuery.categories.map((category) => category.name).toList();
     provider.categoryActions.reorderCategories(0, 2);
 
     expect(
-      provider.categories.map((category) => category.name),
+      provider.scheduleQuery.categories.map((category) => category.name),
       [
         originalNames[1],
         originalNames[2],
@@ -206,8 +206,8 @@ void main() {
     final subscription = provider.scheduleGiteeSyncStream.listen(messages.add);
     addTearDown(subscription.cancel);
 
-    final previousDate = provider.currentDate.subtract(const Duration(days: 1));
-    final nextDate = provider.currentDate.add(const Duration(days: 1));
+    final previousDate = provider.scheduleQuery.currentDate.subtract(const Duration(days: 1));
+    final nextDate = provider.scheduleQuery.currentDate.add(const Duration(days: 1));
     final category = Category(name: '测试', color: Colors.blue);
     provider.scheduleActions.assignCategoryToSlots({0}, category, date: previousDate);
     provider.scheduleActions.assignCategoryToSlots({1}, category, date: nextDate);
@@ -221,21 +221,21 @@ void main() {
       scheduleGiteeDebounce: Duration.zero,
     );
     addTearDown(provider.dispose);
-    final date = provider.currentDate;
+    final date = provider.scheduleQuery.currentDate;
     final category = Category(name: '测试', color: Colors.blue);
 
     provider.scheduleActions.assignCategoryToSlots({3}, category);
-    expect(provider.slotsForDate(date)[3].recorded, isTrue);
-    expect(provider.slotsForDate(date)[3].deletedAt, isNull);
+    expect(provider.scheduleQuery.slotsForDate(date)[3].recorded, isTrue);
+    expect(provider.scheduleQuery.slotsForDate(date)[3].deletedAt, isNull);
 
     provider.scheduleActions.removeEventFromSlot(3);
-    expect(provider.slotsForDate(date)[3].recorded, isFalse);
-    expect(provider.slotsForDate(date)[3].deletedAt, isNotNull);
+    expect(provider.scheduleQuery.slotsForDate(date)[3].recorded, isFalse);
+    expect(provider.scheduleQuery.slotsForDate(date)[3].deletedAt, isNotNull);
 
     // 重新记录会清除墓碑
     provider.scheduleActions.assignCategoryToSlots({3}, category);
-    expect(provider.slotsForDate(date)[3].recorded, isTrue);
-    expect(provider.slotsForDate(date)[3].deletedAt, isNull);
+    expect(provider.scheduleQuery.slotsForDate(date)[3].recorded, isTrue);
+    expect(provider.scheduleQuery.slotsForDate(date)[3].deletedAt, isNull);
   });
 
   test('deleting a Google import writes a calendar-scoped tombstone', () async {
@@ -262,7 +262,7 @@ void main() {
     final deletionCompleted = Completer<void>();
     void deletionListener() {
       if (!deletionCompleted.isCompleted &&
-          provider.slotsForDate(now)[6].deletedAt != null) {
+          provider.scheduleQuery.slotsForDate(now)[6].deletedAt != null) {
         deletionCompleted.complete();
       }
     }
@@ -272,7 +272,7 @@ void main() {
 
     provider.scheduleActions.removeEventFromSlot(6);
 
-    final deletedSlot = provider.slotsForDate(now)[6];
+    final deletedSlot = provider.scheduleQuery.slotsForDate(now)[6];
     expect(deletedSlot.recorded, isFalse);
     expect(deletedSlot.deletedAt, isNotNull);
     expect(deletedSlot.isFromCalendar, isTrue);
@@ -306,7 +306,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    final loadedSlot = provider.getSlotsForDate(dateKey)![3];
+    final loadedSlot = provider.scheduleQuery.getSlotsForDate(dateKey)![3];
     expect(loadedSlot.modifiedAt?.millisecondsSinceEpoch, modifiedAtMs);
 
     final dailySlots = provider.toBackupMap()['dailySlots'] as Map;
@@ -334,7 +334,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    final tombstone = provider.getSlotsForDate(dateKey)![7];
+    final tombstone = provider.scheduleQuery.getSlotsForDate(dateKey)![7];
     expect(tombstone.recorded, isFalse);
     expect(tombstone.deletedAt?.millisecondsSinceEpoch, deletedAtMs);
     expect(tombstone.isFromCalendar, isTrue);
@@ -357,6 +357,6 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    expect(provider.getSlotsForDate(dateKey)![4].modifiedAt, isNull);
+    expect(provider.scheduleQuery.getSlotsForDate(dateKey)![4].modifiedAt, isNull);
   });
 }

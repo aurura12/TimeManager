@@ -70,7 +70,7 @@ Future<TimeProvider> _createProvider(WidgetTester tester) async {
   final provider = await tester.runAsync(() async {
     final created = TimeProvider();
     final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (!created.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+    while (!created.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     return created;
@@ -109,9 +109,9 @@ void main() {
     await tester.pumpWidget(withTestPorts(
       MultiProvider(
         providers: [
-          ListenableProvider<ScheduleQuery>.value(value: provider),
-          ListenableProvider<CategorySidebarView>.value(value: provider),
-          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
+          ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
+          ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
           InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         ],
         child: MaterialApp(
@@ -156,7 +156,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final recorded = provider
-        .slotsForDate(day)
+        .scheduleQuery.slotsForDate(day)
         .where((slot) => slot.recorded)
         .toList(growable: false);
     expect(recorded, isNotEmpty);
@@ -180,9 +180,9 @@ void main() {
     await tester.pumpWidget(withTestPorts(
       MultiProvider(
         providers: [
-          ListenableProvider<ScheduleQuery>.value(value: provider),
-          ListenableProvider<CategorySidebarView>.value(value: provider),
-          ListenableProvider<ShellStatusView>.value(value: provider),
+          ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
+          ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
+          ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
           InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         ],
         child: MaterialApp(

@@ -67,7 +67,7 @@ Future<TimeProvider> _createProvider(WidgetTester tester) async {
   final provider = await tester.runAsync(() async {
     final created = TimeProvider();
     final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (!created.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+    while (!created.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     return created;
@@ -89,8 +89,8 @@ Future<void> _openEditor(
           builder: (context) => TextButton(
             onPressed: () => showMenuBarEventEditor(
               context,
-              query: provider,
-              categories: provider,
+              query: provider.scheduleQuery,
+              categories: provider.categorySidebar,
               actions: provider.scheduleActions,
               date: date,
               now: now,
@@ -157,7 +157,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final recorded = provider
-        .slotsForDate(day)
+        .scheduleQuery.slotsForDate(day)
         .where((slot) => slot.recorded)
         .toList(growable: false);
     expect(recorded, hasLength(6));
@@ -188,7 +188,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final recorded = provider
-        .slotsForDate(day)
+        .scheduleQuery.slotsForDate(day)
         .where((slot) => slot.recorded)
         .toList(growable: false);
     expect(recorded.first.label, '开会');
@@ -215,7 +215,7 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(
-      provider.slotsForDate(day).where((slot) => slot.recorded),
+      provider.scheduleQuery.slotsForDate(day).where((slot) => slot.recorded),
       isNotEmpty,
     );
 
@@ -223,7 +223,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      provider.slotsForDate(day).where((slot) => slot.recorded),
+      provider.scheduleQuery.slotsForDate(day).where((slot) => slot.recorded),
       isEmpty,
     );
 

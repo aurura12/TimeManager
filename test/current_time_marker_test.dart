@@ -28,7 +28,7 @@ Future<TimeProvider> _pumpGrid(
   final provider = TimeProvider();
   final controller = ScrollController(initialScrollOffset: initialOffset);
   addTearDown(controller.dispose);
-  // 不传 date 时用注入时钟的当天：TimeGrid 会回落到 provider.currentDate
+  // 不传 date 时用注入时钟的当天：TimeGrid 会回落到 provider.scheduleQuery.currentDate
   // （真实今天），否则测试只在「写死的日期正好是跑测试那天」时通过。
   final gridDate = date ?? _dayOf(clock());
 
@@ -36,7 +36,7 @@ Future<TimeProvider> _pumpGrid(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
-        ListenableProvider<ScheduleQuery>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
@@ -61,7 +61,7 @@ Future<TimeProvider> _pumpGrid(
       ),
     ),
   );
-  for (var i = 0; i < 40 && !provider.isInitialLoadFinished; i++) {
+  for (var i = 0; i < 40 && !provider.shellStatus.isInitialLoadFinished; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
   await tester.pump();

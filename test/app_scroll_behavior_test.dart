@@ -58,7 +58,7 @@ Future<TimeProvider> _pumpGrid(WidgetTester tester) async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
-        ListenableProvider<ScheduleQuery>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
@@ -82,7 +82,7 @@ Future<TimeProvider> _pumpGrid(WidgetTester tester) async {
       ),
     ),
   );
-  for (var i = 0; i < 40 && !provider.isInitialLoadFinished; i++) {
+  for (var i = 0; i < 40 && !provider.shellStatus.isInitialLoadFinished; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
   await tester.pump();

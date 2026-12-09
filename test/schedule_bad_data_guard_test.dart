@@ -101,7 +101,7 @@ Future<TimeProvider> _createProvider({
     ),
   );
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   await provider.identityActions.setScheduleUser(DiaryKind.g);
@@ -140,11 +140,11 @@ void main() {
     test('toggleSlot 不能把空槽标记为已记录（不产生 l:null）', () async {
       final provider = await _createProvider();
       addTearDown(provider.dispose);
-      final dateKey = _keyOf(provider.currentDate);
+      final dateKey = _keyOf(provider.scheduleQuery.currentDate);
 
       provider.scheduleActions.toggleSlot(98);
 
-      final slots = provider.getSlotsForDate(dateKey);
+      final slots = provider.scheduleQuery.getSlotsForDate(dateKey);
       expect(slots, isNotNull);
       expect(slots![98].recorded, isFalse); // 空槽不得被标记为已记录
       // 序列化结果不含任何槽位
@@ -264,7 +264,7 @@ void main() {
       );
 
       expect(ok, isFalse);
-      final slots = provider.getSlotsForDate('2026-09-06')!;
+      final slots = provider.scheduleQuery.getSlotsForDate('2026-09-06')!;
       expect(slots[98].recorded, isTrue);
       expect(slots[98].label, '八股');
       expect(slots[114].recorded, isFalse); // 坏文件中合法部分也不得部分应用
@@ -308,9 +308,9 @@ void main() {
       await provider.pullAllSchedulesFromGitee();
 
       // 坏日期 09-05 未被应用（本地无该日）
-      expect(provider.getSlotsForDate('2026-09-05'), isNull);
+      expect(provider.scheduleQuery.getSlotsForDate('2026-09-05'), isNull);
       // 好日期 09-06 已应用
-      final applied = provider.getSlotsForDate('2026-09-06')!;
+      final applied = provider.scheduleQuery.getSlotsForDate('2026-09-06')!;
       expect(applied[60].recorded, isTrue);
       expect(applied[60].label, '新日程');
     });
@@ -354,7 +354,7 @@ void main() {
       expect(ok, isTrue);
       expect(state.pullRequests, contains('j/2026-09-06'));
       expect(state.pullRequests, isNot(contains('g/2026-09-06')));
-      expect(provider.getSlotsForDate('2026-09-06')![60].label, '晶晶日程');
+      expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')![60].label, '晶晶日程');
     });
   });
 
@@ -416,7 +416,7 @@ void main() {
       await provider.syncScheduleToGitee(dateKey: '2026-09-08');
 
       expect(state.uploads, hasLength(1));
-      final slots = provider.getSlotsForDate('2026-09-08')!;
+      final slots = provider.scheduleQuery.getSlotsForDate('2026-09-08')!;
       expect(
         slots[60].label,
         '跑步',
@@ -445,7 +445,7 @@ void main() {
       await provider.syncScheduleToGitee(dateKey: '2026-09-06');
 
       expect(state.uploads, isEmpty, reason: '内容一致时不应产生新提交');
-      expect(provider.getSlotsForDate('2026-09-06')![60].label, '跑步');
+      expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')![60].label, '跑步');
       expect(provider.pendingGiteeSyncDates, isNot(contains('2026-09-06')));
     });
 
@@ -487,7 +487,7 @@ void main() {
 
       expect(state.uploads, isEmpty);
       expect(
-        provider.getSlotsForDate('2026-09-06')![60].categoryId,
+        provider.scheduleQuery.getSlotsForDate('2026-09-06')![60].categoryId,
         'remote-category',
       );
     });
@@ -563,7 +563,7 @@ void main() {
       await provider.syncScheduleToGitee(dateKey: '2026-09-06');
 
       expect(state.uploads, isEmpty);
-      final slots = provider.getSlotsForDate('2026-09-06')!;
+      final slots = provider.scheduleQuery.getSlotsForDate('2026-09-06')!;
       expect(slots[114].recorded, isTrue);
       expect(slots[114].label, '对方新增');
       expect(slots[60].label, '跑步');
@@ -583,7 +583,7 @@ void main() {
       final uploaded =
           json.decode(state.uploads.single.content) as Map<String, dynamic>;
       expect(uploaded['slots'], isEmpty);
-      expect(provider.getSlotsForDate('2026-09-06')?[60].recorded, isFalse);
+      expect(provider.scheduleQuery.getSlotsForDate('2026-09-06')?[60].recorded, isFalse);
     });
 
     test('同步成功后重复同步同一天：不再产生上传', () async {

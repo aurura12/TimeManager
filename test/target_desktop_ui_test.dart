@@ -136,7 +136,7 @@ Future<TimeProvider> _provider(
     await tester.pumpWidget(const SizedBox.shrink());
   });
   await tester.runAsync(provider.waitForSyncReady);
-  expect(provider.isInitialLoadFinished, isTrue);
+  expect(provider.shellStatus.isInitialLoadFinished, isTrue);
   return provider;
 }
 
@@ -411,7 +411,7 @@ void main() {
     expect(find.descendant(of: capCard, matching: find.text('未记录')),
         findsOneWidget);
     expect(find.text('已用 0 / 上限 0.5 小时'), findsOneWidget);
-    final category = provider.categories
+    final category = provider.scheduleQuery.categories
         .firstWhere((category) => category.id == 'entertainment');
     provider.scheduleActions.assignCategoryToSlots({60}, category);
     await tester.pumpAndSettle();

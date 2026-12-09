@@ -24,6 +24,7 @@ import 'models/time_block_reminder.dart';
 import 'providers/adapters/sync_center_provider_adapter.dart';
 import 'contracts/backup_actions.dart';
 import 'contracts/category_actions.dart';
+import 'contracts/category_sidebar_view.dart';
 import 'contracts/event_history_query.dart';
 import 'contracts/identity_actions.dart';
 import 'contracts/app_identity_query.dart';
@@ -88,14 +89,14 @@ final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 /// 返回 null 表示数据尚未就绪（初始化中 / 身份切换 / 正在查看对方日程）：
 /// 服务会原样保留现有排程，不能把「读不到」当成「没有事件」。
 List<TimeBlockReminderDay>? _timeBlockReminderDays(TimeProvider provider) {
-  if (!provider.isInitialLoadFinished) return null;
-  if (!provider.isTimeBlockReminderSourceReady) return null;
+  if (!provider.shellStatus.isInitialLoadFinished) return null;
+  if (!provider.shellStatus.isTimeBlockReminderSourceReady) return null;
   final today = localDayOf(DateTime.now());
   return <TimeBlockReminderDay>[
     for (var offset = 0; offset < timeBlockReminderDayCount; offset++)
       TimeBlockReminderDay(
         date: today.add(Duration(days: offset)),
-        slots: provider.getSlotsForDate(
+        slots: provider.scheduleQuery.getSlotsForDate(
               provider.scheduleActions.dateKeyFor(today.add(Duration(days: offset))),
             ) ??
             const [],
@@ -726,14 +727,17 @@ class _TimeProviderScopeState extends State<_TimeProviderScope> {
     return MultiProvider(
       providers: [
         // 时间块网格只需要读取槽位与分类，注册成独立窄接口。
-        ListenableProvider<ScheduleQuery>.value(value: _provider),
+        ListenableProvider<ScheduleQuery>.value(value: _provider.scheduleQuery),
+        ListenableProvider<CategorySidebarView>.value(
+          value: _provider.categorySidebar,
+        ),
         // 其余读视图与动作面都指向同一个实例：组件只声明自己需要的切片，
         // 既不会被整页通知牵连，也拿不到别的模块的写能力。
         ListenableProvider<SyncStatusView>.value(value: _provider),
         ListenableProvider<SettingsStatusView>.value(value: _provider),
         ListenableProvider<StatisticsQuery>.value(value: _provider.statistics),
         ListenableProvider<EventHistoryQuery>.value(value: _provider.eventHistory),
-        ListenableProvider<ShellStatusView>.value(value: _provider),
+        ListenableProvider<ShellStatusView>.value(value: _provider.shellStatus),
         InheritedProvider<ScheduleActions>.value(value: _provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: _provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: _provider.templateActions),

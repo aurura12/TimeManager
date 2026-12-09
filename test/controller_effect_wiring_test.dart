@@ -36,10 +36,10 @@ Future<(TimeProvider, MemoryLocalStore)> _provider() async {
   addTearDown(provider.dispose);
 
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
-  expect(provider.isInitialLoadFinished, isTrue);
+  expect(provider.shellStatus.isInitialLoadFinished, isTrue);
   return (provider, store);
 }
 
@@ -54,11 +54,11 @@ void main() {
 
   test('addCategory：markCategoriesChanged 与 scheduleSave 接到真实实现', () async {
     final (provider, store) = await _provider();
-    final revision = provider.categoriesRevision;
+    final revision = provider.categorySidebar.categoriesRevision;
 
     provider.addCategory(_category());
 
-    expect(provider.categoriesRevision, greaterThan(revision),
+    expect(provider.categorySidebar.categoriesRevision, greaterThan(revision),
         reason: 'markCategoriesChanged 若被接成空函数，分类侧栏不会刷新');
     expect(await provider.syncActions.retryLocalSave(), isTrue);
     expect(store.getStringList('categories'), isNotNull);
@@ -69,11 +69,11 @@ void main() {
   test('assignCategoryToSlots：标脏、待同步与落盘三个 effect 接到真实实现',
       () async {
     final (provider, store) = await _provider();
-    final revision = provider.slotsRevision;
+    final revision = provider.scheduleQuery.slotsRevision;
 
     provider.scheduleActions.assignCategoryToSlots(const {10}, _category());
 
-    expect(provider.slotsRevision, greaterThan(revision),
+    expect(provider.scheduleQuery.slotsRevision, greaterThan(revision),
         reason: 'markSlotsDirty 若被接成空函数，时间块网格不会刷新');
     expect(await provider.syncActions.retryLocalSave(), isTrue);
     expect(store.getString('daily_slots'), contains('工作'));

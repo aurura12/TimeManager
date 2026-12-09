@@ -187,10 +187,10 @@ void _installPluginMocks() {
 
 Future<TimeProvider> _waitLoaded(TimeProvider provider) async {
   final deadline = DateTime.now().add(const Duration(seconds: 5));
-  while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
+  while (!provider.shellStatus.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
-  expect(provider.isInitialLoadFinished, isTrue);
+  expect(provider.shellStatus.isInitialLoadFinished, isTrue);
   await Future<void>.delayed(const Duration(milliseconds: 100));
   return provider;
 }
@@ -243,14 +243,14 @@ Future<void> _pumpMainScreen(WidgetTester tester, TimeProvider provider) async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
-        ListenableProvider<ScheduleQuery>.value(value: provider),
+        ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
         ListenableProvider<SyncStatusView>.value(value: provider),
         ListenableProvider<SettingsStatusView>.value(value: provider),
         ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
         ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
-        ListenableProvider<ShellStatusView>.value(value: provider),
+        ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
         ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-        ListenableProvider<CategorySidebarView>.value(value: provider),
+        ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
         InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
@@ -346,7 +346,7 @@ void main() {
   test('写盘返回 false：置位保存失败，重试成功后墓碑真正落盘', () async {
     final (provider, store) = await _createProvider();
     addTearDown(provider.dispose);
-    expect(provider.hasLocalSaveFailure, isFalse);
+    expect(provider.shellStatus.hasLocalSaveFailure, isFalse);
 
     store.failSlotWrites = true;
     provider.scheduleActions.removeEventFromSlot(48);
@@ -354,16 +354,16 @@ void main() {
 
     expect(store.slotWriteAttempts, greaterThan(0));
     expect(store.slotWritesPersisted, 0);
-    expect(provider.hasLocalSaveFailure, isTrue);
-    expect(provider.localSaveFailureMessage, isNotNull);
+    expect(provider.shellStatus.hasLocalSaveFailure, isTrue);
+    expect(provider.shellStatus.localSaveFailureMessage, isNotNull);
     // 失败期间不能假装写入成功
     expect(await _readSlots(), isNot(contains('"del":true')));
 
     store.failSlotWrites = false;
     expect(await provider.syncActions.retryLocalSave(), isTrue);
 
-    expect(provider.hasLocalSaveFailure, isFalse);
-    expect(provider.localSaveFailureMessage, isNull);
+    expect(provider.shellStatus.hasLocalSaveFailure, isFalse);
+    expect(provider.shellStatus.localSaveFailureMessage, isNull);
     expect(store.slotWritesPersisted, greaterThan(0));
     expect(await _readSlots(), contains('"del":true'));
   });
@@ -378,11 +378,11 @@ void main() {
     expect(await provider.syncActions.retryLocalSave(), isFalse);
 
     expect(store.slotWriteAttempts, greaterThan(0));
-    expect(provider.hasLocalSaveFailure, isTrue);
+    expect(provider.shellStatus.hasLocalSaveFailure, isTrue);
 
     store.throwOnSlotWrite = false;
     expect(await provider.syncActions.retryLocalSave(), isTrue);
-    expect(provider.hasLocalSaveFailure, isFalse);
+    expect(provider.shellStatus.hasLocalSaveFailure, isFalse);
     expect(await _readSlots(), contains('"del":true'));
   });
 
@@ -395,7 +395,7 @@ void main() {
 
     expect(store.slotWriteAttempts, 1);
     expect(store.slotWritesPersisted, 1);
-    expect(provider.hasLocalSaveFailure, isFalse);
+    expect(provider.shellStatus.hasLocalSaveFailure, isFalse);
   });
 
   test('普通编辑触发的防抖保存失败同样会置位', () async {
@@ -408,12 +408,12 @@ void main() {
     store.failSlotWrites = true;
     provider.scheduleActions.removeEventFromSlot(48);
     final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (!provider.hasLocalSaveFailure &&
+    while (!provider.shellStatus.hasLocalSaveFailure &&
         DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
 
-    expect(provider.hasLocalSaveFailure, isTrue);
+    expect(provider.shellStatus.hasLocalSaveFailure, isTrue);
     expect(store.slotWriteAttempts, greaterThan(0));
   });
 
@@ -542,7 +542,7 @@ void main() {
       provider.scheduleActions.removeEventFromSlot(48);
       expect(await provider.syncActions.retryLocalSave(), isFalse);
     });
-    expect(provider.hasLocalSaveFailure, isTrue);
+    expect(provider.shellStatus.hasLocalSaveFailure, isTrue);
 
     await _pumpMainScreen(tester, provider);
     expect(find.byType(DataFailureBanner), findsOneWidget);
@@ -555,7 +555,7 @@ void main() {
     });
     await tester.pump();
 
-    expect(provider.hasLocalSaveFailure, isFalse);
+    expect(provider.shellStatus.hasLocalSaveFailure, isFalse);
     expect(find.byType(DataFailureBanner), findsNothing);
   });
 }
