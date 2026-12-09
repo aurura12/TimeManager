@@ -496,7 +496,7 @@ void main() {
       '2026-09-06',
       '2026-10-01',
     ];
-    await provider.importBackupJson(jsonEncode(backup));
+    await provider.backupActions.importBackupJson(jsonEncode(backup));
     provider.assignCategoryToSlots(
       {1},
       Category(name: '覆盖前待同步', color: Colors.purple),
@@ -730,7 +730,7 @@ void main() {
     );
     provider.addCategory(Category(name: '初始化前分类', color: Colors.blue));
     provider.setCategoryExpandState('initialization', false);
-    final import = provider.importBackupJson(
+    final import = provider.backupActions.importBackupJson(
       jsonEncode({
         'version': 1,
         'categories': <Map<String, Object>>[],
@@ -812,7 +812,7 @@ void main() {
       color: Colors.purple,
       period: 'daily',
     ));
-    await provider.importBackupJson(
+    await provider.backupActions.importBackupJson(
       jsonEncode({
         'version': 1,
         'categories': <Map<String, Object>>[],
@@ -901,7 +901,7 @@ void main() {
     final backup = provider.toBackupMap();
     backup['dailySlots'] =
         jsonDecode(_localPreferences['daily_slots']! as String);
-    await provider.importBackupJson(jsonEncode(backup));
+    await provider.backupActions.importBackupJson(jsonEncode(backup));
     final beforeLabel =
         (provider.toBackupMap()['dailySlots'] as Map)['2026-09-06'][0]['l'];
     gateEnabled = true;
@@ -1103,7 +1103,7 @@ void main() {
       '2026-09-06',
       '2026-10-01',
     ];
-    await provider.importBackupJson(jsonEncode(seededBackup));
+    await provider.backupActions.importBackupJson(jsonEncode(seededBackup));
 
     final overwritten = await provider.overwriteAllSchedulesFromGitee();
 
@@ -2051,7 +2051,7 @@ void main() {
       '2026-09-06',
       '2026-10-01',
     ];
-    await provider.importBackupJson(jsonEncode(backup));
+    await provider.backupActions.importBackupJson(jsonEncode(backup));
 
     expect(provider.getSlotsForDate('2026-09-06')![0].label, '本地重叠');
     expect(await provider.overwriteAllSchedulesFromGitee(), isTrue);
@@ -2350,7 +2350,7 @@ void main() {
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
           InheritedProvider<SyncActions>.value(value: provider),
           InheritedProvider<IdentityActions>.value(value: provider),
-          InheritedProvider<BackupActions>.value(value: provider),
+          InheritedProvider<BackupActions>.value(value: provider.backupActions),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
 
           // 抽屉依赖的无状态端口：只补齐行为，不改变测试断言。
@@ -2413,7 +2413,7 @@ void main() {
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
           InheritedProvider<SyncActions>.value(value: provider),
           InheritedProvider<IdentityActions>.value(value: provider),
-          InheritedProvider<BackupActions>.value(value: provider),
+          InheritedProvider<BackupActions>.value(value: provider.backupActions),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
 
           // 抽屉依赖的无状态端口：只补齐行为，不改变测试断言。

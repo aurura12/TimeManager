@@ -740,7 +740,7 @@ class _TimeProviderScopeState extends State<_TimeProviderScope> {
         InheritedProvider<TargetActions>.value(value: _provider.targetActions),
         InheritedProvider<SyncActions>.value(value: _provider),
         InheritedProvider<IdentityActions>.value(value: _provider),
-        InheritedProvider<BackupActions>.value(value: _provider),
+        InheritedProvider<BackupActions>.value(value: _provider.backupActions),
         // 搜索页自己构造 UnifiedSearchService，适配器在这里注册一次。
         Provider<TimeProviderSearchSource>.value(
           value: TimeProviderSearchSource(_provider),

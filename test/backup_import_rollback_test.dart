@@ -49,7 +49,7 @@ void main() {
     final provider = await _provider(save: () async => !failSave);
     addTearDown(provider.dispose);
 
-    await provider.importBackupJson(jsonEncode(_backup(
+    await provider.backupActions.importBackupJson(jsonEncode(_backup(
       categoryName: '原分类',
       slotLabel: '原记录',
     )));
@@ -62,7 +62,7 @@ void main() {
 
     failSave = true;
     await expectLater(
-      provider.importBackupJson(jsonEncode(_backup(
+      provider.backupActions.importBackupJson(jsonEncode(_backup(
         categoryName: '新分类',
         slotLabel: '新记录',
       ))),
@@ -76,7 +76,7 @@ void main() {
     expect(prefs.getString('daily_slots'), slotsBefore);
 
     failSave = false;
-    await provider.importBackupJson(jsonEncode(_backup(
+    await provider.backupActions.importBackupJson(jsonEncode(_backup(
       categoryName: '新分类',
       slotLabel: '新记录',
     )));

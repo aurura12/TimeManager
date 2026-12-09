@@ -1324,7 +1324,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(source.pendingGiteeSyncDates, contains('2026-09-06'));
 
-    final backupJson = source.exportBackupJson();
+    final backupJson = source.backupActions.exportBackupJson();
     // 导出契约：归属必须真的写进备份（只导出日期是不够的，
     // 恢复后这些日期会变成"归属未知"、被 fail-closed 永久跳过）。
     expect(
@@ -1341,7 +1341,7 @@ void main() {
     state.clearCounters();
     final restored = await _createProvider(state, mobile: false);
     addTearDown(restored.dispose);
-    await restored.importBackupJson(backupJson);
+    await restored.backupActions.importBackupJson(backupJson);
 
     state.clearCounters();
     await restored.refreshSchedulesFromRemoteInBackground();

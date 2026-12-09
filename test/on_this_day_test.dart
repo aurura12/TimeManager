@@ -38,7 +38,7 @@ Future<TimeProvider> _makeProvider(
   );
 
   final provider = TimeProvider(saveDataOverride: saveDataOverride);
-  await provider.importBackupJson(jsonEncode({
+  await provider.backupActions.importBackupJson(jsonEncode({
     'categories': [
       {
         'id': 'c1',
@@ -377,7 +377,7 @@ void main() {
       });
       addTearDown(provider.dispose);
 
-      await provider.importBackupJson(jsonEncode({
+      await provider.backupActions.importBackupJson(jsonEncode({
         'categories': [
           {
             'id': 'new-category',
@@ -404,7 +404,7 @@ void main() {
       addTearDown(provider.dispose);
 
       await expectLater(
-        provider.importBackupJson('{"categories":'),
+        provider.backupActions.importBackupJson('{"categories":'),
         throwsA(isA<FormatException>()),
       );
 
@@ -420,7 +420,7 @@ void main() {
       addTearDown(provider.dispose);
 
       await expectLater(
-        provider.importBackupJson(jsonEncode({
+        provider.backupActions.importBackupJson(jsonEncode({
           'categories': <dynamic>[],
           'dailySlots': <String, dynamic>{
             dateKey: {'not': 'a list'}
@@ -440,7 +440,7 @@ void main() {
       addTearDown(provider.dispose);
 
       await expectLater(
-        provider.importBackupJson(jsonEncode({
+        provider.backupActions.importBackupJson(jsonEncode({
           'categories': <dynamic>[],
           'targets': '损坏的目标列表',
           'dailySlots': <String, dynamic>{
@@ -461,7 +461,7 @@ void main() {
       addTearDown(provider.dispose);
 
       await expectLater(
-        provider.importBackupJson(jsonEncode({
+        provider.backupActions.importBackupJson(jsonEncode({
           'categories': <dynamic>[],
           'dailySlots': <String, dynamic>{
             dateKey: [
@@ -484,7 +484,7 @@ void main() {
 
       final longLabel = 'x' * (maxBackupStringLength + 1);
       await expectLater(
-        provider.importBackupJson(jsonEncode({
+        provider.backupActions.importBackupJson(jsonEncode({
           'categories': <dynamic>[],
           'dailySlots': <String, dynamic>{
             dateKey: [
@@ -500,7 +500,7 @@ void main() {
         nested = {'next': nested};
       }
       await expectLater(
-        provider.importBackupJson(jsonEncode({
+        provider.backupActions.importBackupJson(jsonEncode({
           'metadata': nested,
           'categories': <dynamic>[],
           'dailySlots': <String, dynamic>{},
@@ -510,7 +510,7 @@ void main() {
 
       final oversized = ' ' * (backupMaxFileBytes + 1);
       await expectLater(
-        provider.importBackupJson(oversized),
+        provider.backupActions.importBackupJson(oversized),
         throwsA(isA<FormatException>()),
       );
 
@@ -537,7 +537,7 @@ void main() {
       allowSave = false;
 
       await expectLater(
-        provider.importBackupJson(jsonEncode({
+        provider.backupActions.importBackupJson(jsonEncode({
           'categories': <dynamic>[],
           'dailySlots': <String, dynamic>{
             dateKey: [_slot(0, '不应提交')],

@@ -524,7 +524,7 @@ void main() {
       },
     };
 
-    await provider.importBackupJson(jsonEncode(backup));
+    await provider.backupActions.importBackupJson(jsonEncode(backup));
 
     final workCategories =
         provider.categories.where((category) => category.name == '工作').toList();

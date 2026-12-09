@@ -241,11 +241,11 @@ void main() {
   test('成功导入备份清空历史，不能重做导入前的编辑', () async {
     final (provider, _) =
         await _createProvider(localSaveDebounce: const Duration(hours: 1));
-    final backup = provider.exportBackupJson();
+    final backup = provider.backupActions.exportBackupJson();
     provider.assignCategoryToSlots({49}, _focus);
     provider.undo();
     expect(provider.canRedo, isTrue);
-    await provider.importBackupJson(backup);
+    await provider.backupActions.importBackupJson(backup);
     expect(provider.canUndo, isFalse);
     expect(provider.canRedo, isFalse);
     provider.redo();

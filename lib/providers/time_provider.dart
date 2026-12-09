@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import '../models/backup_models.dart';
 import '../models/time_slot.dart'; // 确保导入了模型
 import '../models/time_slot_resize.dart';
 import '../models/category.dart';
@@ -357,8 +356,7 @@ class TimeProvider
         CategoryActions,
         TemplateActions,
         SyncActions,
-        IdentityActions,
-        BackupActions {
+        IdentityActions {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -1773,16 +1771,9 @@ class TimeProvider
 
   Map<String, dynamic> toBackupMap() => _backup.buildBackupMap();
 
-  @override
-  String exportBackupJson() => _backup.exportBackupJson();
-
-  @override
-  BackupPreview? previewBackupJson(String jsonStr) =>
-      _backup.previewBackupJson(jsonStr);
-
-  @override
-  Future<void> importBackupJson(String jsonStr) =>
-      _backup.importBackupJson(jsonStr);
+  /// 备份导出/预检/导入已由 [ScheduleBackupService] 直接实现契约；
+  /// 门面只把它交给组合根。
+  BackupActions get backupActions => _backup;
 
   /// 把归档分类稳定地挪到 [_categories] 末尾。
   ///

@@ -124,7 +124,7 @@ void main() {
           InheritedProvider<TargetActions>(create: (c) => c.read<TimeProvider>().targetActions),
           InheritedProvider<SyncActions>(create: (c) => c.read<TimeProvider>()),
           InheritedProvider<IdentityActions>(create: (c) => c.read<TimeProvider>()),
-          InheritedProvider<BackupActions>(create: (c) => c.read<TimeProvider>()),
+          InheritedProvider<BackupActions>(create: (c) => c.read<TimeProvider>().backupActions),
           Provider<TimeProviderSearchSource>(
             create: (c) => TimeProviderSearchSource(c.read<TimeProvider>()),
           ),

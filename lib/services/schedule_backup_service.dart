@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../contracts/backup_actions.dart';
 import '../models/backup_models.dart';
 import '../models/category.dart';
 import '../models/category_state.dart';
@@ -71,7 +72,7 @@ class ScheduleBackupCallbacks {
 ///
 /// 直接读写注入的状态对象，通过回调请求宿主做标脏、落盘、通知和回滚；
 /// 不认识 TimeProvider，也不触碰身份、同步队列之外的编排。
-class ScheduleBackupService {
+class ScheduleBackupService implements BackupActions {
   ScheduleBackupService({
     required this.days,
     required this.categories,
@@ -141,9 +142,11 @@ class ScheduleBackupService {
     };
   }
 
+  @override
   String exportBackupJson() =>
       const JsonEncoder.withIndent('  ').convert(buildBackupMap());
 
+  @override
   BackupPreview? previewBackupJson(String jsonStr) {
     try {
       final backup = callbacks.parse(jsonStr);
@@ -192,6 +195,7 @@ class ScheduleBackupService {
       );
   }
 
+  @override
   Future<void> importBackupJson(String jsonStr) async {
     await callbacks.waitForInitialLoad();
     final parsed = callbacks.parse(jsonStr);

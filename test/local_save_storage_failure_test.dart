@@ -257,7 +257,7 @@ Future<void> _pumpMainScreen(WidgetTester tester, TimeProvider provider) async {
         InheritedProvider<TargetActions>.value(value: provider.targetActions),
         InheritedProvider<SyncActions>.value(value: provider),
         InheritedProvider<IdentityActions>.value(value: provider),
-        InheritedProvider<BackupActions>.value(value: provider),
+        InheritedProvider<BackupActions>.value(value: provider.backupActions),
         Provider<TimeProviderSearchSource>.value(
           value: TimeProviderSearchSource(provider),
         ),
