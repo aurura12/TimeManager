@@ -1,4 +1,5 @@
 import '../models/target.dart';
+import '../models/target_activity_stats.dart';
 import '../models/target_progress.dart';
 import '../models/target_stats_cache.dart';
 import '../models/time_point_status.dart';
@@ -27,6 +28,12 @@ class TargetStatsService {
   final Iterable<String> Function() _recordedDateKeys;
   final bool Function(TimeSlot slot, Target target) _slotMatchesTarget;
   final TargetStatsCache _cache;
+
+  /// 365 天汇总结果的缓存：每个目标每种窗口只保留当天的一份。
+  /// 逐日结果已由 [_cache] 缓存，这里避免每次 build 重新遍历一年。
+  final Map<String, ({String dayKey, TargetActivityStats stats})>
+      _activityCache = {};
+  int _activityCacheRevision = -1;
 
   /// 缓存版本号：任何失效操作都会递增，供 UI 判断是否需要重算。
   int get revision => _cache.revision;
@@ -220,5 +227,151 @@ class TargetStatsService {
       }
     }
     return count;
+  }
+
+  // --- 365 天活动汇总 ---
+
+  /// 目标最近 [windowDays] 天的连续区间、星期分布与月度频率矩阵。
+  ///
+  /// 三项结果来自同一批逐日判定，一次算完一起返回。缓存由 [_cache] 的版本号
+  /// 驱动：数据一变，逐日结果与汇总结果一起失效；同一天内重复 build 直接
+  /// 复用上一次的遍历结果。
+  TargetActivityStats activityStats(
+    Target target, {
+    DateTime? now,
+    int windowDays = 365,
+    int months = 12,
+  }) {
+    final today = TargetProgressCalculator.day(now ?? DateTime.now());
+    if (_activityCacheRevision != _cache.revision) {
+      _activityCache.clear();
+      _activityCacheRevision = _cache.revision;
+    }
+    final dayKey = scheduleDateKeyOf(today);
+    final key = '${target.id}|$windowDays|$months';
+    final cached = _activityCache[key];
+    if (cached != null && cached.dayKey == dayKey) return cached.stats;
+    final stats = _buildActivityStats(target, today, windowDays, months);
+    _activityCache[key] = (dayKey: dayKey, stats: stats);
+    return stats;
+  }
+
+  /// 每日格子口径：多日目标看当天是否有记录，每日目标看当天是否达标。
+  bool _isCompletedOnDate(Target target, DateTime date) {
+    final progress = dayProgress(target, date);
+    return progress.recordOnly ? progress.hasRecords : progress.isAchieved;
+  }
+
+  TargetActivityStats _buildActivityStats(
+    Target target,
+    DateTime today,
+    int windowDays,
+    int months,
+  ) {
+    final completionDates = <DateTime>[];
+    for (var i = 0; i < windowDays; i++) {
+      final date = DateTime(today.year, today.month, today.day - i);
+      if (_isCompletedOnDate(target, date)) completionDates.add(date);
+    }
+
+    // 7 个键始终存在，频率图才能画出完整的一周。
+    final weekdayCounts = <int, int>{
+      for (var weekday = 1; weekday <= 7; weekday++) weekday: 0,
+    };
+    for (final date in completionDates) {
+      weekdayCounts[date.weekday] = weekdayCounts[date.weekday]! + 1;
+    }
+
+    final latestRecordMonth = _latestRecordMonth(target, today, windowDays);
+    final endMonth = latestRecordMonth ?? DateTime(today.year, today.month, 1);
+
+    return TargetActivityStats(
+      streaks: _buildStreaks(completionDates),
+      weekdayCounts: weekdayCounts,
+      latestRecordMonth: latestRecordMonth,
+      monthlyWeekdayCounts: _monthlyWeekdayCounts(target, endMonth, months),
+    );
+  }
+
+  DateTime? _latestRecordMonth(
+    Target target,
+    DateTime today,
+    int windowDays,
+  ) {
+    for (var i = 0; i < windowDays; i++) {
+      final date = DateTime(today.year, today.month, today.day - i);
+      if (dayProgress(target, date).hasRecords) {
+        return DateTime(date.year, date.month, 1);
+      }
+    }
+    return null;
+  }
+
+  /// 连续区间按天数从多到少排序；单日不算一段。
+  List<TargetStreak> _buildStreaks(List<DateTime> completionDates) {
+    if (completionDates.isEmpty) return const <TargetStreak>[];
+    final sortedDates = completionDates..sort((a, b) => a.compareTo(b));
+    final streaks = <TargetStreak>[];
+    var streakStart = sortedDates.first;
+    var streakEnd = sortedDates.first;
+    var streakDays = 1;
+
+    for (var i = 1; i < sortedDates.length; i++) {
+      if (sortedDates[i] == TargetProgressCalculator.nextDay(streakEnd)) {
+        streakEnd = sortedDates[i];
+        streakDays++;
+      } else {
+        if (streakDays > 1) {
+          streaks.add(TargetStreak(
+            startDate: streakStart,
+            endDate: streakEnd,
+            days: streakDays,
+          ));
+        }
+        streakStart = sortedDates[i];
+        streakEnd = sortedDates[i];
+        streakDays = 1;
+      }
+    }
+
+    if (streakDays > 1) {
+      streaks.add(TargetStreak(
+        startDate: streakStart,
+        endDate: streakEnd,
+        days: streakDays,
+      ));
+    }
+
+    streaks.sort((a, b) => b.days.compareTo(a.days));
+    return streaks;
+  }
+
+  /// weekday → 最近 [months] 个月每月的完成次数（由旧到新）。
+  Map<int, List<int>> _monthlyWeekdayCounts(
+    Target target,
+    DateTime endMonth,
+    int months,
+  ) {
+    final matrix = <int, List<int>>{};
+    for (var weekday = 1; weekday <= 7; weekday++) {
+      final row = <int>[];
+      for (var index = 0; index < months; index++) {
+        final offset = months - 1 - index;
+        final monthStart = DateTime(endMonth.year, endMonth.month - offset, 1);
+        final monthEnd =
+            DateTime(endMonth.year, endMonth.month - offset + 1, 0);
+        var count = 0;
+        for (var date = monthStart;
+            !date.isAfter(monthEnd);
+            date = TargetProgressCalculator.nextDay(date)) {
+          if (date.weekday == weekday && _isCompletedOnDate(target, date)) {
+            count++;
+          }
+        }
+        row.add(count);
+      }
+      matrix[weekday] = row;
+    }
+    return matrix;
   }
 }

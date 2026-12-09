@@ -41,35 +41,6 @@ class _TargetStatsSectionState extends State<TargetStatsSection> {
   final ScrollController _calendarScrollController = ScrollController();
   final ScrollController _frequencyScrollController = ScrollController();
 
-  // 365 天循环计算结果的缓存：依赖目标数据（revision 递增时失效），
-  // 避免每次 build/notify 都重跑遍历
-  int _statsRevision = -1;
-  DateTime? _cachedToday;
-  String? _cachedTargetId;
-  DateTime? _cachedLatestMonth;
-  List<_StreakData>? _cachedStreaks;
-  Map<int, int>? _cachedWeekdayStats;
-
-  /// 频率图矩阵：weekday → 最近 12 个月的完成次数（与 _cachedWeekdayStats 同步失效）
-  Map<int, List<int>>? _cachedFrequencyMatrix;
-
-  bool get _statsStale =>
-      _cachedToday != TargetProgressCalculator.day(DateTime.now()) ||
-      _cachedTargetId != widget.target.id ||
-      provider.targetStatsRevision != _statsRevision;
-
-  /// 数据变化时重算全部 365 天统计，否则复用缓存
-  void _maybeRefreshStats() {
-    if (!_statsStale) return;
-    _cachedToday = TargetProgressCalculator.day(DateTime.now());
-    _statsRevision = provider.targetStatsRevision;
-    _cachedTargetId = widget.target.id;
-    _cachedLatestMonth = _computeLatestRecordMonth();
-    _cachedStreaks = _computeStreaks();
-    _cachedWeekdayStats = _computeWeekdayStats();
-    _cachedFrequencyMatrix = _computeFrequencyMatrix();
-  }
-
   @override
   void initState() {
     super.initState();
@@ -154,11 +125,6 @@ class _TargetStatsSectionState extends State<TargetStatsSection> {
 
   String _dateKey(DateTime date) =>
       "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
-
-  bool _isTargetCompletedOnDate(Target target, DateTime date) {
-    final progress = provider.getTargetDayProgress(target, date);
-    return progress.recordOnly ? progress.hasRecords : progress.isAchieved;
-  }
 
   double _getTargetCountOnDate(Target target, DateTime date) =>
       provider.getTargetValueOnDate(target, date);
@@ -524,19 +490,6 @@ class _TargetStatsSectionState extends State<TargetStatsSection> {
 
   // --- 日历热力图 ---
 
-  DateTime? _computeLatestRecordMonth() {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-
-    for (int i = 0; i < 365; i++) {
-      final date = today.subtract(Duration(days: i));
-      if (provider.getTargetDayProgress(target, date).hasRecords) {
-        return DateTime(date.year, date.month, 1);
-      }
-    }
-    return null;
-  }
-
   Widget _buildCalendarHeatmap(BuildContext context, ColorScheme colorScheme) {
     final now = DateTime.now();
     final startMonth = DateTime(now.year, now.month - 5, 1);
@@ -659,7 +612,7 @@ class _TargetStatsSectionState extends State<TargetStatsSection> {
   // --- 连续记录 ---
 
   Widget _buildStreakSection(ColorScheme colorScheme) {
-    final streaks = _calculateStreaks();
+    final streaks = provider.getTargetActivityStats(target).streaks;
 
     return Card(
       child: Padding(
@@ -757,113 +710,15 @@ class _TargetStatsSectionState extends State<TargetStatsSection> {
     );
   }
 
-  List<_StreakData> _calculateStreaks() {
-    _maybeRefreshStats();
-    return _cachedStreaks!;
-  }
-
-  List<_StreakData> _computeStreaks() {
-    final now = DateTime.now();
-    final completionDates = <DateTime>{};
-
-    for (int i = 0; i < 365; i++) {
-      final date = DateTime(now.year, now.month, now.day - i);
-      if (_isTargetCompletedOnDate(target, date)) {
-        completionDates.add(date);
-      }
-    }
-
-    if (completionDates.isEmpty) return [];
-
-    final sortedDates = completionDates.toList()
-      ..sort((a, b) => a.compareTo(b));
-    final streaks = <_StreakData>[];
-
-    var streakStart = sortedDates[0];
-    var streakEnd = sortedDates[0];
-    var streakDays = 1;
-
-    for (int i = 1; i < sortedDates.length; i++) {
-      if (sortedDates[i] == TargetProgressCalculator.nextDay(streakEnd)) {
-        streakEnd = sortedDates[i];
-        streakDays++;
-      } else {
-        if (streakDays > 1) {
-          streaks.add(_StreakData(
-            startDate: streakStart,
-            endDate: streakEnd,
-            days: streakDays,
-          ));
-        }
-        streakStart = sortedDates[i];
-        streakEnd = sortedDates[i];
-        streakDays = 1;
-      }
-    }
-
-    if (streakDays > 1) {
-      streaks.add(_StreakData(
-        startDate: streakStart,
-        endDate: streakEnd,
-        days: streakDays,
-      ));
-    }
-
-    streaks.sort((a, b) => b.days.compareTo(a.days));
-    return streaks;
-  }
-
   // --- 频率气泡图 ---
 
-  Map<int, int> _computeWeekdayStats() {
-    final now = DateTime.now();
-    final weekdayStats = <int, int>{1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0};
-
-    for (int i = 0; i < 365; i++) {
-      final date = DateTime(now.year, now.month, now.day - i);
-      if (_isTargetCompletedOnDate(target, date)) {
-        weekdayStats[date.weekday] = (weekdayStats[date.weekday] ?? 0) + 1;
-      }
-    }
-    return weekdayStats;
-  }
-
-  /// 频率图数据：行 = 有记录的那几个星期几，列 = 最近 12 个月。
-  ///
-  /// 原先在 build 里现算（7 星期 × 12 月 × 逐日），随 build/滚动反复重跑；
-  /// 现在与其它 365 天统计一起缓存，仅在 revision 变化时重算。
-  Map<int, List<int>> _computeFrequencyMatrix() {
-    final weekdayStats = _cachedWeekdayStats ?? const <int, int>{};
-    final now = DateTime.now();
-    final endMonth = _cachedLatestMonth ?? DateTime(now.year, now.month, 1);
-    final matrix = <int, List<int>>{};
-    for (final weekday in weekdayStats.keys) {
-      final row = <int>[];
-      for (var monthIndex = 0; monthIndex < 12; monthIndex++) {
-        final offset = 11 - monthIndex;
-        final month = DateTime(endMonth.year, endMonth.month - offset, 1);
-        final monthEnd =
-            DateTime(endMonth.year, endMonth.month - offset + 1, 0);
-        var count = 0;
-        for (var d = month;
-            !d.isAfter(monthEnd);
-            d = TargetProgressCalculator.nextDay(d)) {
-          if (d.weekday != weekday) continue;
-          if (_isTargetCompletedOnDate(target, d)) count++;
-        }
-        row.add(count);
-      }
-      matrix[weekday] = row;
-    }
-    return matrix;
-  }
-
   Widget _buildFrequencyChart(ColorScheme colorScheme) {
-    _maybeRefreshStats();
     final now = DateTime.now();
+    final stats = provider.getTargetActivityStats(target);
     // 以最新记录月为 12 个月窗口终点；无记录时用当前月
-    final endMonth = _cachedLatestMonth ?? DateTime(now.year, now.month, 1);
-    final frequencyMatrix = _cachedFrequencyMatrix!;
+    final endMonth =
+        stats.latestRecordMonth ?? DateTime(now.year, now.month, 1);
+    final frequencyMatrix = stats.monthlyWeekdayCounts;
 
     final dayNames = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
@@ -974,14 +829,4 @@ class _TargetStatsSectionState extends State<TargetStatsSection> {
   }
 }
 
-class _StreakData {
-  final DateTime startDate;
-  final DateTime endDate;
-  final int days;
 
-  const _StreakData({
-    required this.startDate,
-    required this.endDate,
-    required this.days,
-  });
-}

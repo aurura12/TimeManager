@@ -174,4 +174,103 @@ void main() {
     expect(service.valueOnDate(_target(), date), closeTo(10 / 60, 1e-9));
     expect(reads, 2);
   });
+
+  group('活动统计', () {
+    final goal = _target(durationHours: 0.1);
+
+    String keyOf(DateTime date) =>
+        '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+    Map<String, List<TimeSlot>> completedOn(List<DateTime> dates) => {
+          for (final date in dates) keyOf(date): [_slot(7, 0)],
+        };
+
+    test('连续完成日合并成区间，单日不算，按天数倒序', () {
+      final days = completedOn([
+        DateTime(2026, 12, 1),
+        DateTime(2026, 12, 2),
+        DateTime(2026, 12, 3),
+        DateTime(2026, 12, 6),
+        DateTime(2026, 12, 7),
+        DateTime(2026, 11, 20),
+      ]);
+      final stats =
+          serviceFor(days).activityStats(goal, now: DateTime(2026, 12, 8));
+
+      expect(stats.streaks.map((s) => s.days).toList(), [3, 2]);
+      expect(stats.streaks.first.startDate, DateTime(2026, 12, 1));
+      expect(stats.streaks.first.endDate, DateTime(2026, 12, 3));
+    });
+
+    test('星期分布覆盖 7 天，最新记录月取最近有记录的月份', () {
+      final days = completedOn([
+        DateTime(2026, 12, 1),
+        DateTime(2026, 12, 7),
+        DateTime(2026, 11, 30),
+      ]);
+      final stats =
+          serviceFor(days).activityStats(goal, now: DateTime(2026, 12, 8));
+
+      expect(stats.weekdayCounts.keys.toList()..sort(), [1, 2, 3, 4, 5, 6, 7]);
+      expect(stats.weekdayCounts[DateTime.monday], 2);
+      expect(stats.weekdayCounts[DateTime.tuesday], 1);
+      expect(stats.latestRecordMonth, DateTime(2026, 12, 1));
+    });
+
+    test('频率矩阵按 12 个月 × 7 星期给出每月完成次数', () {
+      final days = completedOn([
+        DateTime(2026, 12, 7),
+        DateTime(2026, 11, 30),
+      ]);
+      final stats =
+          serviceFor(days).activityStats(goal, now: DateTime(2026, 12, 8));
+
+      expect(stats.monthlyWeekdayCounts.length, 7);
+      for (final row in stats.monthlyWeekdayCounts.values) {
+        expect(row.length, 12);
+      }
+      // 最新月（索引 11）与上月（索引 10）各有一个周一
+      expect(stats.monthlyWeekdayCounts[DateTime.monday]![11], 1);
+      expect(stats.monthlyWeekdayCounts[DateTime.monday]![10], 1);
+      expect(stats.monthlyWeekdayCounts[DateTime.tuesday]![11], 0);
+    });
+
+    test('自定义窗口与月份数只影响统计范围', () {
+      final stats = serviceFor(completedOn([DateTime(2026, 12, 7)])).activityStats(
+        goal,
+        now: DateTime(2026, 12, 8),
+        windowDays: 7,
+        months: 3,
+      );
+
+      expect(
+        stats.monthlyWeekdayCounts.values.every((row) => row.length == 3),
+        isTrue,
+      );
+    });
+
+    test('同一天内复用汇总结果，数据失效后重算', () {
+      var reads = 0;
+      final days = completedOn([DateTime(2026, 12, 7)]);
+      final service = TargetStatsService(
+        slotsOnDate: (key) {
+          reads++;
+          return days[key] ?? const <TimeSlot>[];
+        },
+        recordedDateKeys: () => days.keys,
+        slotMatchesTarget: (slot, target) => slot.recorded,
+      );
+
+      final first = service.activityStats(goal, now: DateTime(2026, 12, 8));
+      final readsAfterFirst = reads;
+      final second = service.activityStats(goal, now: DateTime(2026, 12, 8));
+      expect(identical(first, second), isTrue);
+      expect(reads, readsAfterFirst);
+
+      service.invalidate();
+      final third = service.activityStats(goal, now: DateTime(2026, 12, 8));
+      expect(identical(third, first), isFalse);
+      expect(reads, greaterThan(readsAfterFirst));
+    });
+  });
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show Listenable;
 
 import '../models/target.dart';
+import '../models/target_activity_stats.dart';
 import '../models/target_progress.dart';
 
 /// 目标统计卡片需要的最小读取视图。
@@ -11,9 +12,6 @@ import '../models/target_progress.dart';
 ///
 /// 由 TimeProvider 实现，卡片通过构造参数拿到它；调用方按需传入具体实例。
 abstract interface class TargetStatsQuery implements Listenable {
-  /// 统计缓存版本号：目标相关数据变化时递增，用于判断本地计算结果是否失效。
-  int get targetStatsRevision;
-
   /// 按 id 取当前目标；已删除时返回 null。
   Target? targetById(String id);
 
@@ -40,4 +38,9 @@ abstract interface class TargetStatsQuery implements Listenable {
 
   /// 目标累计达标天数。
   int getTargetPersistenceDays(Target target);
+
+  /// 最近一年（默认 365 天）的连续区间、星期分布与月度频率矩阵。
+  ///
+  /// 三项结果来自同一批逐日判定，界面不应自己再遍历一年。
+  TargetActivityStats getTargetActivityStats(Target target, {DateTime? now});
 }

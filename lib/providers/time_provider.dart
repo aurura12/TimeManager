@@ -10,6 +10,7 @@ import '../models/feishu_calendar_models.dart';
 import '../services/feishu_calendar_sync_service.dart';
 import 'dart:async';
 import '../models/target.dart';
+import '../models/target_activity_stats.dart';
 import '../models/target_state.dart';
 import '../models/target_progress.dart';
 import '../models/time_point_status.dart';
@@ -1047,9 +1048,6 @@ class TimeProvider
   // --- 目标统计 / 统计 / 搜索 ---
   late final StatisticsController _stats;
 
-  @override
-  int get targetStatsRevision => _stats.targetStatsRevision;
-
   /// 同步过程对外的状态与进度播报。
   late final ScheduleSyncReporter _reporter;
 
@@ -1934,6 +1932,10 @@ class TimeProvider
   @override
   int getTargetPersistenceDays(Target target) =>
       _stats.getTargetPersistenceDays(target);
+
+  @override
+  TargetActivityStats getTargetActivityStats(Target target, {DateTime? now}) =>
+      _stats.getTargetActivityStats(target, now: now);
 
   @override
   Map<String, List<String>> getTargetHistory(Target target) =>

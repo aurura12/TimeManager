@@ -3,6 +3,7 @@ import '../../models/daily_statistics.dart';
 import '../../models/event_history_item.dart';
 import '../../models/search_result.dart';
 import '../../models/target.dart';
+import '../../models/target_activity_stats.dart';
 import '../../models/target_progress.dart';
 import '../../models/time_point_status.dart';
 import '../../models/time_slot.dart';
@@ -69,8 +70,6 @@ class StatisticsController {
   late final ScheduleStatisticsService _statistics;
   late final EventHistoryService _eventHistory;
 
-  int get targetStatsRevision => _targetStats.revision;
-
   /// 时长以小时计，次数按连续的匹配时间块计；缓存随日期编辑失效。
   double getTargetValueOnDate(Target target, DateTime date) =>
       _targetStats.valueOnDate(target, date);
@@ -99,6 +98,10 @@ class StatisticsController {
 
   int getTargetPersistenceDays(Target target) =>
       _targetStats.persistenceDays(target);
+
+  /// 连续区间、星期分布与月度频率矩阵：同一批逐日判定的汇总结果。
+  TargetActivityStats getTargetActivityStats(Target target, {DateTime? now}) =>
+      _targetStats.activityStats(target, now: now);
 
   /// 目标的历史记录，合并连续时间块。
   Map<String, List<String>> getTargetHistory(Target target) =>

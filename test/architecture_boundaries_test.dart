@@ -793,4 +793,20 @@ void main() {
     expect(screen, contains('_session.switchTo'));
   });
 
+  test('目标 365 天活动统计只在 service 层计算', () {
+    final widget =
+        File('lib/widgets/target_stats_section.dart').readAsStringSync();
+    expect(
+      widget,
+      isNot(contains('i < 365')),
+      reason: '连续区间、星期分布与频率矩阵应由 TargetStatsService 一次算完，'
+          '界面只负责渲染',
+    );
+    expect(widget, contains('getTargetActivityStats'));
+
+    final service =
+        File('lib/services/target_stats_service.dart').readAsStringSync();
+    expect(service, contains('TargetActivityStats activityStats'));
+  });
+
 }
