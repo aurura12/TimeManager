@@ -339,7 +339,7 @@ void main() {
         find.byKey(ValueKey('category-tile-${provider.categories[1].id}'));
     expect(tester.getTopLeft(first).dy, tester.getTopLeft(second).dy);
     expect(tester.getTopLeft(first).dx, lessThan(tester.getTopLeft(second).dx));
-    provider.setCategoryExpandState(_category(provider, '学习').id, true);
+    provider.categoryActions.setCategoryExpandState(_category(provider, '学习').id, true);
     await tester.pump();
     // 桌面分类网格必须自带滚动视图：展开分组撑高后才能上下滚动。
     // 回归点：ReorderableWrap 一旦同时传 controller 与
@@ -491,7 +491,7 @@ void main() {
 
   testWidgets('没有选中时间时，点击子事件只进入刷子模式', (tester) async {
     final provider = await _pumpHome(tester);
-    provider.setCategoryExpandState(_category(provider, '学习').id, true);
+    provider.categoryActions.setCategoryExpandState(_category(provider, '学习').id, true);
     await tester.pump();
     final revision = provider.slotsRevision;
 
@@ -537,7 +537,7 @@ void main() {
 
   testWidgets('点击一个格子后正确写入子事件', (tester) async {
     final provider = await _pumpHome(tester);
-    provider.setCategoryExpandState(_category(provider, '学习').id, true);
+    provider.categoryActions.setCategoryExpandState(_category(provider, '学习').id, true);
     await tester.pump();
     await _tapCategory(tester, '阅读');
     final geometry = _gridGeometry(tester, provider, _todayColumn);

@@ -68,7 +68,7 @@ void main() {
   test('归档后从首页列表消失，恢复后回到未归档区末尾', () async {
     final provider = await providerWith([study, exam]);
 
-    expect(provider.setCategoryArchived(exam.id, true), isTrue);
+    expect(provider.categoryActions.setCategoryArchived(exam.id, true), isTrue);
     expect(provider.activeCategories.map((category) => category.id),
         isNot(contains(exam.id)));
     expect(provider.archivedCategories.map((category) => category.id),
@@ -76,7 +76,7 @@ void main() {
     // 归档项固定在完整列表末尾，首页才能直接复用下标。
     expect(provider.categories.last.id, exam.id);
 
-    expect(provider.setCategoryArchived(exam.id, false), isTrue);
+    expect(provider.categoryActions.setCategoryArchived(exam.id, false), isTrue);
     expect(provider.activeCategories.map((category) => category.id),
         contains(exam.id));
     expect(provider.archivedCategories, isEmpty);
@@ -86,7 +86,7 @@ void main() {
   test('归档事件的历史仍按原事件统计，不落进临时', () async {
     final provider = await providerWith([study, exam]);
     provider.assignCategoryToSlots({0, 1, 2}, exam);
-    provider.setCategoryArchived(exam.id, true);
+    provider.categoryActions.setCategoryArchived(exam.id, true);
 
     final now = DateTime.now();
     final stats = provider.getStatisticsWithTemporaryGrouped(
@@ -103,7 +103,7 @@ void main() {
     final temporary = provider.categories.firstWhere(
         (category) => category.name == TimeProvider.temporaryCategoryName);
 
-    expect(provider.setCategoryArchived(temporary.id, true), isFalse);
+    expect(provider.categoryActions.setCategoryArchived(temporary.id, true), isFalse);
     expect(
       provider.activeCategories.any((category) => category.id == temporary.id),
       isTrue,
@@ -112,7 +112,7 @@ void main() {
 
   test('新事件插在归档项之前', () async {
     final provider = await providerWith([study, exam]);
-    provider.setCategoryArchived(exam.id, true);
+    provider.categoryActions.setCategoryArchived(exam.id, true);
 
     final added = Category(
       id: 'new',
@@ -128,10 +128,10 @@ void main() {
 
   test('排序不会把未归档事件挪进归档区', () async {
     final provider = await providerWith([study, exam]);
-    provider.setCategoryArchived(exam.id, true);
+    provider.categoryActions.setCategoryArchived(exam.id, true);
 
     // 未归档前缀是「学习 + 临时」，任何排序都不应把归档项挪走。
-    provider.reorderCategories(0, 99);
+    provider.categoryActions.reorderCategories(0, 99);
     expect(
       provider.activeCategories.map((category) => category.id),
       contains(study.id),

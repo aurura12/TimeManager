@@ -508,7 +508,7 @@ void _assembleTimeProvider(TimeProvider self) {
         self._dismissCalendarImportAt(index, date: date),
     isGoogleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
     pullGoogleCalendarForCurrentDate: self.pullGoogleCalendarForCurrentDate,
-    resolveCategoryIdForLabel: self.resolveCategoryIdForLabel,
+    resolveCategoryIdForLabel: self._category.resolveCategoryIdForLabel,
   );
   self._edit = ScheduleEditController(state: self._domain, effects: self._editEffects);
   self._category.addListener(self.notifyListeners);

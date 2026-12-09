@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
+import '../../contracts/category_actions.dart';
 import '../../models/category.dart';
 import '../../models/category_state.dart';
 import '../../models/category_labels.dart';
@@ -14,7 +15,7 @@ import 'domain_views.dart';
 ///
 /// 只读写 [CategoryStateView] 里的分类状态；跨域查询与副作用（标脏、待同步、
 /// 落盘、改名传播）全部经 [ScheduleDomainEffects]，不直接碰别的域。
-class CategoryController extends ChangeNotifier {
+class CategoryController extends ChangeNotifier implements CategoryActions {
   CategoryController({required this.state, required this.effects});
 
   final CategoryStateView state;
@@ -31,6 +32,7 @@ class CategoryController extends ChangeNotifier {
   String? categoryValidationError(Category category, {int? editingIndex}) =>
       state.category.validate(category, editingIndex: editingIndex);
 
+  @override
   CategoryMutationResult addCategoryWithResult(Category category) {
     if (!effects.allowMutation()) {
       return CategoryMutationResult.blocked(
@@ -100,6 +102,7 @@ class CategoryController extends ChangeNotifier {
     _notify();
   }
 
+  @override
   void reorderCategories(int oldIndex, int newIndex) {
     if (!effects.allowMutation()) return;
     // 只允许在未归档前缀内换位；归档区固定排在末尾，不参与排序。
@@ -116,6 +119,7 @@ class CategoryController extends ChangeNotifier {
   }
 
   /// 归档/恢复一个父事件；不写删除墓碑、不联动目标。
+  @override
   bool setCategoryArchived(String categoryId, bool archived) {
     if (!effects.allowMutation()) return false;
     final index =
@@ -141,6 +145,7 @@ class CategoryController extends ChangeNotifier {
   bool getCategoryExpandState(String categoryId) =>
       state.category.expandState(categoryId);
 
+  @override
   void setCategoryExpandState(String categoryId, bool isExpanded) {
     if (!effects.allowMutation()) return;
     state.category.setExpandState(categoryId, isExpanded);
@@ -158,6 +163,7 @@ class CategoryController extends ChangeNotifier {
   }
 
   /// 根据显示名称解析所属分类 ID（主分类名或子分类名）。
+  @override
   String? resolveCategoryIdForLabel(String label) =>
       labelToCategoryIdMap()[label];
 
@@ -302,6 +308,7 @@ class CategoryController extends ChangeNotifier {
   }
 
   /// 返回分类编辑的明确结果。
+  @override
   CategoryMutationResult updateCategoryWithResult(
     int index,
     Category newCategory, {
@@ -447,6 +454,7 @@ class CategoryController extends ChangeNotifier {
       updateCategoryWithResult(index, newCategory).isSuccess;
 
   /// 删除分类并返回撤销快照：被阻塞、索引无效或保留分类时返回 null。
+  @override
   DeletedCategorySnapshot? deleteCategory(int index) {
     if (!effects.allowMutation()) return null;
     if (index < 0 || index >= state.category.categories.length) return null;
@@ -505,6 +513,7 @@ class CategoryController extends ChangeNotifier {
   /// 恢复刚删除的分类及其级联删除的目标（提示条撤销专用）。
   ///
   /// 同 id 分类已被重建时拒绝，返回 false 表示撤销已失效。
+  @override
   bool undoDeleteCategory(DeletedCategorySnapshot snapshot) {
     if (!effects.allowMutation()) return false;
     final category = snapshot.category;
@@ -536,6 +545,7 @@ class CategoryController extends ChangeNotifier {
   }
 
   /// 把子事件从一个父事件移到另一个父事件。
+  @override
   void moveSubCategory(
     String fromCategoryId,
     String toCategoryId,

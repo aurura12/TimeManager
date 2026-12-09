@@ -69,9 +69,6 @@ import 'schedule_sync_state_checker.dart';
 import 'gitee_schedule_overwrite_coordinator.dart';
 import 'remote_view_cache.dart';
 import 'remote_view_toggle_coordinator.dart';
-import '../models/category_mutation_result.dart';
-import '../models/deleted_snapshots.dart';
-
 export '../models/category_mutation_result.dart';
 export '../models/deleted_snapshots.dart';
 
@@ -353,7 +350,6 @@ class TimeProvider
         EventHistoryQuery,
         ShellStatusView,
         ScheduleActions,
-        CategoryActions,
         SyncActions,
         IdentityActions {
   /// Upper bounds for user-selected backup files and decoded collections.
@@ -935,9 +931,16 @@ class TimeProvider
   bool getCategoryExpandState(String categoryId) =>
       _category.getCategoryExpandState(categoryId);
 
+  // 展开态与排序同时属于读视图 CategorySidebarView 与写入面 CategoryActions；
+  // 门面保留这两条转发，读分类树的组件不必为了收起/拖拽去拿写接口。
   @override
   void setCategoryExpandState(String categoryId, bool isExpanded) =>
       _category.setCategoryExpandState(categoryId, isExpanded);
+
+  @override
+  void reorderCategories(int oldIndex, int newIndex) =>
+      _category.reorderCategories(oldIndex, newIndex);
+
 
   // 存储模型对象 Map
   /// 每日槽位存储；生成、编解码都在 store 里，本类只管何时读写它。
@@ -1596,28 +1599,12 @@ class TimeProvider
   }) =>
       _category.categoryValidationError(category, editingIndex: editingIndex);
 
-  /// 返回分类新增的明确结果。
-  @override
-  CategoryMutationResult addCategoryWithResult(Category category) =>
-      _category.addCategoryWithResult(category);
+  /// 分类写入面已由 [CategoryController] 直接实现契约；门面只把它交给组合根。
+  CategoryActions get categoryActions => _category;
 
-  /// 兼容旧调用方；新代码请使用 [addCategoryWithResult]。
+  /// 兼容旧调用方；新代码请使用 CategoryActions.addCategoryWithResult。
   bool addCategory(Category category) => _category.addCategory(category);
 
-  /// 返回分类编辑的明确结果。
-  @override
-  CategoryMutationResult updateCategoryWithResult(
-    int index,
-    Category newCategory, {
-    Map<String, String> subCategoryRenames = const {},
-    Category? expectedCategory,
-  }) =>
-      _category.updateCategoryWithResult(
-        index,
-        newCategory,
-        subCategoryRenames: subCategoryRenames,
-        expectedCategory: expectedCategory,
-      );
 
   /// 兼容旧调用方；新代码请使用 [updateCategoryWithResult]。
   bool updateCategory(int index, Category newCategory) =>
@@ -1653,10 +1640,6 @@ class TimeProvider
     return slot.label == target.name;
   }
 
-  /// 根据显示名称解析所属分类 ID（主分类名或子分类名）
-  @override
-  String? resolveCategoryIdForLabel(String label) =>
-      _category.resolveCategoryIdForLabel(label);
 
   Map<String, String> _labelToCategoryIdMap() =>
       _category.labelToCategoryIdMap();
@@ -1752,37 +1735,6 @@ class TimeProvider
 
   Future<void> _loadData() => _persistence.load();
 
-  /// 移动子分类到另一个分类
-  @override
-  void moveSubCategory(
-    String fromCategoryId,
-    String toCategoryId,
-    String subName,
-  ) =>
-      _category.moveSubCategory(fromCategoryId, toCategoryId, subName);
-
-  @override
-  void reorderCategories(int oldIndex, int newIndex) =>
-      _category.reorderCategories(oldIndex, newIndex);
-
-  /// 归档/恢复一个父事件。
-  ///
-  /// 归档只改分类标记：子事件跟随父事件一起从首页收起，但分类仍留在
-  /// [_categories] 里参与归属解析和统计，所以历史记录不会落进「临时」。
-  /// 不写删除墓碑、不删删除关系、不联动打卡目标。
-  @override
-  bool setCategoryArchived(String categoryId, bool archived) =>
-      _category.setCategoryArchived(categoryId, archived);
-
-  /// 删除分类并返回撤销快照：被阻塞、索引无效或保留分类时返回 null。
-  @override
-  DeletedCategorySnapshot? deleteCategory(int index) =>
-      _category.deleteCategory(index);
-
-  /// 恢复刚删除的分类及其级联删除的目标（提示条撤销专用）。
-  @override
-  bool undoDeleteCategory(DeletedCategorySnapshot snapshot) =>
-      _category.undoDeleteCategory(snapshot);
 
   /// 目标写入面已由 [TargetController] 直接实现契约；门面只把它交给组合根。
   TargetActions get targetActions => _target;

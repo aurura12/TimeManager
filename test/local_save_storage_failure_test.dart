@@ -252,7 +252,7 @@ Future<void> _pumpMainScreen(WidgetTester tester, TimeProvider provider) async {
         ListenableProvider<TargetStatsQuery>.value(value: provider),
         ListenableProvider<CategorySidebarView>.value(value: provider),
         InheritedProvider<ScheduleActions>.value(value: provider),
-        InheritedProvider<CategoryActions>.value(value: provider),
+        InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
         InheritedProvider<TargetActions>.value(value: provider.targetActions),
         InheritedProvider<SyncActions>.value(value: provider),

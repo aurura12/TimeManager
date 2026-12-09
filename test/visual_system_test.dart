@@ -1059,7 +1059,7 @@ void main() {
             ListenableProvider<TargetStatsQuery>(create: (c) => c.read<TimeProvider>()),
             ListenableProvider<CategorySidebarView>(create: (c) => c.read<TimeProvider>()),
             InheritedProvider<ScheduleActions>(create: (c) => c.read<TimeProvider>()),
-            InheritedProvider<CategoryActions>(create: (c) => c.read<TimeProvider>()),
+            InheritedProvider<CategoryActions>(create: (c) => c.read<TimeProvider>().categoryActions),
             InheritedProvider<TemplateActions>(create: (c) => c.read<TimeProvider>().templateActions),
             InheritedProvider<TargetActions>(create: (c) => c.read<TimeProvider>().targetActions),
             InheritedProvider<SyncActions>(create: (c) => c.read<TimeProvider>()),

@@ -729,7 +729,7 @@ void main() {
       date: DateTime(2099, 1, 1),
     );
     provider.addCategory(Category(name: '初始化前分类', color: Colors.blue));
-    provider.setCategoryExpandState('initialization', false);
+    provider.categoryActions.setCategoryExpandState('initialization', false);
     final import = provider.backupActions.importBackupJson(
       jsonEncode({
         'version': 1,
@@ -804,7 +804,7 @@ void main() {
     );
     provider.removeEventFromSlot(0, date: DateTime(2099, 2, 1));
     provider.addCategory(Category(name: '失败后分类', color: Colors.orange));
-    provider.setCategoryExpandState('failed', false);
+    provider.categoryActions.setCategoryExpandState('failed', false);
     provider.targetActions.addTarget(Target(
       id: 'failed-target',
       name: '失败后目标',
@@ -2345,7 +2345,7 @@ void main() {
           ListenableProvider<TargetStatsQuery>.value(value: provider),
           ListenableProvider<CategorySidebarView>.value(value: provider),
           InheritedProvider<ScheduleActions>.value(value: provider),
-          InheritedProvider<CategoryActions>.value(value: provider),
+          InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
           InheritedProvider<SyncActions>.value(value: provider),
@@ -2408,7 +2408,7 @@ void main() {
           ListenableProvider<TargetStatsQuery>.value(value: provider),
           ListenableProvider<CategorySidebarView>.value(value: provider),
           InheritedProvider<ScheduleActions>.value(value: provider),
-          InheritedProvider<CategoryActions>.value(value: provider),
+          InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
           InheritedProvider<SyncActions>.value(value: provider),

@@ -121,7 +121,7 @@ void main() {
   test('调整子事件顺序不会修改历史记录、目标和模板', () async {
     final provider = await createProvider();
     final index = provider.categories.indexWhere((item) => item.id == study.id);
-    final result = provider.updateCategoryWithResult(
+    final result = provider.categoryActions.updateCategoryWithResult(
       index,
       study.copyWith(subCategories: ['英语', '阅读']),
     );
@@ -160,7 +160,7 @@ void main() {
     final today = provider.currentDate;
     final yesterday = DateTime(today.year, today.month, today.day - 1);
     final index = provider.categories.indexWhere((item) => item.id == study.id);
-    final result = provider.updateCategoryWithResult(
+    final result = provider.categoryActions.updateCategoryWithResult(
       index,
       study.copyWith(subCategories: ['英语', '读书']),
       subCategoryRenames: {'阅读': '读书'},
@@ -190,7 +190,7 @@ void main() {
     final provider = await createProvider();
     final oldVersion = provider.slots[0].modifiedAt!.millisecondsSinceEpoch;
     final index = provider.categories.indexWhere((item) => item.id == study.id);
-    final result = provider.updateCategoryWithResult(
+    final result = provider.categoryActions.updateCategoryWithResult(
       index,
       study.copyWith(subCategories: ['读书', '英语']),
       subCategoryRenames: {'阅读': '读书'},
@@ -222,7 +222,7 @@ void main() {
   test('显式交换两个名称时按原始名称同时映射，不发生链式合并', () async {
     final provider = await createProvider();
     final index = provider.categories.indexWhere((item) => item.id == study.id);
-    final result = provider.updateCategoryWithResult(
+    final result = provider.categoryActions.updateCategoryWithResult(
       index,
       study.copyWith(subCategories: ['英语', '阅读']),
       subCategoryRenames: {'阅读': '英语', '英语': '阅读'},
@@ -238,7 +238,7 @@ void main() {
     final provider = await createProvider();
     provider.assignCategoryToSlots({5}, study, subLabel: '英语');
     final index = provider.categories.indexWhere((item) => item.id == study.id);
-    final result = provider.updateCategoryWithResult(
+    final result = provider.categoryActions.updateCategoryWithResult(
       index,
       study.copyWith(subCategories: ['读书', '英语']),
       subCategoryRenames: {'阅读': '读书'},
@@ -254,12 +254,12 @@ void main() {
     final index = provider.categories.indexWhere((item) => item.id == study.id);
     final stale = study.copyWith(updatedAt: 999);
     expect(
-        provider
+        provider.categoryActions
             .updateCategoryWithResult(index, study, expectedCategory: stale)
             .isSuccess,
         isFalse);
     expect(
-        provider.updateCategoryWithResult(index, study,
+        provider.categoryActions.updateCategoryWithResult(index, study,
             subCategoryRenames: {'不存在': '阅读'}).isSuccess,
         isFalse);
     expect(
@@ -269,9 +269,9 @@ void main() {
   test('没有父 ID 的同名旧记录不猜测归属，改名时安全拒绝', () async {
     final provider = await createProvider(includeAmbiguousLegacy: true);
     expect(provider.slots[3].categoryId, isNull);
-    expect(provider.resolveCategoryIdForLabel('阅读'), isNull);
+    expect(provider.categoryActions.resolveCategoryIdForLabel('阅读'), isNull);
     final index = provider.categories.indexWhere((item) => item.id == study.id);
-    final result = provider.updateCategoryWithResult(
+    final result = provider.categoryActions.updateCategoryWithResult(
       index,
       study.copyWith(subCategories: ['读书', '英语']),
       subCategoryRenames: {'阅读': '读书'},
@@ -294,7 +294,7 @@ void main() {
     expect(stats['工作'], closeTo(1 / 6, 1e-9));
     expect(stats['已删除'], closeTo(1 / 6, 1e-9));
     expect(stats['临时'], closeTo(1 / 6, 1e-9));
-    expect(provider.resolveCategoryIdForLabel('阅读'), isNull);
+    expect(provider.categoryActions.resolveCategoryIdForLabel('阅读'), isNull);
     expect(await provider.retryLocalSave(), isTrue);
     final restored = await createProvider(useSavedPreferences: true);
     expect(restored.slots[3].categoryId, isNull);
@@ -311,7 +311,7 @@ void main() {
         provider.updateCategory(index, study.copyWith(subCategories: ['阅读'])),
         isTrue);
     final current = provider.categories[index];
-    final result = provider.updateCategoryWithResult(
+    final result = provider.categoryActions.updateCategoryWithResult(
       index,
       current.copyWith(subCategories: ['英语']),
       subCategoryRenames: {'阅读': '英语'},

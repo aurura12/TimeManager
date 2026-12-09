@@ -165,7 +165,7 @@ void main() {
     addTearDown(provider.dispose);
     final originalNames =
         provider.categories.map((category) => category.name).toList();
-    provider.reorderCategories(0, 2);
+    provider.categoryActions.reorderCategories(0, 2);
 
     expect(
       provider.categories.map((category) => category.name),

@@ -217,7 +217,7 @@ void main() {
         .assignCategoryToSlots({1}, project, subLabel: '开发', date: yesterday);
 
     final index = provider.categories.indexWhere((cat) => cat.name == '项目');
-    provider.deleteCategory(index);
+    provider.categoryActions.deleteCategory(index);
 
     final stats = provider.getParentStatistics(yesterday, yesterday);
     expect(stats[TimeProvider.deletedCategoryName], closeTo(1 / 3, 1e-9));
@@ -293,7 +293,7 @@ void main() {
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
     provider.assignCategoryToSlots({0}, project, date: yesterday);
     provider.assignCategoryToSlots({1}, work, date: yesterday);
-    provider.deleteCategory(
+    provider.categoryActions.deleteCategory(
         provider.categories.indexWhere((cat) => cat.name == '项目'));
 
     final grouped =

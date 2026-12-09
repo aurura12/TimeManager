@@ -303,7 +303,7 @@ void main() {
     store.slotWriteGate = gate;
     provider.assignCategoryToSlots({49}, _focus, subLabel: '第一笔');
     // 这个需要直接落盘的设置同时刷新第一笔编辑，普通编辑仍使用长防抖。
-    provider.setCategoryExpandState('focus', false);
+    provider.categoryActions.setCategoryExpandState('focus', false);
     await _waitUntil(() => store.slotWrites.length == 1);
     provider.assignCategoryToSlots({49}, _focus, subLabel: '保存期间的新编辑');
     store.slotWriteGate = null;
@@ -369,7 +369,7 @@ void main() {
     store.pendingWriteGate = gate;
     final completedBefore = store.completedPendingWrites;
     provider.assignCategoryToSlots({49}, _focus);
-    provider.setCategoryExpandState('focus', false);
+    provider.categoryActions.setCategoryExpandState('focus', false);
     await _waitUntil(() => store.pendingWriteStarted);
     final otherDate = provider.currentDate.subtract(const Duration(days: 365));
     provider.assignCategoryToSlots({49}, _focus, date: otherDate);

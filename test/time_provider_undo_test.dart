@@ -213,10 +213,10 @@ void main() {
         .single
         .deletedAt;
 
-    final snapshot = provider.deleteCategory(
+    final snapshot = provider.categoryActions.deleteCategory(
         provider.categories.indexWhere((c) => c.name == '工作'));
     expect(snapshot, isNotNull);
-    expect(provider.undoDeleteCategory(snapshot!), isTrue);
+    expect(provider.categoryActions.undoDeleteCategory(snapshot!), isTrue);
 
     final relations = provider.deletedEventRelations;
     // 「写文档」之前就已经删掉，撤销分类删除不该让它复活，时间戳也不能被改写。
@@ -299,11 +299,11 @@ void main() {
     expect(provider.targets.map((t) => t.id), ['a', 'b', 'c']);
 
     // 分类删除级联带走的目标同样按原位置恢复。
-    final snapshot = provider.deleteCategory(
+    final snapshot = provider.categoryActions.deleteCategory(
         provider.categories.indexWhere((c) => c.id == category.id));
     expect(snapshot, isNotNull);
     expect(provider.targets, isEmpty);
-    expect(provider.undoDeleteCategory(snapshot!), isTrue);
+    expect(provider.categoryActions.undoDeleteCategory(snapshot!), isTrue);
     expect(provider.targets.map((t) => t.id), ['a', 'b', 'c']);
   });
 
@@ -339,7 +339,7 @@ void main() {
     );
 
     // 删除：分类与级联目标即时消失，历史标签进入「已删除/临时」口径。
-    final snapshot = provider.deleteCategory(workIndex);
+    final snapshot = provider.categoryActions.deleteCategory(workIndex);
     expect(snapshot, isNotNull);
     expect(snapshot!.category.name, '工作');
     expect(snapshot.cascadeDeletedTargets.single.target.id, 'target-1');
@@ -352,7 +352,7 @@ void main() {
 
     // 撤销：分类放回原位置、目标恢复、删除关系清理，
     // 历史标签重新归入恢复的分类。
-    expect(provider.undoDeleteCategory(snapshot), isTrue);
+    expect(provider.categoryActions.undoDeleteCategory(snapshot), isTrue);
     final restored = provider.categories
         .firstWhere((c) => c.name == '工作');
     expect(restored.updatedAt, greaterThan(snapshot.category.updatedAt));
@@ -364,7 +364,7 @@ void main() {
     expect(statsAfterUndo['工作'], closeTo(1 / 6, 1e-9));
 
     // 分类已回到列表时再次撤销失效。
-    expect(provider.undoDeleteCategory(snapshot), isFalse);
+    expect(provider.categoryActions.undoDeleteCategory(snapshot), isFalse);
     expect(provider.categories.where((c) => c.name == '工作').length, 1);
   });
 
