@@ -10,6 +10,8 @@ import 'package:time_manager/screens/sync_center_screen.dart';
 import 'package:time_manager/services/sync_center_service.dart';
 import 'package:time_manager/theme/app_theme.dart';
 
+import 'support/contracts.dart';
+
 SyncCenterOperations _operationsFor(
   SyncCenterOperation Function(SyncModule module) operation, {
   SyncCenterOperation? recoverScheduleOverwrite,
@@ -857,10 +859,10 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(
+      withTestPorts(MaterialApp(
         theme: AppTheme.light(),
         home: SyncCenterScreen(controller: controller),
-      ),
+      )),
     );
     await tester.pumpAndSettle();
 

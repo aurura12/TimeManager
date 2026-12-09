@@ -30,7 +30,7 @@ class TargetSyncDependencies {
 
   factory TargetSyncDependencies.production() {
     return TargetSyncDependencies(
-      loadToken: DiaryLocalStore.loadToken,
+      loadToken: defaultDiaryLocalStore.loadToken,
       pullTargets: TargetGiteeService.pullTargets,
       pushTargets: TargetGiteeService.pushTargets,
     );

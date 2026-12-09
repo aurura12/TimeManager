@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:time_manager/services/diary_local_store.dart';
+
 import 'support/contracts.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:provider/provider.dart';
@@ -1030,6 +1032,9 @@ void main() {
       await tester.pumpWidget(MultiProvider(
         providers: [
           ChangeNotifierProvider(create: (_) => TimeProvider()),
+            Provider<LogSink>.value(value: FakeLogSink()),
+            ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
+            Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
             ListenableProvider<ScheduleQuery>(create: (c) => c.read<TimeProvider>()),
             ListenableProvider<SyncStatusView>(create: (c) => c.read<TimeProvider>()),
             ListenableProvider<SettingsStatusView>(create: (c) => c.read<TimeProvider>()),

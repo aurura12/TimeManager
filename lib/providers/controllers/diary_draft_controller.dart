@@ -48,9 +48,9 @@ class DiaryDraftController extends ChangeNotifier {
   }) async {
     _kind = kind;
     _date = DateTime(date.year, date.month, date.day);
-    final text = await DiaryLocalStore.loadDraftBody(kind, _date);
-    final startedAt = await DiaryLocalStore.loadDraftStartedAt(kind, _date);
-    final pending = await DiaryLocalStore.isDraftPending(kind, _date);
+    final text = await defaultDiaryLocalStore.loadDraftBody(kind, _date);
+    final startedAt = await defaultDiaryLocalStore.loadDraftStartedAt(kind, _date);
+    final pending = await defaultDiaryLocalStore.isDraftPending(kind, _date);
     _replaceTextSilently(text ?? '');
     _startedAt = startedAt;
     return pending;
@@ -64,14 +64,14 @@ class DiaryDraftController extends ChangeNotifier {
 
   /// 落盘当前草稿；失败时置位 [saveFailed] 并通知页面。
   Future<bool> saveNow() async {
-    final bodySaved = await DiaryLocalStore.saveDraftBody(
+    final bodySaved = await defaultDiaryLocalStore.saveDraftBody(
       _kind,
       _date,
       body.text,
     );
     var startedSaved = true;
     if (_startedAt != null) {
-      startedSaved = await DiaryLocalStore.saveDraftStartedAt(
+      startedSaved = await defaultDiaryLocalStore.saveDraftStartedAt(
         _kind,
         _date,
         _startedAt!,
@@ -81,7 +81,7 @@ class DiaryDraftController extends ChangeNotifier {
     // 正文清空后没有可上传内容；pending 标记留着会让自动推送每次回前台都
     // 空跑一次同步，并顺带刷新整份日记索引。
     if (bodySaved && body.text.trim().isEmpty) {
-      await DiaryLocalStore.clearDraftPending(_kind, _date);
+      await defaultDiaryLocalStore.clearDraftPending(_kind, _date);
     }
     if (_saveFailed != !saved) {
       _saveFailed = !saved;
@@ -99,7 +99,7 @@ class DiaryDraftController extends ChangeNotifier {
   void _handleBodyChanged() {
     if (_suppressListener || _disposed) return;
     _startedAt ??= DateTime.now();
-    unawaited(DiaryLocalStore.markDraftPending(_kind, _date));
+    unawaited(defaultDiaryLocalStore.markDraftPending(_kind, _date));
     _saveDebounce?.cancel();
     _saveDebounce = Timer(_saveDelay, () => unawaited(saveNow()));
     // 只在「保存失败」状态变化时通知页面；每次按键都通知会让整页重建。

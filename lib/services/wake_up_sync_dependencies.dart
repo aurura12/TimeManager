@@ -76,7 +76,7 @@ class WakeUpSyncDependencies {
   factory WakeUpSyncDependencies.production() {
     final service = WakeUpGiteeService();
     return WakeUpSyncDependencies(
-        loadToken: DiaryLocalStore.loadToken,
+        loadToken: defaultDiaryLocalStore.loadToken,
         pull: service.pull,
         push: service.push);
   }

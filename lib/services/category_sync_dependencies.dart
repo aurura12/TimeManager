@@ -30,7 +30,7 @@ class CategorySyncDependencies {
 
   factory CategorySyncDependencies.production() {
     return CategorySyncDependencies(
-      loadToken: DiaryLocalStore.loadToken,
+      loadToken: defaultDiaryLocalStore.loadToken,
       pullCategories: CategoryGiteeService.pullCategories,
       pushCategories: CategoryGiteeService.pushCategories,
     );

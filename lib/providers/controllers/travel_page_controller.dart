@@ -74,7 +74,7 @@ class TravelPageController extends ChangeNotifier {
 
   /// 首次加载：读本地草稿，再自动拉一次远端。
   Future<void> loadInitial() async {
-    _token = await DiaryLocalStore.loadToken();
+    _token = await defaultDiaryLocalStore.loadToken();
     final local = await TravelLocalStore.loadDraft();
     if (local != null && local.trim().isNotEmpty) {
       try {

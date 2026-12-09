@@ -39,7 +39,7 @@ void main() {
 
   test('另一个身份的待上传草稿不会触发自动上传', () async {
     // 当前身份是 g，只有 j 有 pending：这次再推也推不了，不该白跑一次远端列表。
-    await DiaryLocalStore.markDraftPending(
+    await defaultDiaryLocalStore.markDraftPending(
       DiaryKind.j,
       DateTime(2026, 10, 1),
     );
@@ -58,11 +58,11 @@ void main() {
   test('只有 pending 标记、正文为空的草稿不会触发自动上传', () async {
     // 清空正文后 pending 标记会残留；若只看标记，回前台的补推会空跑一次
     // 同步，并在「没有草稿」分支里刷新整份日记索引。
-    await DiaryLocalStore.markDraftPending(
+    await defaultDiaryLocalStore.markDraftPending(
       DiaryKind.g,
       DateTime(2026, 10, 2),
     );
-    await DiaryLocalStore.saveDraftBody(DiaryKind.g, DateTime(2026, 10, 2), '');
+    await defaultDiaryLocalStore.saveDraftBody(DiaryKind.g, DateTime(2026, 10, 2), '');
     var runs = 0;
     final service = DiaryAutoSyncService(
       syncRunner: () async {

@@ -52,7 +52,7 @@ class ScheduleSyncDependencies {
 
   factory ScheduleSyncDependencies.production() {
     return ScheduleSyncDependencies(
-      loadToken: DiaryLocalStore.loadToken,
+      loadToken: defaultDiaryLocalStore.loadToken,
       listPaths: ScheduleGiteeService.listSchedulePathsWithSha,
       pullDay: ScheduleGiteeService.pullSchedule,
       pushDay: ScheduleGiteeService.pushSchedule,

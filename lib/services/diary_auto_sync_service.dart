@@ -15,7 +15,7 @@ import 'sync_status_coordinator.dart';
 ///
 /// 日记的「拉取」本来就在进页面、切日期、切分区时自动执行（见
 /// `DiaryScreen._refreshCurrentContextFromRemote`），这里补上「上传」一侧：
-/// 只推送被 [DiaryLocalStore.markDraftPending] 标记过的草稿，复用同步中心
+/// 只推送被 [defaultDiaryLocalStore.markDraftPending] 标记过的草稿，复用同步中心
 /// 同一批量推送入口（乐观并发 + 正文相同即跳过），所以重复触发不会产生空提交。
 ///
 /// 触发点是「空闲 / 切日 / 切后台 / 离开页面 / 回前台」，都只调用
@@ -44,7 +44,7 @@ class DiaryAutoSyncService {
   /// 未选身份时退回全量扫描，好让 [flush] 仍能上报「尚未选择日记身份」。
   static Future<bool> _hasPendingDraftForCurrentIdentity() async {
     await AppIdentityService.load();
-    return DiaryLocalStore.hasPendingDraftFor(AppIdentityService.personKind);
+    return defaultDiaryLocalStore.hasPendingDraftFor(AppIdentityService.personKind);
   }
 
   /// 有待上传草稿时执行一次批量推送；返回 null 表示本次无需同步。

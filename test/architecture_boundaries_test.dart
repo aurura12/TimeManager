@@ -809,6 +809,30 @@ void main() {
     expect(service, contains('TargetActivityStats activityStats'));
   });
 
+  test('界面层不再直接访问日记本地存储', () {
+    final violations = <String>[];
+    for (final root in ['lib/screens', 'lib/widgets']) {
+      for (final file in Directory(root).listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) continue;
+        final source = file.readAsStringSync();
+        if (source.contains('services/diary_local_store.dart')) {
+          violations.add('${file.path}: import diary_local_store.dart');
+        }
+        for (final line in source.split('\n')) {
+          if (line.contains('DiaryLocalStore.')) {
+            violations.add('${file.path}: ${line.trim()}');
+          }
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '日记本地读写走 contracts/diary_local_storage.dart，由注入获得：\n'
+          '${violations.join('\n')}',
+    );
+  });
+
   test('界面层不再直接访问全局日志单例', () {
     final violations = <String>[];
     for (final root in ['lib/screens', 'lib/widgets']) {

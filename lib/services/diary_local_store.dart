@@ -5,39 +5,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/diary_gitee_config.dart';
 import '../config/diary_github_config.dart';
+import '../contracts/diary_local_storage.dart';
 import '../models/diary_kind.dart';
+import '../models/diary_local_models.dart';
 import '../models/remote_sync_platform.dart';
 import 'remote_sync_settings.dart';
 import 'app_user_identity_store.dart';
 
-class DiaryLocalDraft {
-  const DiaryLocalDraft({
-    required this.kind,
-    required this.date,
-    required this.body,
-    this.startedAt,
-  });
-
-  final DiaryKind kind;
-  final DateTime date;
-  final String body;
-  final DateTime? startedAt;
-}
-
-/// 日记编辑器最近一次读取/写入的远端版本基线。
-class DiaryRemoteBaseline {
-  const DiaryRemoteBaseline({
-    this.path,
-    this.sha,
-    required this.notFound,
-  });
-
-  final String? path;
-  final String? sha;
-  final bool notFound;
-}
-
-class DiaryLocalStore {
+class DiaryLocalStore implements DiaryLocalStorage {
   static const String _githubTokenKey = 'diary_github_pat';
   static const String _giteeTokenKey = 'diary_gitee_pat';
   static const String _kindKey = 'diary_preferred_kind';
@@ -66,7 +41,8 @@ class DiaryLocalStore {
     return 'diary_remote_baseline_${kind.code}_${_dateKey(date)}';
   }
 
-  static Future<String?> loadToken() async {
+  @override
+  Future<String?> loadToken() async {
     final platform = await RemoteSyncSettings.loadPlatform();
     switch (platform) {
       case RemoteSyncPlatform.gitee:
@@ -82,7 +58,8 @@ class DiaryLocalStore {
     }
   }
 
-  static Future<void> saveToken(String token) async {
+  @override
+  Future<void> saveToken(String token) async {
     final platform = await RemoteSyncSettings.loadPlatform();
     switch (platform) {
       case RemoteSyncPlatform.gitee:
@@ -112,27 +89,32 @@ class DiaryLocalStore {
     return null;
   }
 
-  static Future<DiaryKind> loadPreferredKind() async {
+  @override
+  Future<DiaryKind> loadPreferredKind() async {
     final prefs = await SharedPreferences.getInstance();
     return DiaryKindX.fromCode(prefs.getString(_kindKey));
   }
 
-  static Future<void> savePreferredKind(DiaryKind kind) async {
+  @override
+  Future<void> savePreferredKind(DiaryKind kind) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kindKey, kind.code);
   }
 
-  static Future<DiaryKind?> loadManualKind() {
+  @override
+  Future<DiaryKind?> loadManualKind() {
     return AppUserIdentityStore.loadManualKind();
   }
 
-  static Future<String?> loadDraftBody(DiaryKind kind, DateTime date) async {
+  @override
+  Future<String?> loadDraftBody(DiaryKind kind, DateTime date) async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_draftBodyKey(kind, date));
   }
 
   /// 保存成功返回 true；写入失败（磁盘、权限等）返回 false，调用方必须提示用户。
-  static Future<bool> saveDraftBody(
+  @override
+  Future<bool> saveDraftBody(
       DiaryKind kind, DateTime date, String body) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -142,7 +124,8 @@ class DiaryLocalStore {
     }
   }
 
-  static Future<DateTime?> loadDraftStartedAt(
+  @override
+  Future<DateTime?> loadDraftStartedAt(
       DiaryKind kind, DateTime date) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_draftStartKey(kind, date));
@@ -150,7 +133,8 @@ class DiaryLocalStore {
     return DateTime.tryParse(raw);
   }
 
-  static Future<bool> saveDraftStartedAt(
+  @override
+  Future<bool> saveDraftStartedAt(
       DiaryKind kind, DateTime date, DateTime startedAt) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -164,17 +148,20 @@ class DiaryLocalStore {
   }
 
   /// 标记一篇日记有本地修改，供同步中心执行真正的批量推送。
-  static Future<void> markDraftPending(DiaryKind kind, DateTime date) async {
+  @override
+  Future<void> markDraftPending(DiaryKind kind, DateTime date) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_draftPendingKey(kind, date), true);
   }
 
-  static Future<bool> isDraftPending(DiaryKind kind, DateTime date) async {
+  @override
+  Future<bool> isDraftPending(DiaryKind kind, DateTime date) async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_draftPendingKey(kind, date)) == true;
   }
 
-  static Future<void> clearDraftPending(DiaryKind kind, DateTime date) async {
+  @override
+  Future<void> clearDraftPending(DiaryKind kind, DateTime date) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_draftPendingKey(kind, date));
   }
@@ -187,7 +174,8 @@ class DiaryLocalStore {
   /// 正文为空的草稿不算待上传（[loadDrafts] 同样会跳过）：用户清空正文后
   /// pending 标记可能残留，只看标记会让自动推送空跑一次同步，而那条分支会
   /// 顺手刷新整份日记索引。
-  static Future<bool> hasPendingDraftFor(DiaryKind? kind) async {
+  @override
+  Future<bool> hasPendingDraftFor(DiaryKind? kind) async {
     final prefs = await SharedPreferences.getInstance();
     final kinds = kind == null ? DiaryKind.values : <DiaryKind>[kind];
     for (final candidate in kinds) {
@@ -209,7 +197,8 @@ class DiaryLocalStore {
   ///
   /// 仅有历史本地草稿、没有发生过待同步编辑标记时，不应因为自动推送或
   /// 同步中心就创建远端文件；用户仍可在日记页主动上传当前这篇。
-  static Future<List<DiaryLocalDraft>> loadDrafts({
+  @override
+  Future<List<DiaryLocalDraft>> loadDrafts({
     required DiaryKind kind,
   }) async {
     final prefs = await SharedPreferences.getInstance();
@@ -249,7 +238,8 @@ class DiaryLocalStore {
         : null;
   }
 
-  static Future<DiaryRemoteBaseline?> loadRemoteBaseline(
+  @override
+  Future<DiaryRemoteBaseline?> loadRemoteBaseline(
     DiaryKind kind,
     DateTime date,
   ) async {
@@ -270,7 +260,8 @@ class DiaryLocalStore {
     }
   }
 
-  static Future<void> saveRemoteBaseline(
+  @override
+  Future<void> saveRemoteBaseline(
     DiaryKind kind,
     DateTime date, {
     required String? path,
@@ -288,7 +279,8 @@ class DiaryLocalStore {
     );
   }
 
-  static Future<void> removeRemoteBaseline(
+  @override
+  Future<void> removeRemoteBaseline(
     DiaryKind kind,
     DateTime date,
   ) async {
@@ -296,3 +288,6 @@ class DiaryLocalStore {
     await prefs.remove(_baselineKey(kind, date));
   }
 }
+
+/// 无状态默认实例：服务的可选构造参数可以复用它；界面必须从 Provider 取。
+final DiaryLocalStore defaultDiaryLocalStore = DiaryLocalStore();

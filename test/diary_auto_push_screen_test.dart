@@ -9,6 +9,8 @@ import 'package:time_manager/services/diary_auto_sync_service.dart';
 import 'package:time_manager/services/sync_status_coordinator.dart';
 import 'package:time_manager/theme/app_theme.dart';
 
+import 'support/contracts.dart';
+
 /// 只记录触发次数，不真正访问远端。
 class _RecordingAutoSync extends DiaryAutoSyncService {
   _RecordingAutoSync()
@@ -72,10 +74,10 @@ Future<void> _pumpDiary(
 ) async {
   _installPluginMocks();
   await tester.pumpWidget(
-    MaterialApp(
+    withTestPorts(MaterialApp(
       theme: AppTheme.light(),
       home: DiaryScreen(autoSyncService: factory.build()),
-    ),
+    )),
   );
   await _pumpUntil(tester, find.byIcon(Icons.chevron_left));
   expect(find.byIcon(Icons.chevron_left), findsOneWidget);

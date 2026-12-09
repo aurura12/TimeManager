@@ -255,6 +255,9 @@ Future<void> _pumpMainScreen(WidgetTester tester, TimeProvider provider) async {
         Provider<TimeProviderSearchSource>.value(
           value: TimeProviderSearchSource(provider),
         ),
+        Provider<LogSink>.value(value: FakeLogSink()),
+        ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
+        Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
         ChangeNotifierProvider(create: (_) => MainTabProvider()),
         ChangeNotifierProvider(create: (_) => DesktopShortcutProvider()),
         ChangeNotifierProvider(create: (_) => DesktopLayoutProvider()),
@@ -408,7 +411,7 @@ void main() {
     expect(await TravelLocalStore.saveDraft('出行记录'), isFalse);
     expect(await CheckInLocalStore.saveDraft(CheckInDocument.empty), isFalse);
     expect(
-      await DiaryLocalStore.saveDraftBody(
+      await defaultDiaryLocalStore.saveDraftBody(
         DiaryKind.g,
         DateTime(2026, 10, 28),
         '正文',
@@ -416,7 +419,7 @@ void main() {
       isFalse,
     );
     expect(
-      await DiaryLocalStore.saveDraftStartedAt(
+      await defaultDiaryLocalStore.saveDraftStartedAt(
         DiaryKind.g,
         DateTime(2026, 10, 28),
         DateTime(2026, 10, 28, 9),
@@ -429,7 +432,7 @@ void main() {
     expect(await TravelLocalStore.saveDraft('出行记录'), isFalse);
     expect(await CheckInLocalStore.saveDraft(CheckInDocument.empty), isFalse);
     expect(
-      await DiaryLocalStore.saveDraftBody(
+      await defaultDiaryLocalStore.saveDraftBody(
         DiaryKind.g,
         DateTime(2026, 10, 28),
         '正文',

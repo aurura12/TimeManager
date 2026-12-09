@@ -29,13 +29,13 @@ void main() {
   tearDown(AppIdentityService.resetForTesting);
 
   Future<void> saveDraft(String body) async {
-    await DiaryLocalStore.saveDraftBody(DiaryKind.g, date, body);
-    await DiaryLocalStore.saveDraftStartedAt(
+    await defaultDiaryLocalStore.saveDraftBody(DiaryKind.g, date, body);
+    await defaultDiaryLocalStore.saveDraftStartedAt(
       DiaryKind.g,
       date,
       DateTime(2026, 3, 5, 9),
     );
-    await DiaryLocalStore.markDraftPending(DiaryKind.g, date);
+    await defaultDiaryLocalStore.markDraftPending(DiaryKind.g, date);
   }
 
   DiarySyncService serviceFor({
@@ -108,8 +108,8 @@ void main() {
     expect(pushedPath, 'G2026年3月5日.md');
     expect(pushedSha, 'sha-old');
     expect(pushedContent, contains('本地正文'));
-    expect(await DiaryLocalStore.isDraftPending(DiaryKind.g, date), isFalse);
-    final baseline = await DiaryLocalStore.loadRemoteBaseline(DiaryKind.g, date);
+    expect(await defaultDiaryLocalStore.isDraftPending(DiaryKind.g, date), isFalse);
+    final baseline = await defaultDiaryLocalStore.loadRemoteBaseline(DiaryKind.g, date);
     expect(baseline?.sha, 'sha-new');
   });
 
@@ -191,7 +191,7 @@ void main() {
 
     expect(result.status, SyncModuleStatus.conflict);
     expect(pushes, 0);
-    expect(await DiaryLocalStore.isDraftPending(DiaryKind.g, date), isTrue);
+    expect(await defaultDiaryLocalStore.isDraftPending(DiaryKind.g, date), isTrue);
   });
 
   test('远端重新出现但正文与合并结果相同：按已一致处理，不再推送', () async {
@@ -219,7 +219,7 @@ void main() {
 
     expect(result.status, SyncModuleStatus.success);
     expect(pushes, 0);
-    expect(await DiaryLocalStore.isDraftPending(DiaryKind.g, date), isFalse);
+    expect(await defaultDiaryLocalStore.isDraftPending(DiaryKind.g, date), isFalse);
   });
 
   test('查看冲突期间远端又变了：拒绝覆盖且不推送', () async {    await saveDraft('本地正文');
@@ -245,7 +245,7 @@ void main() {
 
     expect(result.status, SyncModuleStatus.conflict);
     expect(pushes, 0);
-    expect(await DiaryLocalStore.isDraftPending(DiaryKind.g, date), isTrue);
+    expect(await defaultDiaryLocalStore.isDraftPending(DiaryKind.g, date), isTrue);
   });
 
   test('远端正文与本地一致时不产生新提交', () async {
@@ -268,7 +268,7 @@ void main() {
 
     expect(result.status, SyncModuleStatus.success);
     expect(pushes, 0);
-    expect(await DiaryLocalStore.isDraftPending(DiaryKind.g, date), isFalse);
+    expect(await defaultDiaryLocalStore.isDraftPending(DiaryKind.g, date), isFalse);
   });
 
   test('只读分区不能覆盖远端', () async {
@@ -320,6 +320,6 @@ void main() {
 
     expect(result.status, SyncModuleStatus.conflict);
     expect(result.pendingUploadCount, 1);
-    expect(await DiaryLocalStore.isDraftPending(DiaryKind.g, date), isTrue);
+    expect(await defaultDiaryLocalStore.isDraftPending(DiaryKind.g, date), isTrue);
   });
 }

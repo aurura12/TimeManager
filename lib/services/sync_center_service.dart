@@ -146,7 +146,7 @@ class SyncCenterOperations {
   }
 
   static Future<SyncOperationResult> _syncTravelInternal() async {
-    final token = await DiaryLocalStore.loadToken();
+    final token = await defaultDiaryLocalStore.loadToken();
     if (token == null || token.trim().isEmpty) {
       return const SyncOperationResult.offline('出行远端未连接，本地记录会保留');
     }
@@ -292,7 +292,7 @@ class SyncCenterOperations {
   /// 日期会被丢弃（`TravelRecordsDocument.mergeRemotePreservingLocalDeletions`），
   /// 出行页的手动拉取也是同样的确认语义。
   static Future<SyncOperationResult> _pullTravelInternal() async {
-    final token = await DiaryLocalStore.loadToken();
+    final token = await defaultDiaryLocalStore.loadToken();
     if (token == null || token.trim().isEmpty) {
       return const SyncOperationResult.offline('出行远端未连接，本地记录会保留');
     }

@@ -72,7 +72,7 @@ class CheckInSyncService {
     SyncStatusCoordinator? statusCoordinator,
     Future<String?> Function()? tokenLoader,
   })  : _statusCoordinator = statusCoordinator,
-        _tokenLoader = tokenLoader ?? DiaryLocalStore.loadToken;
+        _tokenLoader = tokenLoader ?? defaultDiaryLocalStore.loadToken;
 
   /// 同步 Token 读取入口；测试可注入固定值，避免真实网络请求。
   final Future<String?> Function() _tokenLoader;

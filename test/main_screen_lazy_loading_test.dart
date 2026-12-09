@@ -35,6 +35,7 @@ import 'package:time_manager/screens/travel_screen.dart';
 import 'package:time_manager/services/on_this_day_service.dart';
 import 'package:time_manager/services/app_identity_service.dart';
 import 'package:time_manager/services/schedule_gitee_service.dart';
+import 'package:time_manager/services/diary_local_store.dart';
 import 'package:time_manager/services/schedule_sync_dependencies.dart';
 import 'package:time_manager/theme/app_theme.dart';
 
@@ -207,6 +208,9 @@ Future<TimeProvider> _pumpMainScreen(
         Provider<TimeProviderSearchSource>.value(
           value: TimeProviderSearchSource(provider),
         ),
+        Provider<LogSink>.value(value: FakeLogSink()),
+        ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
+        Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
         ChangeNotifierProvider(create: (_) => MainTabProvider()),
         ChangeNotifierProvider(create: (_) => DesktopShortcutProvider()),
         ChangeNotifierProvider(create: (_) => DesktopLayoutProvider()),

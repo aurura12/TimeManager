@@ -10,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:time_manager/models/diary_kind.dart';
 import 'package:time_manager/screens/diary_screen.dart';
+
+import 'support/contracts.dart';
 import 'package:time_manager/services/app_identity_service.dart';
 import 'package:time_manager/services/diary_local_store.dart';
 import 'package:time_manager/theme/app_theme.dart';
@@ -63,7 +65,9 @@ Future<void> _pumpUntil(
 Future<void> _pumpDiary(WidgetTester tester) async {
   _installPluginMocks();
   await tester.pumpWidget(
-    MaterialApp(theme: AppTheme.light(), home: const DiaryScreen()),
+    withTestPorts(
+      MaterialApp(theme: AppTheme.light(), home: const DiaryScreen()),
+    ),
   );
   // 等待 _loadInitial 完成异步读取（偏好 + 安全存储）。
   await _pumpUntil(tester, find.byIcon(Icons.chevron_left));
@@ -142,7 +146,7 @@ void main() {
 
     String? saved;
     await tester.runAsync(() async {
-      saved = await DiaryLocalStore.loadDraftBody(DiaryKind.g, today);
+      saved = await defaultDiaryLocalStore.loadDraftBody(DiaryKind.g, today);
     });
     expect(saved, text);
 
@@ -175,7 +179,9 @@ void main() {
         );
 
         await tester.pumpWidget(
-          MaterialApp(theme: AppTheme.light(), home: const DiaryScreen()),
+          withTestPorts(
+            MaterialApp(theme: AppTheme.light(), home: const DiaryScreen()),
+          ),
         );
         await _pumpUntil(tester, find.byIcon(Icons.chevron_left));
         final today = DateTime.now();

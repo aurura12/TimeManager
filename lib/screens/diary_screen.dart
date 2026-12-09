@@ -15,7 +15,7 @@ import '../providers/controllers/diary_remote_context_controller.dart';
 import '../providers/controllers/diary_remote_index.dart';
 import '../providers/controllers/diary_file_tree_controller.dart';
 import '../providers/controllers/diary_session_controller.dart';
-import '../services/diary_local_store.dart';
+import '../contracts/diary_local_storage.dart';
 import '../services/diary_sync_service.dart';
 import '../services/diary_search_service.dart';
 import '../services/app_identity_service.dart';
@@ -72,6 +72,7 @@ class DiaryScreen extends StatefulWidget {
 }
 
 class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
+  late final DiaryLocalStorage _store = context.read<DiaryLocalStorage>();
   final DiaryDraftController _draft = DiaryDraftController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -233,7 +234,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       isCurrentRequest: _ctx.isCurrent,
       loadDraft: _loadDraftForCurrentContext,
       setDirty: _autoPush.setDirty,
-      savePreferredKind: DiaryLocalStore.savePreferredKind,
+      savePreferredKind: _store.savePreferredKind,
       refreshRemote: () => _ctx.refresh(forcePathRefresh: false),
       onChanged: () {
         if (mounted) setState(() {});
@@ -276,13 +277,13 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _loadInitial() async {
-    final token = await DiaryLocalStore.loadToken();
+    final token = await _store.loadToken();
     await AppIdentityService.load();
     final identityKind = AppIdentityService.personKind;
     _selectedIdentityKind = identityKind;
     final kind = widget.initialKind ??
         identityKind ??
-        await DiaryLocalStore.loadPreferredKind();
+        await _store.loadPreferredKind();
     final initialDate = widget.initialDate;
     _remote.token = token;
     _session.reset(kind: kind, date: initialDate);
@@ -331,7 +332,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   }
 
   Future<bool> _loadDraftForCurrentContext() async {
-    final baseline = await DiaryLocalStore.loadRemoteBaseline(
+    final baseline = await _store.loadRemoteBaseline(
       _kind,
       _selectedDate,
     );
@@ -502,7 +503,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
 
     _draft.replaceBody(body, startedAt: startedAt ?? DateTime.now());
     await _draft.saveNow();
-    await DiaryLocalStore.clearDraftPending(_kind, _selectedDate);
+    await _store.clearDraftPending(_kind, _selectedDate);
     if (!mounted) return;
     setState(() {});
     _showMessage('已载入：$path');
@@ -784,7 +785,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     if (decision is DiaryUseMerged) {
       _draft.replaceBody(decision.body);
       _autoPush.markDirty();
-      await DiaryLocalStore.markDraftPending(_kind, _selectedDate);
+      await _store.markDraftPending(_kind, _selectedDate);
       if (!await _draft.saveNow()) {
         _showMessage('合并结果保存失败，请检查存储空间');
         return;

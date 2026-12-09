@@ -11,6 +11,8 @@ import 'package:time_manager/models/diary_kind.dart';
 import 'package:time_manager/models/sync_center_state.dart';
 import 'package:time_manager/screens/diary_conflict_screen.dart';
 import 'package:time_manager/screens/diary_screen.dart';
+
+import 'support/contracts.dart';
 import 'package:time_manager/services/app_identity_service.dart';
 import 'package:time_manager/services/diary_local_store.dart';
 import 'package:time_manager/services/diary_auto_sync_service.dart';
@@ -82,16 +84,16 @@ Future<void> _seedConflict(
   String localBody, {
   bool withBaseline = true,
 }) async {
-  await DiaryLocalStore.saveDraftBody(DiaryKind.g, date, localBody);
-  await DiaryLocalStore.saveDraftStartedAt(
+  await defaultDiaryLocalStore.saveDraftBody(DiaryKind.g, date, localBody);
+  await defaultDiaryLocalStore.saveDraftStartedAt(
     DiaryKind.g,
     date,
     DateTime(date.year, date.month, date.day, 8),
   );
-  await DiaryLocalStore.markDraftPending(DiaryKind.g, date);
+  await defaultDiaryLocalStore.markDraftPending(DiaryKind.g, date);
   if (!withBaseline) return;
   // 旧基线：远端后来被别人改了，sha 与本地记录不一致。
-  await DiaryLocalStore.saveRemoteBaseline(
+  await defaultDiaryLocalStore.saveRemoteBaseline(
     DiaryKind.g,
     date,
     path: 'G${_dateLabel(date)}.md',
@@ -130,10 +132,10 @@ Future<void> _pumpDiary(
   );
 
   await tester.pumpWidget(
-    MaterialApp(
+    withTestPorts(MaterialApp(
       theme: AppTheme.light(),
       home: DiaryScreen(syncService: syncService),
-    ),
+    )),
   );
   await _pumpUntil(tester, find.byIcon(Icons.chevron_left));
   await _pumpUntil(tester, find.text('处理冲突'));
@@ -298,9 +300,9 @@ void main() {
           AppIdentityService.legacyScheduleUserKey: 'g',
         });
         AppIdentityService.resetForTesting();
-        await DiaryLocalStore.saveDraftBody(DiaryKind.g, date, '本地正文');
-        await DiaryLocalStore.markDraftPending(DiaryKind.g, date);
-        await DiaryLocalStore.saveRemoteBaseline(
+        await defaultDiaryLocalStore.saveDraftBody(DiaryKind.g, date, '本地正文');
+        await defaultDiaryLocalStore.markDraftPending(DiaryKind.g, date);
+        await defaultDiaryLocalStore.saveRemoteBaseline(
           DiaryKind.g,
           date,
           path: 'G${_dateLabel(date)}.md',
@@ -324,10 +326,10 @@ void main() {
         );
 
         await tester.pumpWidget(
-          MaterialApp(
+          withTestPorts(MaterialApp(
             theme: AppTheme.light(),
             home: DiaryScreen(autoSyncService: autoSync),
-          ),
+          )),
         );
         await _pumpUntil(tester, find.byIcon(Icons.chevron_left));
 

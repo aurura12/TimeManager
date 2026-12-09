@@ -49,7 +49,7 @@ void main() {
     );
 
     expect(index.baselines['g_20261208']?.sha, 'abc');
-    final stored = await DiaryLocalStore.loadRemoteBaseline(DiaryKind.g, date);
+    final stored = await defaultDiaryLocalStore.loadRemoteBaseline(DiaryKind.g, date);
     expect(stored?.sha, 'abc');
     expect(stored?.notFound, isFalse);
   });

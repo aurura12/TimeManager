@@ -10,6 +10,8 @@ import 'package:time_manager/services/app_identity_service.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'package:time_manager/utils/swipe_navigation.dart';
 
+import 'support/contracts.dart';
+
 String _dateLabel(DateTime date) => DateFormat('yyyy年M月d日').format(date);
 
 class _FailBodyStore extends InMemorySharedPreferencesStore {
@@ -57,7 +59,9 @@ Future<void> _pumpUntil(
 Future<void> _pumpDiary(WidgetTester tester) async {
   _installPluginMocks();
   await tester.pumpWidget(
-    MaterialApp(theme: AppTheme.light(), home: const DiaryScreen()),
+    withTestPorts(
+      MaterialApp(theme: AppTheme.light(), home: const DiaryScreen()),
+    ),
   );
   await _pumpUntil(tester, find.byIcon(Icons.chevron_left));
   expect(find.byIcon(Icons.chevron_left), findsOneWidget);

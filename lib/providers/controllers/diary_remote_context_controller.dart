@@ -176,7 +176,7 @@ class DiaryRemoteContextController {
     );
     index.contextPathOverrides[key] = remotePath;
     await draft.saveNow();
-    await DiaryLocalStore.clearDraftPending(kind(), date());
+    await defaultDiaryLocalStore.clearDraftPending(kind(), date());
     if (!isCurrent(requestId)) return;
     _onChanged();
   }
@@ -196,7 +196,7 @@ class DiaryRemoteContextController {
     autoPush.setDirty(false);
     _conflicts.remove(contextKey());
     await draft.saveNow();
-    await DiaryLocalStore.clearDraftPending(kind(), date());
+    await defaultDiaryLocalStore.clearDraftPending(kind(), date());
     // 刷新搜索缓存并落盘，避免重启后读到旧内容。
     await DiarySearchService.updateCache(kind().code, date(), raw);
     _onChanged();

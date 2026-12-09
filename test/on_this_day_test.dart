@@ -54,7 +54,7 @@ Future<TimeProvider> _makeProvider(
   return provider;
 }
 
-/// 注入本地日记草稿到 SharedPreferences（走 DiaryLocalStore.loadDraftBody 通道）
+/// 注入本地日记草稿到 SharedPreferences（走 defaultDiaryLocalStore.loadDraftBody 通道）
 Future<void> _injectDiaryDraft(String kind, DateTime date, String body) async {
   final prefs = await SharedPreferences.getInstance();
   final d = DateTime(date.year, date.month, date.day);

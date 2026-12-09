@@ -35,13 +35,13 @@ void main() {
 
   Future<void> saveDraft(String body) async {
     final date = DateTime(2026, 9, 15);
-    await DiaryLocalStore.saveDraftBody(DiaryKind.g, date, body);
-    await DiaryLocalStore.saveDraftStartedAt(
+    await defaultDiaryLocalStore.saveDraftBody(DiaryKind.g, date, body);
+    await defaultDiaryLocalStore.saveDraftStartedAt(
       DiaryKind.g,
       date,
       DateTime(2026, 9, 15, 8, 30),
     );
-    await DiaryLocalStore.markDraftPending(DiaryKind.g, date);
+    await defaultDiaryLocalStore.markDraftPending(DiaryKind.g, date);
   }
 
   DiarySyncService serviceFor({
@@ -84,13 +84,13 @@ void main() {
 
     expect(result.status, SyncModuleStatus.success);
     expect(pushed, ['G🛹2026年9月15日.md']);
-    final baseline = await DiaryLocalStore.loadRemoteBaseline(
+    final baseline = await defaultDiaryLocalStore.loadRemoteBaseline(
       DiaryKind.g,
       DateTime(2026, 9, 15),
     );
     expect(baseline?.sha, 'sha-new');
     expect(
-      await DiaryLocalStore.isDraftPending(
+      await defaultDiaryLocalStore.isDraftPending(
         DiaryKind.g,
         DateTime(2026, 9, 15),
       ),
@@ -156,7 +156,7 @@ tags:
   test('同步中心更新的最新基线可供日记页后续推送读取', () async {
     final date = DateTime(2026, 9, 15);
     await saveDraft('同步中心刚推送的内容');
-    await DiaryLocalStore.saveRemoteBaseline(
+    await defaultDiaryLocalStore.saveRemoteBaseline(
       DiaryKind.g,
       date,
       path: 'G🛹2026年9月15日.md',
@@ -187,7 +187,7 @@ tags:
 
     await service.sync();
 
-    final pageBaseline = await DiaryLocalStore.loadRemoteBaseline(
+    final pageBaseline = await defaultDiaryLocalStore.loadRemoteBaseline(
       DiaryKind.g,
       date,
     );
@@ -225,7 +225,7 @@ tags:
 
   test('未标记的历史草稿只刷新索引，不会自动创建远端文件', () async {
     final date = DateTime(2026, 9, 15);
-    await DiaryLocalStore.saveDraftBody(DiaryKind.g, date, '历史本地草稿');
+    await defaultDiaryLocalStore.saveDraftBody(DiaryKind.g, date, '历史本地草稿');
     var refreshes = 0;
     final pushed = <String>[];
     final service = DiarySyncService(

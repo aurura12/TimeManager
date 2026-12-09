@@ -55,7 +55,7 @@ class DiaryRemoteIndex {
   bool get hasToken => (token ?? '').trim().isNotEmpty;
 
   Future<void> loadToken() async {
-    token = await DiaryLocalStore.loadToken();
+    token = await defaultDiaryLocalStore.loadToken();
   }
 
   bool isCacheFresh() {
@@ -109,7 +109,7 @@ class DiaryRemoteIndex {
       sha: notFound ? null : sha,
       notFound: notFound,
     );
-    await DiaryLocalStore.saveRemoteBaseline(
+    await defaultDiaryLocalStore.saveRemoteBaseline(
       kind,
       date,
       path: notFound ? null : path,

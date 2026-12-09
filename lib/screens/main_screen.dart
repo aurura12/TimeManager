@@ -18,7 +18,7 @@ import '../contracts/sync_actions.dart';
 import '../contracts/sync_status_view.dart';
 import '../contracts/log_sink.dart';
 import '../services/diary_auto_sync_service.dart';
-import '../services/diary_local_store.dart';
+import '../contracts/diary_local_storage.dart';
 import '../services/check_in_reminder_service.dart';
 import '../services/diary_reminder_diagnostics.dart';
 import '../services/diary_reminder_service.dart';
@@ -57,6 +57,7 @@ class MainScreen extends StatefulWidget {
 class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
   late final LogSink _log = context.read<LogSink>();
+  late final DiaryLocalStorage _store = context.read<DiaryLocalStorage>();
   MainTabId? _selectedTab;
   LocalHistoryEntry? _hiddenTabHistory;
 
@@ -178,7 +179,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _loadDiaryIndexInBackground() async {
-    final token = await DiaryLocalStore.loadToken();
+    final token = await _store.loadToken();
     if (token == null || token.trim().isEmpty) return;
     await DiarySearchService.loadInBackground(token);
   }

@@ -14,7 +14,7 @@ void main() {
   final date = DateTime(2026, 12, 8);
 
   test('loadDraft 静默填入正文，不算用户编辑', () async {
-    await DiaryLocalStore.saveDraftBody(DiaryKind.g, date, '昨天的内容');
+    await defaultDiaryLocalStore.saveDraftBody(DiaryKind.g, date, '昨天的内容');
     final controller = DiaryDraftController(
       saveDelay: const Duration(hours: 1),
     );
@@ -42,9 +42,9 @@ void main() {
     expect(controller.startedAt, isNotNull);
 
     await Future<void>.delayed(const Duration(milliseconds: 40));
-    expect(await DiaryLocalStore.loadDraftBody(DiaryKind.g, date),
+    expect(await defaultDiaryLocalStore.loadDraftBody(DiaryKind.g, date),
         '今天写了点东西');
-    expect(await DiaryLocalStore.isDraftPending(DiaryKind.g, date), isTrue);
+    expect(await defaultDiaryLocalStore.isDraftPending(DiaryKind.g, date), isTrue);
     controller.dispose();
   });
 
@@ -55,11 +55,11 @@ void main() {
     await controller.loadDraft(kind: DiaryKind.g, date: date);
     controller.body.text = '临时内容';
     await controller.saveNow();
-    expect(await DiaryLocalStore.isDraftPending(DiaryKind.g, date), isTrue);
+    expect(await defaultDiaryLocalStore.isDraftPending(DiaryKind.g, date), isTrue);
 
     controller.body.text = '';
     await controller.saveNow();
-    expect(await DiaryLocalStore.isDraftPending(DiaryKind.g, date), isFalse,
+    expect(await defaultDiaryLocalStore.isDraftPending(DiaryKind.g, date), isFalse,
         reason: '空正文不该留下待上传标记');
     controller.dispose();
   });

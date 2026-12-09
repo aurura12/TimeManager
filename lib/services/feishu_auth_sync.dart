@@ -43,7 +43,7 @@ class FeishuAuthSync {
   static const Duration _timeout = Duration(seconds: 8);
 
   Future<FeishuAuthPullResult> pull(DiaryKind kind) async {
-    final token = await DiaryLocalStore.loadToken();
+    final token = await defaultDiaryLocalStore.loadToken();
     if (token == null || token.trim().isEmpty) {
       return const FeishuAuthPullResult.skipped();
     }
@@ -84,7 +84,7 @@ class FeishuAuthSync {
     String? expectedSha,
     bool expectNotFound = false,
   }) async {
-    final token = await DiaryLocalStore.loadToken();
+    final token = await defaultDiaryLocalStore.loadToken();
     if (token == null || token.trim().isEmpty) return false;
     final result = await _api
         .pushText(

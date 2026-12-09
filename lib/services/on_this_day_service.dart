@@ -117,7 +117,7 @@ class OnThisDayService {
       }
     }
     // 通道 B：本地草稿（异步）
-    final draft = await DiaryLocalStore.loadDraftBody(kind, date);
+    final draft = await defaultDiaryLocalStore.loadDraftBody(kind, date);
     if (draft != null && draft.trim().isNotEmpty) return extractDiaryBody(draft);
     return null;
   }

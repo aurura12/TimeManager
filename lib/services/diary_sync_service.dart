@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:intl/intl.dart';
 
 import '../models/diary_kind.dart';
+import '../models/diary_local_models.dart';
 import '../utils/diary_markdown.dart';
 import '../models/sync_center_state.dart';
 import 'app_identity_service.dart';
@@ -50,7 +51,7 @@ class DiarySyncService {
     DiaryPushLoader? pushLoader,
     DiaryCacheUpdater? cacheUpdater,
     DiaryCacheRefresher? cacheRefresher,
-  })  : _tokenLoader = tokenLoader ?? DiaryLocalStore.loadToken,
+  })  : _tokenLoader = tokenLoader ?? defaultDiaryLocalStore.loadToken,
         _listLoader = listLoader ??
             ((token) => DiaryGiteeService.listDiaryPathsWithSha(token: token)),
         _pullLoader = pullLoader ??
@@ -147,12 +148,12 @@ class DiarySyncService {
     }
 
     final content =
-        bodyOverride ?? (await DiaryLocalStore.loadDraftBody(kind, date)) ?? '';
+        bodyOverride ?? (await defaultDiaryLocalStore.loadDraftBody(kind, date)) ?? '';
     if (content.trim().isEmpty) {
       return const SyncOperationResult.skipped('这篇日记还没有内容');
     }
     final startedAt =
-        await DiaryLocalStore.loadDraftStartedAt(kind, date) ?? date;
+        await defaultDiaryLocalStore.loadDraftStartedAt(kind, date) ?? date;
     final dateText = DateFormat('yyyy年M月d日').format(date);
 
     String targetPath;
@@ -200,7 +201,7 @@ class DiarySyncService {
       if (_normalizedBody(remote.content!) == _normalizedBody(content)) {
         // 远端已经与本地一致：只需补基线与清待上传标记，不再造一个空提交。
         if (remote.sha != null) {
-          await DiaryLocalStore.saveRemoteBaseline(
+          await defaultDiaryLocalStore.saveRemoteBaseline(
             kind,
             date,
             path: targetPath,
@@ -209,7 +210,7 @@ class DiarySyncService {
           );
         }
         await _cacheUpdater(kind.code, date, remote.content!);
-        await DiaryLocalStore.clearDraftPending(kind, date);
+        await defaultDiaryLocalStore.clearDraftPending(kind, date);
         return const SyncOperationResult.success(message: '本地与远端已一致');
       }
       if (expectRemoteAbsent) {
@@ -265,7 +266,7 @@ class DiarySyncService {
     }
 
     if (push.sha != null) {
-      await DiaryLocalStore.saveRemoteBaseline(
+      await defaultDiaryLocalStore.saveRemoteBaseline(
         kind,
         date,
         path: targetPath,
@@ -273,10 +274,10 @@ class DiarySyncService {
         notFound: false,
       );
     } else {
-      await DiaryLocalStore.removeRemoteBaseline(kind, date);
+      await defaultDiaryLocalStore.removeRemoteBaseline(kind, date);
     }
     await _cacheUpdater(kind.code, date, markdown);
-    await DiaryLocalStore.clearDraftPending(kind, date);
+    await defaultDiaryLocalStore.clearDraftPending(kind, date);
     return const SyncOperationResult.success(message: '已用本地内容覆盖远端');
   }
 
@@ -296,7 +297,7 @@ class DiarySyncService {
       );
     }
 
-    final drafts = await DiaryLocalStore.loadDrafts(kind: kind);
+    final drafts = await defaultDiaryLocalStore.loadDrafts(kind: kind);
     if (drafts.isEmpty) {
       // 没有明确待上传草稿时只刷新远端索引，不主动创建历史本地草稿对应的
       // 文件。这样“全部重试”不会把用户从未主动推送过的旧草稿批量发布。
@@ -333,7 +334,7 @@ class DiarySyncService {
 
       final path = matches.isEmpty ? defaultPath : matches.single;
       final markdown = _buildMarkdown(draft);
-      final baseline = await DiaryLocalStore.loadRemoteBaseline(
+      final baseline = await defaultDiaryLocalStore.loadRemoteBaseline(
         draft.kind,
         draft.date,
       );
@@ -359,7 +360,7 @@ class DiarySyncService {
         if (_normalizedBody(remote.content!) == _normalizedBody(draft.body)) {
           await _saveBaseline(draft, path: path, sha: remoteSha);
           await _cacheUpdater(draft.kind.code, draft.date, remote.content!);
-          await DiaryLocalStore.clearDraftPending(draft.kind, draft.date);
+          await defaultDiaryLocalStore.clearDraftPending(draft.kind, draft.date);
           syncedCount++;
           continue;
         }
@@ -404,12 +405,12 @@ class DiarySyncService {
         }
       }
       if (pushedSha == null) {
-        await DiaryLocalStore.removeRemoteBaseline(draft.kind, draft.date);
+        await defaultDiaryLocalStore.removeRemoteBaseline(draft.kind, draft.date);
       } else {
         await _saveBaseline(draft, path: path, sha: pushedSha);
       }
       await _cacheUpdater(draft.kind.code, draft.date, markdown);
-      await DiaryLocalStore.clearDraftPending(draft.kind, draft.date);
+      await defaultDiaryLocalStore.clearDraftPending(draft.kind, draft.date);
       syncedCount++;
     }
 
@@ -438,7 +439,7 @@ class DiarySyncService {
     required String path,
     required String sha,
   }) {
-    return DiaryLocalStore.saveRemoteBaseline(
+    return defaultDiaryLocalStore.saveRemoteBaseline(
       draft.kind,
       draft.date,
       path: path,
