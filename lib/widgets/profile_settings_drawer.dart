@@ -48,26 +48,13 @@ import 'time_block_reminder_lead_sheet.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import 'profile/backup_actions.dart';
+import 'profile/settings_section_scaffold.dart';
 import 'profile/update_flow.dart';
 import 'profile/version_footer.dart';
 import 'profile/background_image_sheet.dart';
 import 'background_image_layer.dart';
 import 'theme_color_sheet.dart';
 import 'time_wheel_sheet.dart';
-
-enum _ProfileDrawerSection {
-  account('身份与连接'),
-  review('记录回顾'),
-  appearance('外观设置'),
-  interaction('操作与布局'),
-  reminders('提醒设置'),
-  backup('数据备份'),
-  app('关于应用');
-
-  const _ProfileDrawerSection(this.title);
-
-  final String title;
-}
 
 /// 设置抽屉需要的契约集合：身份与同步状态、同步动作、身份动作、备份动作。
 class _DrawerPorts {
@@ -118,10 +105,10 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
       context.read<TimeBlockReminderPort>();
   late final AppIdentityQuery _identity =
       context.read<AppIdentityQuery>();
-  _ProfileDrawerSection? _expandedSection;
+  ProfileDrawerSection? _expandedSection;
   final _listKey = GlobalKey(debugLabel: 'profile-settings-list');
   final _sectionKeys = {
-    for (final section in _ProfileDrawerSection.values)
+    for (final section in ProfileDrawerSection.values)
       section: GlobalKey(debugLabel: section.name),
   };
   final _scrollController = ScrollController();
@@ -151,19 +138,19 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     super.dispose();
   }
 
-  void _toggleSection(_ProfileDrawerSection section) {
+  void _toggleSection(ProfileDrawerSection section) {
     final previous = _expandedSection;
     setState(() {
       _expandedSection = previous == section ? null : section;
     });
-    if (previous == _ProfileDrawerSection.account ||
-        _expandedSection == _ProfileDrawerSection.reminders) {
+    if (previous == ProfileDrawerSection.account ||
+        _expandedSection == ProfileDrawerSection.reminders) {
       unawaited(_loadDiaryReminderStatus());
       unawaited(_loadTimeBlockReminderStatus());
     }
   }
 
-  void _revealExpandedSection(_ProfileDrawerSection section) {
+  void _revealExpandedSection(ProfileDrawerSection section) {
     if (!mounted || _expandedSection != section) return;
     final sectionContext = _sectionKeys[section]?.currentContext;
     final sectionBox = sectionContext?.findRenderObject();
@@ -308,10 +295,14 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
       padding: AppSpacing.page,
       children: [
         const SizedBox(height: AppSpacing.lg),
-        _buildExpandableSection(
-          context,
-          section: _ProfileDrawerSection.account,
+        ProfileExpandableSection(
+          sectionKey: _sectionKeys[ProfileDrawerSection.account]!,
+          expanded: _expandedSection == ProfileDrawerSection.account,
           header: _buildIdentityHeader(context, provider, isDesktop),
+          itemsBuilder: (ctx) =>
+              _buildSectionItems(ctx, ProfileDrawerSection.account),
+          onReveal: () =>
+              _revealExpandedSection(ProfileDrawerSection.account),
         ),
         const SizedBox(height: AppSpacing.md),
         Material(
@@ -341,49 +332,82 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
               fontWeight: FontWeight.w600,
             )),
         const SizedBox(height: AppSpacing.sm),
-        _buildSettingsPanel(context, [
-          _buildGroup(
-            context,
-            section: _ProfileDrawerSection.review,
+        ProfileSettingsPanel(children: [
+          ProfileSettingsGroup(
+            section: ProfileDrawerSection.review,
             icon: Icons.history_rounded,
             subtitle: '事件词云 · 那年今日',
+            expanded: _expandedSection == ProfileDrawerSection.review,
+            sectionKey: _sectionKeys[ProfileDrawerSection.review]!,
+            onToggle: () => _toggleSection(ProfileDrawerSection.review),
+            onReveal: () => _revealExpandedSection(ProfileDrawerSection.review),
+            itemsBuilder: (ctx) =>
+                _buildSectionItems(ctx, ProfileDrawerSection.review),
           ),
-          _buildGroup(
-            context,
-            section: _ProfileDrawerSection.appearance,
+          ProfileSettingsGroup(
+            section: ProfileDrawerSection.appearance,
             icon: Icons.palette_outlined,
             subtitle: '${switch (themeModeProvider.themeMode) {
               ThemeMode.system => '跟随系统',
               ThemeMode.light => '浅色模式',
               ThemeMode.dark => '深色模式',
             }} · ${AppThemeColorPreset.labelFor(themeModeProvider.themeColor)}',
+            expanded: _expandedSection == ProfileDrawerSection.appearance,
+            sectionKey: _sectionKeys[ProfileDrawerSection.appearance]!,
+            onToggle: () => _toggleSection(ProfileDrawerSection.appearance),
+            onReveal: () =>
+                _revealExpandedSection(ProfileDrawerSection.appearance),
+            itemsBuilder: (ctx) =>
+                _buildSectionItems(ctx, ProfileDrawerSection.appearance),
           ),
-          _buildGroup(
-            context,
-            section: _ProfileDrawerSection.interaction,
+          ProfileSettingsGroup(
+            section: ProfileDrawerSection.interaction,
             icon: Icons.dashboard_customize_outlined,
             subtitle: interactionSubtitle,
+            expanded: _expandedSection == ProfileDrawerSection.interaction,
+            sectionKey: _sectionKeys[ProfileDrawerSection.interaction]!,
+            onToggle: () => _toggleSection(ProfileDrawerSection.interaction),
+            onReveal: () =>
+                _revealExpandedSection(ProfileDrawerSection.interaction),
+            itemsBuilder: (ctx) =>
+                _buildSectionItems(ctx, ProfileDrawerSection.interaction),
           ),
           if (isAndroid)
-            _buildGroup(
-              context,
-              section: _ProfileDrawerSection.reminders,
+            ProfileSettingsGroup(
+              section: ProfileDrawerSection.reminders,
               icon: Icons.notifications_none_rounded,
               subtitle: _remindersGroupSubtitle(),
               needsAttention: reminderNeedsAttention,
+              expanded: _expandedSection == ProfileDrawerSection.reminders,
+              sectionKey: _sectionKeys[ProfileDrawerSection.reminders]!,
+              onToggle: () => _toggleSection(ProfileDrawerSection.reminders),
+              onReveal: () =>
+                  _revealExpandedSection(ProfileDrawerSection.reminders),
+              itemsBuilder: (ctx) =>
+                  _buildSectionItems(ctx, ProfileDrawerSection.reminders),
             ),
-          _buildGroup(
-            context,
-            section: _ProfileDrawerSection.backup,
+          ProfileSettingsGroup(
+            section: ProfileDrawerSection.backup,
             icon: Icons.backup_outlined,
             subtitle: '导出备份 · 导入备份',
+            expanded: _expandedSection == ProfileDrawerSection.backup,
+            sectionKey: _sectionKeys[ProfileDrawerSection.backup]!,
+            onToggle: () => _toggleSection(ProfileDrawerSection.backup),
+            onReveal: () => _revealExpandedSection(ProfileDrawerSection.backup),
+            itemsBuilder: (ctx) =>
+                _buildSectionItems(ctx, ProfileDrawerSection.backup),
           ),
-          _buildGroup(
-            context,
-            section: _ProfileDrawerSection.app,
+          ProfileSettingsGroup(
+            section: ProfileDrawerSection.app,
             icon: Icons.info_outline_rounded,
-            subtitle:
-                supportsInAppUpdateFor(ios: isIOS) ? '检查更新 · 运行日志' : '运行日志',
+            subtitle: supportsInAppUpdateFor(ios: isIOS)
+                ? '检查更新 · 运行日志'
+                : '运行日志',
+            expanded: _expandedSection == ProfileDrawerSection.app,
+            sectionKey: _sectionKeys[ProfileDrawerSection.app]!,
+            onToggle: () => _toggleSection(ProfileDrawerSection.app),
+            onReveal: () => _revealExpandedSection(ProfileDrawerSection.app),
+            itemsBuilder: (ctx) => _buildSectionItems(ctx, ProfileDrawerSection.app),
           ),
         ]),
         const SizedBox(height: AppSpacing.lg),
@@ -416,7 +440,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
                 : '选择后可同步数据';
 
     return Semantics(
-      expanded: _expandedSection == _ProfileDrawerSection.account,
+      expanded: _expandedSection == ProfileDrawerSection.account,
       child: ListTile(
         contentPadding: EdgeInsets.zero,
         leading: CircleAvatar(
@@ -434,143 +458,17 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
         ),
         title: Text(label, style: AppText.sectionTitle),
         subtitle: Text(subtitle, style: AppText.caption),
-        trailing: _buildExpansionArrow(context, _ProfileDrawerSection.account),
-        onTap: () => _toggleSection(_ProfileDrawerSection.account),
-      ),
-    );
-  }
-
-  Widget _buildGroup(
-    BuildContext context, {
-    required _ProfileDrawerSection section,
-    required IconData icon,
-    required String subtitle,
-    bool needsAttention = false,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final expanded = _expandedSection == section;
-    return _buildExpandableSection(
-      context,
-      section: section,
-      header: Semantics(
-        expanded: expanded,
-        child: ListTile(
-          leading: Icon(icon,
-              color: expanded
-                  ? colorScheme.primary
-                  : colorScheme.onSurfaceVariant),
-          title: Text(section.title,
-              style: AppText.sectionTitle.copyWith(
-                color: expanded ? colorScheme.primary : colorScheme.onSurface,
-              )),
-          subtitle: expanded
-              ? null
-              : Text(
-                  subtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.caption.copyWith(
-                    color: needsAttention
-                        ? colorScheme.error
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (needsAttention) ...[
-                Icon(Icons.error_outline_rounded,
-                    color: colorScheme.error, size: AppSpacing.lg),
-                const SizedBox(width: AppSpacing.xs),
-              ],
-              _buildExpansionArrow(context, section),
-            ],
-          ),
-          onTap: () => _toggleSection(section),
+        trailing: ProfileExpansionArrow(
+          expanded: _expandedSection == ProfileDrawerSection.account,
         ),
-      ),
-    );
-  }
-
-  Widget _buildExpansionArrow(
-    BuildContext context,
-    _ProfileDrawerSection section,
-  ) {
-    return AnimatedRotation(
-      turns: _expandedSection == section ? 0.25 : 0,
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : kThemeAnimationDuration,
-      curve: Curves.easeInOut,
-      child: const Icon(Icons.chevron_right),
-    );
-  }
-
-  Widget _buildExpandableSection(
-    BuildContext context, {
-    required _ProfileDrawerSection section,
-    required Widget header,
-  }) {
-    return Column(
-      key: _sectionKeys[section],
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        header,
-        AnimatedSize(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : kThemeAnimationDuration,
-          curve: Curves.easeInOut,
-          alignment: Alignment.topCenter,
-          onEnd: () => _revealExpandedSection(section),
-          child: _expandedSection == section
-              ? Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.sm,
-                    0,
-                    AppSpacing.sm,
-                    AppSpacing.sm,
-                  ),
-                  child: Material(
-                    color:
-                        context.wallpaperFill(AppSurfaces.of(context).subtle),
-                    borderRadius: AppRadius.controlAll,
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: _buildSectionItems(context, section),
-                    ),
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSettingsPanel(BuildContext context, List<Widget> children) {
-    return Card(
-      margin: EdgeInsets.zero,
-      color: context.wallpaperFill(AppSurfaces.of(context).card),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0)
-              const Divider(
-                height: AppSizes.hairline,
-                indent: AppSpacing.lg + AppSpacing.xl + AppSpacing.lg,
-              ),
-            children[i],
-          ],
-        ],
+        onTap: () => _toggleSection(ProfileDrawerSection.account),
       ),
     );
   }
 
   List<Widget> _buildSectionItems(
     BuildContext context,
-    _ProfileDrawerSection section,
+    ProfileDrawerSection section,
   ) {
     final provider = _DrawerPorts(
       status: context.read<SettingsStatusView>(),
@@ -584,7 +482,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     final isDesktop = widget.desktopPlatformOverride ?? isDesktopPlatform;
     final isIOS = widget.iosPlatformOverride ?? Platform.isIOS;
     return switch (section) {
-      _ProfileDrawerSection.account => [
+      ProfileDrawerSection.account => [
           if (isDesktop || provider.status.isManualIdentityMode)
             _buildManualIdentitySection(context, provider, title: '用户身份')
           else
@@ -600,7 +498,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
             onTap: () => _openScreen(const FeishuCalendarSettingsScreen()),
           ),
         ],
-      _ProfileDrawerSection.review => [
+      ProfileDrawerSection.review => [
           ListTile(
             leading: const Icon(Icons.bubble_chart_outlined),
             title: const Text('事件词云'),
@@ -623,7 +521,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
           ),
           ..._buildOnThisDayPopupItem(context),
         ],
-      _ProfileDrawerSection.interaction => [
+      ProfileDrawerSection.interaction => [
           if (isDesktop && context.read<DesktopLayoutProvider?>() != null)
             ListTile(
               leading: const Icon(Icons.view_sidebar_outlined),
@@ -658,7 +556,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
           ..._buildHapticsItem(context),
           const MenuBarSettingsTiles(),
         ],
-      _ProfileDrawerSection.appearance => [
+      ProfileDrawerSection.appearance => [
           ListTile(
             leading: const Icon(Icons.palette_outlined),
             title: const Text('外观模式'),
@@ -709,14 +607,14 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
             onTap: () => _openBackgroundImageSettings(backgroundImage),
           ),
         ],
-      _ProfileDrawerSection.reminders => [
+      ProfileDrawerSection.reminders => [
           _buildDiaryReminderSection(context, Theme.of(context).colorScheme),
           _buildTimeBlockReminderSection(
             context,
             Theme.of(context).colorScheme,
           ),
         ],
-      _ProfileDrawerSection.backup => [
+      ProfileDrawerSection.backup => [
           ListTile(
             leading: const Icon(Icons.upload_file_outlined),
             title: const Text('导出备份'),
@@ -742,7 +640,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
             },
           ),
         ],
-      _ProfileDrawerSection.app => [
+      ProfileDrawerSection.app => [
           // iOS 无自更新通道，隐藏入口，避免下载 APK 后装不上。
           if (supportsInAppUpdateFor(ios: isIOS))
             ListTile(
