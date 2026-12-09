@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:time_manager/main.dart' show isDismissiblePopupRoute;
+import 'package:time_manager/utils/route_guards.dart';
 import 'package:time_manager/providers/desktop_shortcut_provider.dart';
 import 'package:time_manager/widgets/desktop_shortcut_host.dart';
 import 'package:time_manager/widgets/main_tab_activity.dart';
