@@ -7,6 +7,7 @@ import '../contracts/category_sidebar_view.dart';
 import '../contracts/target_actions.dart';
 import '../models/category.dart';
 import '../models/target.dart';
+import '../models/target_validation.dart';
 
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -161,47 +162,25 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
     });
   }
 
-  String? _positiveNumber(String? value,
-      {required String label, bool integer = false}) {
-    final raw = value?.trim() ?? '';
-    final parsed =
-        integer ? int.tryParse(raw)?.toDouble() : double.tryParse(raw);
-    if (parsed == null || !parsed.isFinite || parsed <= 0) {
-      return integer ? '请输入正整数$label' : '请输入大于 0 的$label';
-    }
-    return null;
-  }
-
-  int? _timeMinutes(String value, {bool allowDayEnd = false}) {
-    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value.trim());
-    if (match == null) return null;
-    final hour = int.parse(match.group(1)!);
-    final minute = int.parse(match.group(2)!);
-    if (allowDayEnd && hour == 24 && minute == 0) return 1440;
-    if (hour > 23 || minute > 59) return null;
-    return hour * 60 + minute;
-  }
-
   String? _validationMessage() {
     if (_eventName.trim().isEmpty) return '请选择关联事件';
     if (_selectedType == TargetType.duration) {
-      final message = _positiveNumber(_durationValue, label: '时长');
+      final message = TargetValidation.validateDurationInput(_durationValue);
       if (message != null) return message;
     } else if (_selectedType == TargetType.frequency) {
-      final message =
-          _positiveNumber(_frequencyCount, label: '次数', integer: true);
+      final message = TargetValidation.validateFrequencyInput(_frequencyCount);
       if (message != null) return message;
     } else {
-      if (_timeMinutes(_targetTime) == null) return '请输入有效的目标时间（HH:mm）';
-      final start = _timeMinutes(_startTime);
-      final end = _timeMinutes(_endTime, allowDayEnd: true);
-      if (start == null || end == null || start >= end) {
-        return '有效时间区间的结束时间必须晚于开始时间';
-      }
+      final timeMessage =
+          TargetValidation.validateTimePointTarget(_targetTime);
+      if (timeMessage != null) return timeMessage;
+      final rangeMessage =
+          TargetValidation.validateTimeRange(_startTime, _endTime);
+      if (rangeMessage != null) return rangeMessage;
     }
     if (_selectedType != TargetType.timePoint &&
         (_periodMode == '每n天' || _periodMode == 'n天内')) {
-      return _positiveNumber(_periodDaysValue, label: '天数', integer: true);
+      return TargetValidation.validatePeriodDaysInput(_periodDaysValue);
     }
     if (_selectedType != TargetType.timePoint &&
         _periodMode == '起止日期' &&
@@ -212,6 +191,15 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
   }
 
   // --- 辅助方法：显示输入弹窗 ---
+  String? _validateNumberInput(String title, String value) {
+    return switch (title) {
+      '时长(小时)' => TargetValidation.validateDurationInput(value),
+      '次数' => TargetValidation.validateFrequencyInput(value),
+      '天数' => TargetValidation.validatePeriodDaysInput(value),
+      _ => value.trim().isEmpty ? '请输入$title' : null,
+    };
+  }
+
   Future<void> _showInputDialog(
       String title, String currentValue, Function(String) onSave,
       {bool isNumber = false}) async {
@@ -237,9 +225,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
           TextButton(
             onPressed: () {
               final error = isNumber
-                  ? _positiveNumber(inputValue,
-                      label: title == '时长(小时)' ? '时长' : title,
-                      integer: title != '时长(小时)')
+                  ? _validateNumberInput(title, inputValue)
                   : (inputValue.trim().isEmpty ? '请输入$title' : null);
               if (error != null) {
                 showAppSnackBar(context, error);
@@ -404,7 +390,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
         ? _categoryId
         : (categoryActions.resolveCategoryIdForLabel(_eventName) ?? '');
     final newTarget = Target(
-      id: widget.target?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      id: widget.target?.id ?? TargetValidation.newId(DateTime.now()),
       name: _eventName,
       categoryId: categoryId,
       type: _selectedType,
@@ -668,9 +654,9 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
                     _selectedType == TargetType.duration ? '目标时长' : '目标次数',
                 suffixText: _selectedType == TargetType.duration ? '小时' : '次',
               ),
-              validator: (value) => _positiveNumber(value,
-                  label: _selectedType == TargetType.duration ? '时长' : '次数',
-                  integer: _selectedType == TargetType.frequency),
+              validator: (value) => _selectedType == TargetType.duration
+                  ? TargetValidation.validateDurationInput(value)
+                  : TargetValidation.validateFrequencyInput(value),
               onChanged: (value) => setState(() {
                 if (_selectedType == TargetType.duration) {
                   _durationValue = value;
@@ -722,7 +708,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
               decoration:
                   const InputDecoration(labelText: '周期天数', suffixText: '天'),
               validator: (value) =>
-                  _positiveNumber(value, label: '天数', integer: true),
+                  TargetValidation.validatePeriodDaysInput(value),
               onChanged: (value) => setState(() {
                 _periodDaysValue = value.trim();
                 _selectedPeriod = _periodMode.replaceAll('n', _periodDaysValue);
@@ -827,9 +813,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
       textInputAction: TextInputAction.next,
       decoration: InputDecoration(labelText: label, hintText: 'HH:mm'),
       validator: (raw) =>
-          _timeMinutes(raw ?? '', allowDayEnd: allowDayEnd) == null
-              ? '请输入有效时间（HH:mm）'
-              : null,
+          TargetValidation.validateTimeInput(raw ?? '', allowDayEnd: allowDayEnd),
       onChanged: onChanged,
     );
   }

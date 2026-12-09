@@ -8,6 +8,7 @@ import '../models/parsed_backup.dart';
 import '../models/pending_sync_state.dart';
 import '../models/schedule_template_state.dart';
 import '../models/target_state.dart';
+import '../models/target_validation.dart';
 import 'backup_codec.dart';
 import 'schedule_day_store.dart';
 
@@ -168,7 +169,7 @@ class ScheduleBackupService {
       ..addAll(backup.deletedRelations);
     targets.targets
       ..clear()
-      ..addAll(backup.targets);
+      ..addAll(TargetValidation.normalizeAll(backup.targets));
     days.replaceAll(backup.dailySlots);
     templates.templates
       ..clear()

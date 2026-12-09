@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../models/target.dart';
+import '../models/target_validation.dart';
 
 /// 一份目标同步文档，对应 Gitee 上的 `targets/{userCode}.json`。
 class TargetDocument {
@@ -37,11 +38,11 @@ TargetDocument parseTargetDocument(String? content) {
     if (rawTargets is List) {
       for (final item in rawTargets) {
         if (item is Map<String, dynamic>) {
-          targets.add(Target.fromJson(item));
+          targets.add(TargetValidation.normalize(Target.fromJson(item)));
         } else if (item is Map) {
-          targets.add(Target.fromJson(
+          targets.add(TargetValidation.normalize(Target.fromJson(
             item.map((key, value) => MapEntry(key.toString(), value)),
-          ));
+          )));
         }
       }
     }

@@ -159,6 +159,22 @@ void main() {
     expect(parseTargetDocument('not-json').isValid, isFalse);
   });
 
+  test('解析远端文档时归一化负值与空白字段', () {
+    final document = parseTargetDocument(
+      '{"updated_at":1,"targets":[{"id":"a","name":"阅读","type":0,"color":1,'
+      '"period":"  ","durationHours":-2,"frequencyCount":-3,'
+      '"targetTime":" 09:00 ","updatedAt":5}]}',
+    );
+
+    final parsed = document.targets.single;
+    expect(parsed.id, 'a');
+    expect(parsed.period, '每天');
+    expect(parsed.durationHours, 0);
+    expect(parsed.frequencyCount, 0);
+    expect(parsed.targetTime, '09:00');
+    expect(parsed.updatedAt, 5);
+  });
+
   test('合并不会修改输入文档', () {
     final local = TargetDocument(
       updatedAt: 100,
