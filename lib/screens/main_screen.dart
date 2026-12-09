@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/screens/profile_screen.dart';
 import '../models/main_tab_id.dart';
 import '../models/global_search_result.dart';
@@ -12,6 +11,7 @@ import '../providers/main_tab_provider.dart';
 import '../providers/menu_bar_provider.dart';
 import '../providers/desktop_layout_provider.dart';
 import '../providers/on_this_day_popup_provider.dart';
+import '../providers/controllers/on_this_day_auto_show_controller.dart';
 import '../contracts/schedule_actions.dart';
 import '../contracts/schedule_query.dart';
 import '../contracts/shell_status_view.dart';
@@ -31,6 +31,7 @@ import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import '../utils/adaptive.dart';
 import '../utils/app_lifecycle.dart';
+import '../utils/diary_index_waiter.dart';
 import '../utils/app_snack_bar.dart';
 import '../utils/platform_features.dart';
 import '../widgets/data_failure_banner.dart';
@@ -117,14 +118,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     ));
   }
 
-  // 那年今日弹窗状态
-  String? _onThisDayShownDateKey; // 本次会话已弹过的日期（跨午夜时重置）
-  // 本次会话已经检查过、但当天没有可回顾数据的日期。不记下来的话，
-  // 之后每次 notifyListeners 都会重扫一遍历史数据（含整份出行记录解析）。
-  String? _onThisDayCheckedEmptyDateKey;
-  bool _onThisDayChecking = false; // 正在检查中（防并发重复触发）
   bool _reminderSourceReady = false; // 时间块数据是否已就绪（用于识别就绪边沿）
-  static const _lastShownDateKey = 'on_this_day_last_shown_date';
 
   late final ScheduleQuery _query;
   late final ShellStatusView _shell;
@@ -134,6 +128,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   late final OnThisDayPopupProvider? _onThisDayPopup;
   late final SyncStatusCoordinator? _syncCoordinator;
   late final DiaryAutoSyncService _diaryAutoSync;
+  late final OnThisDayAutoShowController _onThisDay;
   MenuBarProvider? _menuBar;
 
   @override
@@ -153,6 +148,19 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     // 主窗口重新可见时再补一次。
     _menuBar = context.read<MenuBarProvider?>();
     _menuBar?.addListener(_onMenuBarStateChanged);
+    _onThisDay = OnThisDayAutoShowController(
+      now: DateTime.now,
+      isMounted: () => mounted,
+      isShellReady: () => _shell.isInitialLoadFinished,
+      isMainSurfaceActive: () => _menuBar?.isMainSurfaceActive ?? true,
+      autoShowEnabled: () => _onThisDayPopup?.autoShow ?? true,
+      isFullyIndexed: () => _search.isFullyIndexed,
+      waitForDiaryIndex: () => waitForDiaryIndex(_search),
+      collectEntries: (date) => OnThisDayService.collectEntries(
+        slotsForDate: _query.getSlotsForDate,
+        referenceDate: date,
+      ),
+    );
     // 日记上传不依赖日记页是否打开：冷启动和回前台都补推一次遗留草稿。
     _diaryAutoSync = DiaryAutoSyncService();
     _shell.addListener(_tryShowOnThisDay);
@@ -205,17 +213,6 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _shortcutFocus.dispose();
     super.dispose();
-  }
-
-  /// 等待由日记页或日记搜索触发的索引加载完成（最多等待 15 秒）。
-  Future<void> _waitForDiaryIndex() async {
-    if (_search.isLoaded || !_search.isLoading) return;
-    final deadline = DateTime.now().add(const Duration(seconds: 15));
-    while (!_search.isLoaded && _search.isLoading) {
-      if (DateTime.now().isAfter(deadline)) return;
-      // 等一小段再轮询，避免忙等
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    }
   }
 
   @override
@@ -312,68 +309,17 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _tryShowOnThisDay() async {
-    // 面板显示或只剩菜单栏图标时，主界面不是当前可交互表面。
-    if (!(_menuBar?.isMainSurfaceActive ?? true)) return;
-    // 用户选了「仅手动查看」→ 不自动弹层（「记录回顾 → 那年今日」仍可查看）
-    if (!(_onThisDayPopup?.autoShow ?? true)) return;
-    // 正在检查中 → 跳过（防并发：notifyListeners 多次触发时防止弹两次）
-    if (_onThisDayChecking) return;
-    if (!mounted) return;
-    _onThisDayChecking = true;
-    try {
-      if (!_shell.isInitialLoadFinished) {
-        return; // 数据未就绪，等 notifyListeners 再触发
-      }
+    final result = await _onThisDay.evaluate();
+    if (!mounted || !result.shouldShow) return;
 
-      final now = DateTime.now();
-      final todayKey = OnThisDayService.dateKeyOf(now);
-
-      // 本次会话已弹过同一天 → 跳过
-      if (_onThisDayShownDateKey == todayKey) return;
-      // 本次会话已检查过、确认没有可回顾数据 → 不再重复扫描
-      if (_onThisDayCheckedEmptyDateKey == todayKey) return;
-
-      // 今天已经弹过就不再弹（跨会话持久化判断）
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getString(_lastShownDateKey) == todayKey) return;
-
-      // 等待日记索引加载完成（提升日记命中率）
-      await _waitForDiaryIndex();
-      if (!mounted) return;
-
-      // 收集三数据源（时间记录 + 日记 + 出行），任一有数据就弹
-      final entries = await OnThisDayService.collectEntries(
-        slotsForDate: _query.getSlotsForDate,
-      );
-      if (!mounted) return;
-      if (entries.isEmpty) {
-        // 往年同日无任何数据就不弹；同一天后续的 notify 也不再重扫。
-        // 但日记索引还没完全就绪时结果可能不完整（只覆盖本地草稿或旧索引），
-        // 这时不缓存，等索引就绪后的 notify 再补查一次。
-        if (_search.isFullyIndexed) {
-          _onThisDayCheckedEmptyDateKey = todayKey;
-        }
-        return;
-      }
-
-      // 记录本次会话已弹，避免重复触发
-      _onThisDayShownDateKey = todayKey;
-
-      // 弹窗真正显示后再标记"今天已显示"（落盘）
-      // 通过 onShown 回调在 showModalBottomSheet 完成动画后写入
-      showOnThisDaySheet(
-        context,
-        entries: entries,
-        month: now.month,
-        day: now.day,
-        onShown: () async {
-          final p = await SharedPreferences.getInstance();
-          await p.setString(_lastShownDateKey, todayKey);
-        },
-      );
-    } finally {
-      _onThisDayChecking = false;
-    }
+    final date = result.date!;
+    showOnThisDaySheet(
+      context,
+      entries: result.entries,
+      month: date.month,
+      day: date.day,
+      onShown: () => unawaited(_onThisDay.markShown(result.dateKey!)),
+    );
   }
 
   void _onTabSettingsChanged() {

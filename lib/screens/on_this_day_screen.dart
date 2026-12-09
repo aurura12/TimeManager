@@ -8,6 +8,7 @@ import '../contracts/diary_search_index.dart';
 import '../services/on_this_day_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import '../utils/diary_index_waiter.dart';
 import '../widgets/date_picker_panel.dart';
 import '../widgets/on_this_day_year_card.dart';
 
@@ -43,7 +44,7 @@ class _OnThisDayScreenState extends State<OnThisDayScreen> {
     setState(() => _loading = true);
     try {
       // 等待日记索引就绪（首次进入时提升日记命中率，最多 15 秒超时）
-      await _waitForDiaryIndex();
+      await waitForDiaryIndex(_search);
       if (!mounted) return;
       final entries = await OnThisDayService.collectEntries(
         slotsForDate: provider.getSlotsForDate,
@@ -60,15 +61,6 @@ class _OnThisDayScreenState extends State<OnThisDayScreen> {
         _entries = const [];
         _loading = false;
       });
-    }
-  }
-
-  Future<void> _waitForDiaryIndex() async {
-    if (_search.isLoaded || !_search.isLoading) return;
-    final deadline = DateTime.now().add(const Duration(seconds: 15));
-    while (!_search.isLoaded && _search.isLoading) {
-      if (DateTime.now().isAfter(deadline)) return;
-      await Future<void>.delayed(const Duration(milliseconds: 200));
     }
   }
 
