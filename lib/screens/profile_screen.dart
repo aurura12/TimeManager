@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../models/daily_statistics.dart';
 import '../models/main_tab_id.dart';
+import '../models/sync_center_state.dart';
 import '../providers/main_tab_provider.dart';
 import '../widgets/profile_settings_drawer.dart';
 import '../widgets/calendar_sync_status_badge.dart';
@@ -12,6 +13,7 @@ import '../widgets/main_tab_navigation.dart';
 import '../contracts/statistics_query.dart';
 import '../utils/platform_features.dart';
 import 'event_detail_screen.dart';
+import 'sync_center_screen.dart';
 
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -161,6 +163,13 @@ class ProfileScreenState extends State<ProfileScreen>
           if (!isDesktopPlatform)
             CalendarSyncStatusBadge(
               onNotLoggedIn: () => Scaffold.of(context).openDrawer(),
+              onOpenSyncCenter: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => const SyncCenterScreen(
+                    initialModule: SyncModule.googleCalendar,
+                  ),
+                ),
+              ),
             ),
         ],
       ),

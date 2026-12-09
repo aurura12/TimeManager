@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:time_manager/models/sync_center_state.dart';
-import 'package:time_manager/screens/sync_center_screen.dart';
 import 'package:time_manager/services/sync_center_service.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'package:time_manager/widgets/sync_status_button.dart';
@@ -24,8 +23,9 @@ Future<SyncCenterController> _controller() async {
 Future<void> _pump(
   WidgetTester tester,
   SyncCenterController controller,
-  List<SyncModule> modules,
-) async {
+  List<SyncModule> modules, {
+  VoidCallback? onPressed,
+}) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<SyncCenterController>.value(
       value: controller,
@@ -33,7 +33,13 @@ Future<void> _pump(
         theme: AppTheme.light(),
         home: Scaffold(
           appBar: AppBar(
-            actions: [SyncStatusButton(modules: modules, controller: controller)],
+            actions: [
+              SyncStatusButton(
+                modules: modules,
+                controller: controller,
+                onPressed: onPressed ?? () {},
+              ),
+            ],
           ),
         ),
       ),
@@ -54,20 +60,26 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
-  testWidgets('待同步显示黄点图标，点击进入同步中心', (tester) async {
+  testWidgets('待同步显示黄点图标，点击触发页面回调', (tester) async {
     final controller = await _controller();
     controller.coordinator.report(
       SyncModule.diary,
       const SyncOperationResult.pending('有日记待上传', pendingUploadCount: 1),
     );
-    await _pump(tester, controller, const [SyncModule.diary]);
+    var pressed = 0;
+    await _pump(
+      tester,
+      controller,
+      const [SyncModule.diary],
+      onPressed: () => pressed++,
+    );
 
     expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
 
     await tester.tap(find.byType(IconButton));
     await tester.pumpAndSettle();
 
-    expect(find.byType(SyncCenterScreen), findsOneWidget);
+    expect(pressed, 1);
   });
 
   testWidgets('失败显示错误图标', (tester) async {

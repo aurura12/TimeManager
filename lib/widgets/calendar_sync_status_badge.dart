@@ -1,10 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../models/sync_center_state.dart';
 import '../contracts/sync_actions.dart';
 import '../contracts/sync_status_view.dart';
-import '../screens/sync_center_screen.dart';
 import '../contracts/google_account.dart';
 
 import '../theme/app_semantic_colors.dart';
@@ -13,8 +11,13 @@ import '../theme/app_tokens.dart';
 import '../utils/app_snack_bar.dart';
 class CalendarSyncStatusBadge extends StatelessWidget {
   final VoidCallback? onNotLoggedIn;
+  final VoidCallback onOpenSyncCenter;
 
-  const CalendarSyncStatusBadge({super.key, this.onNotLoggedIn});
+  const CalendarSyncStatusBadge({
+    super.key,
+    this.onNotLoggedIn,
+    required this.onOpenSyncCenter,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -147,12 +150,7 @@ class CalendarSyncStatusBadge extends StatelessWidget {
       }
     } else {
       // 同步动作统一进同步中心，徽章只保留状态与账号重连。
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              const SyncCenterScreen(initialModule: SyncModule.googleCalendar),
-        ),
-      );
+      onOpenSyncCenter();
     }
   }
 

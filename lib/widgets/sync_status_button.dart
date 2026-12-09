@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/sync_center_state.dart';
-import '../screens/sync_center_screen.dart';
 import '../services/sync_center_service.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -16,8 +15,8 @@ class SyncStatusButton extends StatelessWidget {
   const SyncStatusButton({
     super.key,
     required this.modules,
+    required this.onPressed,
     this.controller,
-    this.onPressed,
   });
 
   /// 本页关注的同步模块，取其中最严重的状态展示。
@@ -26,8 +25,8 @@ class SyncStatusButton extends StatelessWidget {
   /// 仅供测试注入；生产环境从 Provider 读取全局控制器。
   final SyncCenterController? controller;
 
-  /// 默认打开同步中心；需要定位到具体模块时由页面传入。
-  final VoidCallback? onPressed;
+  /// 点击动作由页面传入；组件不直接打开同步中心。
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -58,12 +57,7 @@ class SyncStatusButton extends StatelessWidget {
         );
         return IconButton(
           tooltip: _tooltip(state),
-          onPressed: onPressed ??
-              () => Navigator.of(context).push<void>(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const SyncCenterScreen(),
-                    ),
-                  ),
+          onPressed: onPressed,
           icon: Stack(
             clipBehavior: Clip.none,
             children: [

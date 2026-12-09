@@ -82,6 +82,29 @@ void main() {
     );
   });
 
+  test('widgets 不得依赖 screens（历史例外见 allowlist）', () {
+    const legacyWidgetScreenImports = {
+      'lib/widgets/profile_settings_drawer.dart',
+      'lib/widgets/wake_up_card.dart',
+    };
+    final violations = <String>[];
+    for (final file in dartFilesIn(Directory('lib/widgets'))) {
+      final path = file.path.replaceAll('\\', '/');
+      if (legacyWidgetScreenImports.contains(path)) continue;
+      for (final line in dependencyTargets(file)) {
+        if (line.contains('screens/') ||
+            line.contains('package:time_manager/screens')) {
+          violations.add('${file.path}: $line');
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '组件只接收回调，不直接打开页面：\n${violations.join('\n')}',
+    );
+  });
+
   test('模型层不得依赖 services 或 providers', () {
     final violations = <String>[];
     for (final file in dartFilesIn(modelsDir)) {
