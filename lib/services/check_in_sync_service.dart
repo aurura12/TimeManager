@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show Uint8List;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/check_in_document.dart';
 import '../models/check_in_goal.dart';
@@ -18,7 +16,7 @@ import 'check_in_image_service.dart';
 import 'check_in_local_store.dart';
 import 'check_in_location_service.dart';
 import 'check_in_photo_cache.dart';
-import 'check_in_photo_resource.dart';
+import 'check_in_photo_cleanup_queue.dart';
 import 'check_in_rules.dart';
 import 'diary_local_store.dart';
 import 'google_calendar_service.dart';
@@ -67,7 +65,6 @@ class CheckInSyncResult {
 
 /// 打卡数据同步编排
 class CheckInSyncService {
-  static const _pendingPhotoCleanupKey = 'check_in_pending_photo_cleanup_v1';
 
   CheckInSyncService({
     SyncStatusCoordinator? statusCoordinator,
@@ -944,7 +941,7 @@ class CheckInSyncService {
         if (token == null) {
           return CheckInSyncResult.offline('未配置当前平台同步 Token');
         }
-        final pending = await _loadPendingPhotoCleanup();
+        final pending = await CheckInPhotoCleanupQueue.load();
         if (pending.isEmpty) return CheckInSyncResult.ok(_document);
         final failed = await _attemptPhotoCleanup(
           token: token,
@@ -973,41 +970,14 @@ class CheckInSyncService {
     return token;
   }
 
-  Future<Set<String>> _loadPendingPhotoCleanup() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_pendingPhotoCleanupKey);
-      if (raw == null || raw.trim().isEmpty) return <String>{};
-      final decoded = json.decode(raw);
-      if (decoded is! List) return <String>{};
-      return decoded.whereType<String>().where(_isManagedPhotoPath).toSet();
-    } catch (_) {
-      return <String>{};
-    }
-  }
-
-  Future<void> _savePendingPhotoCleanup(Set<String> paths) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (paths.isEmpty) {
-        await prefs.remove(_pendingPhotoCleanupKey);
-      } else {
-        await prefs.setString(
-            _pendingPhotoCleanupKey, json.encode(paths.toList()));
-      }
-    } catch (_) {
-      // 清理状态本身不能让已经成功的目标/记录删除变成失败。
-    }
-  }
-
   Future<Set<String>> _attemptPhotoCleanup({
     required String token,
     required Iterable<String> paths,
     required String commitPrefix,
   }) async {
     final allPaths = {
-      ...await _loadPendingPhotoCleanup(),
-      ...paths.where(_isManagedPhotoPath),
+      ...await CheckInPhotoCleanupQueue.load(),
+      ...paths.where(CheckInPhotoCleanupQueue.isManagedPath),
     };
     final failed = <String>{};
     for (final path in allPaths) {
@@ -1029,12 +999,8 @@ class CheckInSyncService {
         failed.add(path);
       }
     }
-    await _savePendingPhotoCleanup(failed);
+    await CheckInPhotoCleanupQueue.save(failed);
     return failed;
-  }
-
-  static bool _isManagedPhotoPath(String path) {
-    return CheckInPhotoResource.normalizePath(path) != null;
   }
 
   Future<GoogleCalendarUser?> _requireUser() async {
