@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
+import '../../contracts/target_actions.dart';
 import '../../models/deleted_snapshots.dart';
 import '../../models/target.dart';
 import 'domain_effects.dart';
@@ -9,7 +10,7 @@ import 'domain_views.dart';
 ///
 /// 统计读数（进度/历史/打卡状态）不在这一域，后续由 StatisticsController
 /// 承担；这里只管目标文档本身。
-class TargetController extends ChangeNotifier {
+class TargetController extends ChangeNotifier implements TargetActions {
   TargetController({required this.state, required this.effects});
 
   final TargetStateView state;
@@ -19,6 +20,7 @@ class TargetController extends ChangeNotifier {
 
   Target? targetById(String id) => state.target.byId(id);
 
+  @override
   void addTarget(Target target, {int? index}) {
     if (!effects.allowMutation()) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -32,6 +34,7 @@ class TargetController extends ChangeNotifier {
   /// 更新目标并等待本地保存完成。
   ///
   /// 保存失败时回滚内存中的目标，调用方可以据此决定是否关闭编辑页。
+  @override
   Future<bool> updateTarget(Target newTarget) async {
     if (!effects.allowMutation()) return false;
     final index = state.target.indexOf(newTarget.id);
@@ -72,6 +75,7 @@ class TargetController extends ChangeNotifier {
   }
 
   /// 删除目标并返回撤销快照（含删除前的位置）。
+  @override
   DeletedTargetSnapshot? deleteTarget(Target target) {
     if (!effects.allowMutation()) return null;
     final index = state.target.removeForDelete(
@@ -90,6 +94,7 @@ class TargetController extends ChangeNotifier {
   ///
   /// 复用 [addTarget]：它已内置「移除墓碑 + updatedAt 提到当前时间」，
   /// 恢复后的目标在与远端文档合并时能胜过旧墓碑。
+  @override
   bool undoDeleteTarget(Target target, {int? previousIndex}) {
     if (!effects.allowMutation()) return false;
     if (state.target.targets.any((t) => t.id == target.id)) return false;
@@ -97,6 +102,7 @@ class TargetController extends ChangeNotifier {
     return true;
   }
 
+  @override
   void reorderTargets(int oldIndex, int newIndex) {
     if (!effects.allowMutation()) return;
     state.target.reorder(

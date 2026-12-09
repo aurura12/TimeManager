@@ -1061,7 +1061,7 @@ void main() {
             InheritedProvider<ScheduleActions>(create: (c) => c.read<TimeProvider>()),
             InheritedProvider<CategoryActions>(create: (c) => c.read<TimeProvider>()),
             InheritedProvider<TemplateActions>(create: (c) => c.read<TimeProvider>()),
-            InheritedProvider<TargetActions>(create: (c) => c.read<TimeProvider>()),
+            InheritedProvider<TargetActions>(create: (c) => c.read<TimeProvider>().targetActions),
             InheritedProvider<SyncActions>(create: (c) => c.read<TimeProvider>()),
             InheritedProvider<IdentityActions>(create: (c) => c.read<TimeProvider>()),
             InheritedProvider<BackupActions>(create: (c) => c.read<TimeProvider>()),

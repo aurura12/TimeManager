@@ -356,7 +356,6 @@ class TimeProvider
         ScheduleActions,
         CategoryActions,
         TemplateActions,
-        TargetActions,
         SyncActions,
         IdentityActions,
         BackupActions {
@@ -1826,27 +1825,8 @@ class TimeProvider
   bool undoDeleteCategory(DeletedCategorySnapshot snapshot) =>
       _category.undoDeleteCategory(snapshot);
 
-  @override
-  void addTarget(Target target, {int? index}) =>
-      _target.addTarget(target, index: index);
-
-  /// 更新目标并等待本地保存完成；失败时回滚内存并返回 false。
-  @override
-  Future<bool> updateTarget(Target newTarget) => _target.updateTarget(newTarget);
-
-  /// 删除目标并返回撤销快照（含删除前的位置）。
-  @override
-  DeletedTargetSnapshot? deleteTarget(Target target) =>
-      _target.deleteTarget(target);
-
-  /// 恢复刚删除的目标（提示条撤销专用）。
-  @override
-  bool undoDeleteTarget(Target target, {int? previousIndex}) =>
-      _target.undoDeleteTarget(target, previousIndex: previousIndex);
-
-  @override
-  void reorderTargets(int oldIndex, int newIndex) =>
-      _target.reorderTargets(oldIndex, newIndex);
+  /// 目标写入面已由 [TargetController] 直接实现契约；门面只把它交给组合根。
+  TargetActions get targetActions => _target;
 
   /// 目标进度/历史、统计、事件历史与搜索全部委托只读控制器。
   @override

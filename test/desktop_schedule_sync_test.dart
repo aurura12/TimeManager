@@ -182,7 +182,7 @@ void main() {
     final provider = await _createProvider();
     addTearDown(provider.dispose);
     for (final name in ['A', 'B', 'C', 'D']) {
-      provider.addTarget(Target(
+      provider.targetActions.addTarget(Target(
         id: name,
         name: name,
         type: TargetType.duration,
@@ -191,7 +191,7 @@ void main() {
       ));
     }
 
-    provider.reorderTargets(0, 2);
+    provider.targetActions.reorderTargets(0, 2);
 
     expect(provider.targets.map((target) => target.name), ['B', 'C', 'A', 'D']);
   });

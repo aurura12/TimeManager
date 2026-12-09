@@ -805,7 +805,7 @@ void main() {
     provider.removeEventFromSlot(0, date: DateTime(2099, 2, 1));
     provider.addCategory(Category(name: '失败后分类', color: Colors.orange));
     provider.setCategoryExpandState('failed', false);
-    provider.addTarget(Target(
+    provider.targetActions.addTarget(Target(
       id: 'failed-target',
       name: '失败后目标',
       type: TargetType.duration,
@@ -2347,7 +2347,7 @@ void main() {
           InheritedProvider<ScheduleActions>.value(value: provider),
           InheritedProvider<CategoryActions>.value(value: provider),
           InheritedProvider<TemplateActions>.value(value: provider),
-          InheritedProvider<TargetActions>.value(value: provider),
+          InheritedProvider<TargetActions>.value(value: provider.targetActions),
           InheritedProvider<SyncActions>.value(value: provider),
           InheritedProvider<IdentityActions>.value(value: provider),
           InheritedProvider<BackupActions>.value(value: provider),
@@ -2410,7 +2410,7 @@ void main() {
           InheritedProvider<ScheduleActions>.value(value: provider),
           InheritedProvider<CategoryActions>.value(value: provider),
           InheritedProvider<TemplateActions>.value(value: provider),
-          InheritedProvider<TargetActions>.value(value: provider),
+          InheritedProvider<TargetActions>.value(value: provider.targetActions),
           InheritedProvider<SyncActions>.value(value: provider),
           InheritedProvider<IdentityActions>.value(value: provider),
           InheritedProvider<BackupActions>.value(value: provider),

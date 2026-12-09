@@ -425,7 +425,7 @@ void main() {
     await tester.pumpAndSettle();
     final start = DateTime(today.year, today.month, today.day + 1);
     final end = DateTime(today.year, today.month, today.day + 3);
-    await tester.runAsync(() => provider.updateTarget(target.copyWith(
+    await tester.runAsync(() => provider.targetActions.updateTarget(target.copyWith(
         period:
             '${TargetProgress.dateLabel(start)}~${TargetProgress.dateLabel(end)}')));
     await tester.tap(find.text('明细'));

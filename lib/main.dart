@@ -737,7 +737,7 @@ class _TimeProviderScopeState extends State<_TimeProviderScope> {
         InheritedProvider<ScheduleActions>.value(value: _provider),
         InheritedProvider<CategoryActions>.value(value: _provider),
         InheritedProvider<TemplateActions>.value(value: _provider),
-        InheritedProvider<TargetActions>.value(value: _provider),
+        InheritedProvider<TargetActions>.value(value: _provider.targetActions),
         InheritedProvider<SyncActions>.value(value: _provider),
         InheritedProvider<IdentityActions>.value(value: _provider),
         InheritedProvider<BackupActions>.value(value: _provider),

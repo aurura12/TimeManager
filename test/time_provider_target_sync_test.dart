@@ -194,7 +194,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    provider.addTarget(makeTarget('new', '新目标', 0));
+    provider.targetActions.addTarget(makeTarget('new', '新目标', 0));
     await waitUntil(() => pushedContents.isNotEmpty);
 
     final pushed = parseTargetDocument(pushedContents.single);
@@ -236,7 +236,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    provider.addTarget(makeTarget('same', '同一目标', 0));
+    provider.targetActions.addTarget(makeTarget('same', '同一目标', 0));
     remote = TargetDocument(
       updatedAt: 999,
       targets: [provider.targets.single],
@@ -313,7 +313,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    provider.addTarget(makeTarget('blocked', '不要覆盖远端', 0));
+    provider.targetActions.addTarget(makeTarget('blocked', '不要覆盖远端', 0));
     await Future<void>.delayed(const Duration(milliseconds: 150));
 
     expect(pushCount, 0);
@@ -358,7 +358,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    provider.addTarget(makeTarget('b', '新目标', 0));
+    provider.targetActions.addTarget(makeTarget('b', '新目标', 0));
     await waitUntil(() => pushes.isNotEmpty);
 
     expect(pushes.last.expectedSha, 'sha-target');
@@ -393,7 +393,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    provider.addTarget(makeTarget('b', '新目标', 0));
+    provider.targetActions.addTarget(makeTarget('b', '新目标', 0));
     await waitUntil(() => pushes.isNotEmpty);
 
     expect(pushes.last.expectedSha, isNull);

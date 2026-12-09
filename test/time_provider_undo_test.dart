@@ -245,17 +245,17 @@ void main() {
       period: 'day',
       updatedAt: DateTime(2026, 1, 1).millisecondsSinceEpoch,
     );
-    provider.addTarget(target);
+    provider.targetActions.addTarget(target);
     expect(provider.targets.any((t) => t.id == 'target-1'), isTrue);
 
-    final deleted = provider.deleteTarget(target);
+    final deleted = provider.targetActions.deleteTarget(target);
     expect(deleted, isNotNull);
     expect(provider.targets.any((t) => t.id == 'target-1'), isFalse);
 
     // 撤销：addTarget 会移除墓碑并把 updatedAt 提到当前时间，
     // 恢复后的目标在与远端文档合并时能胜过旧墓碑。
     expect(
-      provider.undoDeleteTarget(target, previousIndex: deleted!.previousIndex),
+      provider.targetActions.undoDeleteTarget(target, previousIndex: deleted!.previousIndex),
       isTrue,
     );
     final restored = provider.targets.firstWhere((t) => t.id == 'target-1');
@@ -265,7 +265,7 @@ void main() {
     );
 
     // 同 id 已存在时撤销失效。
-    expect(provider.undoDeleteTarget(target), isFalse);
+    expect(provider.targetActions.undoDeleteTarget(target), isFalse);
   });
 
   test('撤销删除按删除前的位置放回，不打乱用户排序', () async {
@@ -283,16 +283,16 @@ void main() {
           period: 'day',
         );
     for (final id in ['a', 'b', 'c']) {
-      provider.addTarget(makeTarget(id));
+      provider.targetActions.addTarget(makeTarget(id));
     }
     expect(provider.targets.map((t) => t.id), ['a', 'b', 'c']);
 
     // 删除中间那个目标后撤销：必须回到原位，而不是追到末尾。
-    final deleted = provider.deleteTarget(provider.targets[1]);
+    final deleted = provider.targetActions.deleteTarget(provider.targets[1]);
     expect(deleted, isNotNull);
     expect(provider.targets.map((t) => t.id), ['a', 'c']);
     expect(
-      provider.undoDeleteTarget(deleted!.target,
+      provider.targetActions.undoDeleteTarget(deleted!.target,
           previousIndex: deleted.previousIndex),
       isTrue,
     );
@@ -328,7 +328,7 @@ void main() {
       color: Colors.blue,
       period: 'day',
     );
-    provider.addTarget(target);
+    provider.targetActions.addTarget(target);
 
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
     provider.assignCategoryToSlots(

@@ -76,7 +76,7 @@ Widget contractsFor(
         InheritedProvider<ScheduleActions>.value(value: provider),
         InheritedProvider<CategoryActions>.value(value: provider),
         InheritedProvider<TemplateActions>.value(value: provider),
-        InheritedProvider<TargetActions>.value(value: provider),
+        InheritedProvider<TargetActions>.value(value: provider.targetActions),
         InheritedProvider<SyncActions>.value(value: provider),
         InheritedProvider<IdentityActions>.value(value: provider),
         InheritedProvider<BackupActions>.value(value: provider),

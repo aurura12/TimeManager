@@ -90,7 +90,7 @@ void main() {
     expect(
         provider.getTargetDayProgress(goal, date, now: now).isAchieved, isTrue);
     final updated = goal.copyWith(durationHours: 6);
-    expect(await provider.updateTarget(updated), isTrue);
+    expect(await provider.targetActions.updateTarget(updated), isTrue);
     final progress = provider
         .getTargetDayProgress(provider.targetById(goal.id)!, date, now: now);
     expect(progress.ratio, closeTo(5 / 6, 1e-8));
@@ -150,7 +150,7 @@ void main() {
             now: now),
         .5);
     final equal = goal.copyWith(compareType: '等于');
-    expect(await provider.updateTarget(equal), isTrue);
+    expect(await provider.targetActions.updateTarget(equal), isTrue);
     expect(
         provider.getTargetAchievementRate(
             equal, DateTime(2026, 10, 1), DateTime(2026, 10, 7),
@@ -185,7 +185,7 @@ void main() {
     expect(progress.firstMinute, 470);
     expect(progress.statusLabel, '未达标');
     final updated = goal.copyWith(compareType: '之前');
-    expect(await provider.updateTarget(updated), isTrue);
+    expect(await provider.targetActions.updateTarget(updated), isTrue);
     expect(
         provider
             .getTargetDayProgress(provider.targetById(goal.id)!, date, now: now)

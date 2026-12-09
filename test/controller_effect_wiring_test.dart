@@ -94,7 +94,7 @@ void main() {
 
   test('addTarget：目标域的 scheduleSave 接到真实实现', () async {
     final (provider, store) = await _provider();
-    provider.addTarget(Target(
+    provider.targetActions.addTarget(Target(
       id: 't1',
       name: '每天读书',
       type: TargetType.duration,

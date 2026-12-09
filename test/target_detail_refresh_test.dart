@@ -137,7 +137,7 @@ void main() {
       period: '每周',
       durationHours: 3,
     );
-    expect(await provider.updateTarget(updated), isTrue);
+    expect(await provider.targetActions.updateTarget(updated), isTrue);
     await tester.pump();
 
     expect(find.text('更新后的目标'), findsWidgets);
@@ -296,7 +296,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TargetDetailScreen), findsOneWidget);
 
-    provider.deleteTarget(target);
+    provider.targetActions.deleteTarget(target);
     await tester.pumpAndSettle();
 
     expect(find.byType(TargetDetailScreen), findsNothing);

@@ -107,7 +107,7 @@ void main() {
     });
     addTearDown(provider.dispose);
 
-    provider.addTarget(makeTarget('new', '新目标'));
+    provider.targetActions.addTarget(makeTarget('new', '新目标'));
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
     final prefs = await SharedPreferences.getInstance();
@@ -128,18 +128,18 @@ void main() {
     });
     addTearDown(provider.dispose);
 
-    provider.addTarget(makeTarget('a', 'A'));
-    provider.addTarget(makeTarget('b', 'B'));
+    provider.targetActions.addTarget(makeTarget('a', 'A'));
+    provider.targetActions.addTarget(makeTarget('b', 'B'));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     final prefs = await SharedPreferences.getInstance();
     final beforeReorder = prefs.getInt('identity_j_targets_doc_updated_at')!;
 
-    provider.reorderTargets(0, 1);
+    provider.targetActions.reorderTargets(0, 1);
     await Future<void>.delayed(const Duration(milliseconds: 10));
     final afterReorder = prefs.getInt('identity_j_targets_doc_updated_at')!;
     expect(afterReorder, greaterThanOrEqualTo(beforeReorder));
 
-    provider.deleteTarget(provider.targets.first);
+    provider.targetActions.deleteTarget(provider.targets.first);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     final deleted = json.decode(
       prefs.getString('identity_j_deleted_targets')!,
