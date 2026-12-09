@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../services/update_service.dart';
+import 'package:provider/provider.dart';
+
+import '../../contracts/update_gateway.dart';
 
 import 'update_dialogs.dart';
 import '../../utils/app_snack_bar.dart';
@@ -9,7 +11,7 @@ import '../../utils/app_snack_bar.dart';
 ///
 /// 只依赖传进来的 context（用于弹窗与提示），不持有页面状态。
 Future<void> checkForAppUpdate(BuildContext context) async {
-  final result = await UpdateService.checkForUpdate();
+  final result = await context.read<UpdateGateway>().checkForUpdate();
 
   if (!context.mounted) return;
 
@@ -91,7 +93,7 @@ Future<void> checkForAppUpdate(BuildContext context) async {
         }
       }
 
-      await UpdateService.downloadAndInstall(
+      await context.read<UpdateGateway>().downloadAndInstall(
         updateInfo.downloadUrl,
         updateInfo.version,
         expectedSizeBytes: updateInfo.sizeBytes,
@@ -110,11 +112,11 @@ Future<void> checkForAppUpdate(BuildContext context) async {
             statusCode: statusCode,
             message: message,
             openReleasePage: () =>
-                UpdateService.openReleasePage(updateInfo.version),
+                context.read<UpdateGateway>().openReleasePage(updateInfo.version),
           );
         },
       );
-    } else if (!await UpdateService.openReleasePage(updateInfo.version) &&
+    } else if (!await context.read<UpdateGateway>().openReleasePage(updateInfo.version) &&
         context.mounted) {
       showAppSnackBar(context, '无法打开发布页，请稍后重试');
     }

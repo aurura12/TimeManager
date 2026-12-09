@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:time_manager/config/remote_repo_config.dart';
+import 'package:time_manager/models/update_models.dart';
 import 'package:time_manager/services/update_service.dart';
 
 class _FakeResponse {

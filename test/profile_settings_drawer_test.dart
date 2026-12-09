@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:time_manager/services/app_identity_query_adapter.dart';
+import 'package:time_manager/services/google_account_adapter.dart';
 
 import 'support/contracts.dart';
 import 'package:provider/provider.dart';
@@ -52,6 +53,7 @@ void main() {
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -106,6 +108,7 @@ void main() {
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -169,6 +172,7 @@ void main() {
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -254,6 +258,7 @@ void main() {
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -648,6 +653,7 @@ void main() {
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -723,6 +729,7 @@ void main() {
           InheritedProvider<BackupActions>.value(value: provider),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
             Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
             ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
             ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
           ],

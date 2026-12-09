@@ -12,41 +12,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/diary_gitee_config.dart';
+import '../models/update_models.dart';
 import '../config/remote_repo_config.dart';
 import 'app_log_service.dart';
 import '../utils/platform_features.dart';
-
-class UpdateInfo {
-  final String version;
-  final String downloadUrl;
-  final String releaseNotes;
-  final String? sha256;
-  final int? sizeBytes;
-
-  const UpdateInfo({
-    required this.version,
-    required this.downloadUrl,
-    required this.releaseNotes,
-    this.sha256,
-    this.sizeBytes,
-  });
-
-  /// Whether the release metadata is sufficient for verified automatic install.
-  bool get canAutoInstall => UpdateService._isValidSha256(sha256);
-
-  String? get formattedSize =>
-      sizeBytes == null ? null : UpdateService._formatFileSize(sizeBytes!);
-}
-
-class UpdateCheckResult {
-  final UpdateInfo? info;
-  final String? error;
-
-  const UpdateCheckResult({this.info, this.error});
-
-  bool get hasUpdate => info != null;
-  bool get hasError => error != null;
-}
 
 class UpdateService {
   static String get _owner => RemoteRepoConfig.giteeOwner;

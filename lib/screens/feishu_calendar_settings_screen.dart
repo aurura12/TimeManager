@@ -13,7 +13,7 @@ import '../contracts/app_identity_query.dart';
 import '../services/feishu_auth_sync.dart';
 import '../services/feishu_calendar_constants.dart';
 import '../services/feishu_calendar_sync_service.dart';
-import '../services/feishu_credentials_store.dart';
+import '../contracts/feishu_credentials.dart';
 import '../services/feishu_oauth_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
@@ -41,6 +41,8 @@ class _FeishuCalendarSettingsScreenState
     extends State<FeishuCalendarSettingsScreen> {
   late final AppIdentityQuery _identity =
       context.read<AppIdentityQuery>();
+  late final FeishuCredentialPort _credentials =
+      context.read<FeishuCredentialPort>();
   final _appIdController = TextEditingController();
   final _appSecretController = TextEditingController();
   final _pasteController = TextEditingController();
@@ -86,18 +88,18 @@ class _FeishuCalendarSettingsScreenState
       if (mounted) setState(() => _loading = false);
       return;
     }
-    final localCredentials = await FeishuCredentialStore.loadCredentials(kind);
-    final localTokens = await FeishuCredentialStore.loadTokens(kind);
+    final localCredentials = await _credentials.loadCredentials(kind);
+    final localTokens = await _credentials.loadTokens(kind);
     if (localCredentials == null || localTokens == null) {
       // 另一台设备授权过就能直接用，不用在这台再走一遍浏览器授权
       await _oauth.syncFromRemote(kind);
     }
-    final credentials = await FeishuCredentialStore.loadCredentials(kind);
-    final tokens = await FeishuCredentialStore.loadTokens(kind);
-    final autoSync = await FeishuCredentialStore.loadAutoSync(kind);
-    final needsReauth = await FeishuCredentialStore.loadNeedsReauth(kind);
-    final lastSyncAt = await FeishuCredentialStore.loadLastSyncAt(kind);
-    final lastSummary = await FeishuCredentialStore.loadLastSyncSummary(kind);
+    final credentials = await _credentials.loadCredentials(kind);
+    final tokens = await _credentials.loadTokens(kind);
+    final autoSync = await _credentials.loadAutoSync(kind);
+    final needsReauth = await _credentials.loadNeedsReauth(kind);
+    final lastSyncAt = await _credentials.loadLastSyncAt(kind);
+    final lastSummary = await _credentials.loadLastSyncSummary(kind);
     final flow = await _oauth.resumePendingAuthorization(kind: kind);
     if (!mounted) return;
     setState(() {
@@ -143,7 +145,7 @@ class _FeishuCalendarSettingsScreenState
 
     FeishuAuthFlow flow;
     try {
-      await FeishuCredentialStore.saveCredentials(kind, credentials);
+      await _credentials.saveCredentials(kind, credentials);
       flow = await _oauth.beginAuthorization(
         kind: kind,
         credentials: credentials,
@@ -298,8 +300,8 @@ class _FeishuCalendarSettingsScreenState
       ),
     );
     if (confirmed != true) return;
-    await FeishuCredentialStore.clearTokens(kind);
-    await FeishuCredentialStore.saveNeedsReauth(kind, false);
+    await _credentials.clearTokens(kind);
+    await _credentials.saveNeedsReauth(kind, false);
     final revoked = await FeishuAuthSync().revoke(kind);
     if (!mounted) return;
     showAppSnackBar(

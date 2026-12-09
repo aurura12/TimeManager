@@ -38,7 +38,7 @@ import '../screens/sync_center_screen.dart';
 import '../screens/word_cloud_screen.dart';
 import '../screens/on_this_day_screen.dart';
 import '../screens/feishu_calendar_settings_screen.dart';
-import '../services/google_calendar_service.dart';
+import '../contracts/google_account.dart';
 import '../services/sync_center_service.dart';
 import '../contracts/app_identity_query.dart';
 import 'menu_bar_settings_tiles.dart';
@@ -111,6 +111,7 @@ class ProfileSettingsDrawer extends StatefulWidget {
 class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   late final LogSink _log = context.read<LogSink>();
+  late final GoogleAccount _googleAccount = context.read<GoogleAccount>();
   late final AppIdentityQuery _identity =
       context.read<AppIdentityQuery>();
   _ProfileDrawerSection? _expandedSection;
@@ -403,7 +404,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     final subtitle = _identitySwitching
         ? '正在切换身份…'
         : googleMode
-            ? GoogleCalendarService.isSignedIn
+            ? _googleAccount.isSignedIn
                 ? '当前身份 · Google 日历已连接'
                 : '当前身份 · Google 日历未连接'
             : selected
@@ -1416,7 +1417,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
       showAppSnackBar(
         context,
         enabled
-            ? (GoogleCalendarService.lastLoginError ?? 'Google 登录未完成')
+            ? (_googleAccount.lastLoginError ?? 'Google 登录未完成')
             : '无法切换到手动身份',
       );
     }
@@ -1593,7 +1594,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
                             width: 6,
                             height: 6,
                             decoration: BoxDecoration(
-                              color: GoogleCalendarService.isSignedIn
+                              color: _googleAccount.isSignedIn
                                   ? Theme.of(context).colorScheme.primary
                                   : Theme.of(context).colorScheme.outline,
                               shape: BoxShape.circle,
@@ -1601,7 +1602,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            GoogleCalendarService.isSignedIn
+                            _googleAccount.isSignedIn
                                 ? '日历已连接'
                                 : '已识别身份，日历未连接',
                             style: AppText.badge.copyWith(
@@ -1619,7 +1620,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
               ],
             ),
             const SizedBox(height: 8),
-            if (!GoogleCalendarService.isSignedIn) ...[
+            if (!_googleAccount.isSignedIn) ...[
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -1636,7 +1637,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
                 icon: const Icon(Icons.logout_rounded, size: 18),
                 label: const Text('退出登录'),
                 onPressed: () async {
-                  await GoogleCalendarService.logout(
+                  await _googleAccount.logout(
                     clearManualIdentity: false,
                   );
                   widget.onChanged();
@@ -1708,7 +1709,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   Future<void> _connectGoogle(
       BuildContext context, _DrawerPorts provider) async {
-    if (!GoogleCalendarService.isConfigured) {
+    if (!_googleAccount.isConfigured) {
       if (!context.mounted) return;
       showAppSnackBar(
         context,
@@ -1725,7 +1726,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     } else {
       showAppSnackBar(
         context,
-        GoogleCalendarService.lastLoginError ?? 'Google 登录失败',
+        _googleAccount.lastLoginError ?? 'Google 登录失败',
       );
     }
   }

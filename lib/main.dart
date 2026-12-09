@@ -27,6 +27,8 @@ import 'contracts/category_actions.dart';
 import 'contracts/event_history_query.dart';
 import 'contracts/identity_actions.dart';
 import 'contracts/app_identity_query.dart';
+import 'contracts/feishu_credentials.dart';
+import 'contracts/google_account.dart';
 import 'contracts/diary_local_storage.dart';
 import 'contracts/diary_search_index.dart';
 import 'contracts/log_sink.dart';
@@ -36,6 +38,7 @@ import 'contracts/settings_status_view.dart';
 import 'contracts/shell_status_view.dart';
 import 'contracts/statistics_query.dart';
 import 'contracts/sync_actions.dart';
+import 'contracts/update_gateway.dart';
 import 'contracts/sync_status_view.dart';
 import 'contracts/target_actions.dart';
 import 'contracts/template_actions.dart';
@@ -44,6 +47,9 @@ import 'providers/time_provider.dart';
 import 'providers/wake_up_provider.dart';
 import 'services/diary_local_store.dart';
 import 'services/app_identity_query_adapter.dart';
+import 'services/feishu_credential_adapter.dart';
+import 'services/google_account_adapter.dart';
+import 'services/update_gateway_adapter.dart';
 import 'services/diary_search_service.dart';
 import 'services/wake_up_sync_dependencies.dart';
 import 'package:time_manager/screens/main_screen.dart';
@@ -526,6 +532,9 @@ Future<void> _initializeAndRunApplication({
         ListenableProvider<AppLogQuery>.value(value: appLogService),
         // 日记本地存储无状态，全进程共用一个实例即可。
         Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+        Provider<FeishuCredentialPort>.value(value: const FeishuCredentialAdapter()),
+        Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
+        Provider<UpdateGateway>.value(value: const UpdateGatewayAdapter()),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
         // 日记索引必须全进程共享：日记页、搜索页、那年今日读同一份缓存。
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),

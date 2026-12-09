@@ -5,7 +5,7 @@ import '../models/sync_center_state.dart';
 import '../contracts/sync_actions.dart';
 import '../contracts/sync_status_view.dart';
 import '../screens/sync_center_screen.dart';
-import '../services/google_calendar_service.dart';
+import '../contracts/google_account.dart';
 
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -21,8 +21,9 @@ class CalendarSyncStatusBadge extends StatelessWidget {
     final provider = context.watch<SyncStatusView>();
     final actions = context.read<SyncActions>();
     final enabled = provider.googleCalendarSyncEnabled;
-    final loggedIn = GoogleCalendarService.isSignedIn;
-    final needsReconnect = GoogleCalendarService.needsCalendarReconnect;
+    final account = context.read<GoogleAccount>();
+    final loggedIn = account.isSignedIn;
+    final needsReconnect = account.needsCalendarReconnect;
 
     return StreamBuilder<String>(
       stream: provider.syncStatusStream,
@@ -156,7 +157,7 @@ class CalendarSyncStatusBadge extends StatelessWidget {
   }
 
   Future<void> _reconnect(BuildContext context, SyncActions provider) async {
-    if (!GoogleCalendarService.isConfigured) {
+    if (!context.read<GoogleAccount>().isConfigured) {
       if (!context.mounted) return;
       showAppSnackBar(context, '请先在 google_sign_in_config.dart 配置 OAuth 客户端 ID');
       return;
@@ -168,7 +169,7 @@ class CalendarSyncStatusBadge extends StatelessWidget {
       provider.synchronizeCalendar();
       showAppSnackBar(context, 'Google 日历已重新连接');
     } else {
-      showAppSnackBar(context, GoogleCalendarService.lastLoginError ?? '重新连接失败');
+      showAppSnackBar(context, context.read<GoogleAccount>().lastLoginError ?? '重新连接失败');
     }
   }
 }

@@ -6,6 +6,9 @@ import 'package:time_manager/contracts/category_sidebar_view.dart';
 import 'package:time_manager/contracts/event_history_query.dart';
 import 'package:time_manager/contracts/identity_actions.dart';
 import 'package:time_manager/contracts/app_identity_query.dart';
+import 'package:time_manager/contracts/feishu_credentials.dart';
+import 'package:time_manager/contracts/google_account.dart';
+import 'package:time_manager/contracts/update_gateway.dart';
 import 'package:time_manager/contracts/diary_local_storage.dart';
 import 'package:time_manager/contracts/diary_search_index.dart';
 import 'package:time_manager/contracts/log_sink.dart';
@@ -23,6 +26,9 @@ import 'package:time_manager/providers/adapters/time_provider_search_source.dart
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/services/diary_local_store.dart';
 import 'package:time_manager/services/app_identity_query_adapter.dart';
+import 'package:time_manager/services/feishu_credential_adapter.dart';
+import 'package:time_manager/services/google_account_adapter.dart';
+import 'package:time_manager/services/update_gateway_adapter.dart';
 import 'package:time_manager/services/diary_search_service.dart';
 
 import 'fakes/fake_log_sink.dart';
@@ -40,6 +46,9 @@ Widget contractsFor(
       providers: [
         Provider<LogSink>.value(value: logSink ?? FakeLogSink()),
         Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+        Provider<FeishuCredentialPort>.value(value: const FeishuCredentialAdapter()),
+        Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
+        Provider<UpdateGateway>.value(value: const UpdateGatewayAdapter()),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
         ListenableProvider<AppLogQuery>.value(value: appLogQuery ?? FakeAppLogQuery()),
