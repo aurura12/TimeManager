@@ -19,6 +19,7 @@ import 'check_in_local_store.dart';
 import 'check_in_location_service.dart';
 import 'check_in_photo_cache.dart';
 import 'check_in_photo_resource.dart';
+import 'check_in_rules.dart';
 import 'diary_local_store.dart';
 import 'google_calendar_service.dart';
 import 'app_identity_service.dart';
@@ -110,43 +111,22 @@ class CheckInSyncService {
 
   List<CheckInGoal> get goalsWithRecords => _document.goalsWithRecords();
 
-  /// 保存/编辑目标前的业务校验。必须在服务层执行，不能只依赖页面上的按钮状态。
+  /// 保存/编辑目标前的业务校验（规则见 [CheckInRules]）。
   static String? validateGoalMutation({
     required CheckInGoal goal,
     required CheckInDocument document,
     required String userId,
     required String userEmail,
   }) {
-    final start = goal.startDate;
-    final end = goal.endDate;
-    if (start != null &&
-        end != null &&
-        DateTime(end.year, end.month, end.day)
-            .isBefore(DateTime(start.year, start.month, start.day))) {
-      return '结束日期不能早于开始日期';
-    }
-
-    final existing = document.goals.where((g) => g.id == goal.id).firstOrNull;
-    if (existing != null && !existing.isOwnedBy(userId, email: userEmail)) {
-      return '只能修改自己创建的目标';
-    }
-
-    // 新建目标通常没有 owner 字段；若调用方显式携带了归属，则也必须属于当前
-    // 逻辑身份，避免通过服务层直接伪造他人的目标。
-    final hasOwner =
-        goal.ownerId.trim().isNotEmpty || goal.ownerEmail.trim().isNotEmpty;
-    if (existing == null &&
-        hasOwner &&
-        !goal.isOwnedBy(userId, email: userEmail)) {
-      return '目标归属与当前身份不一致';
-    }
-    return null;
+    return CheckInRules.validateGoalMutation(
+      goal: goal,
+      document: document,
+      userId: userId,
+      userEmail: userEmail,
+    );
   }
 
-  /// 提交打卡前的统一规则校验。
-  ///
-  /// 只校验归属、目标有效期、照片/位置等硬性要求，**不做次数限制**：
-  /// `goal.targetCount` 与 `goal.period` 只用于统计展示，不参与拦截。
+  /// 提交打卡前的统一规则校验（规则见 [CheckInRules]）。
   static String? validateCheckInRequest({
     required CheckInGoal goal,
     required String userId,
@@ -156,29 +136,15 @@ class CheckInSyncService {
     bool hasPhoto = true,
     bool hasLocation = true,
   }) {
-    if (!goal.isOwnedBy(userId, email: userEmail)) {
-      return '只能在自己的目标下打卡';
-    }
-    if (goal.isArchived) return '已归档的目标不能打卡';
-
-    final effectiveDate = backfillDate ?? now;
-    if (effectiveDate.isAfter(now)) return '不能补打未来日期';
-    if (!goal.allowsCheckInAt(effectiveDate)) {
-      final start = goal.startDate;
-      if (start != null &&
-          DateTime(effectiveDate.year, effectiveDate.month, effectiveDate.day)
-              .isBefore(DateTime(start.year, start.month, start.day))) {
-        return '目标尚未开始，不能打卡';
-      }
-      return '已超过目标结束日期，不能打卡';
-    }
-
-    if (goal.requirePhoto && !hasPhoto) return '请先添加打卡照片';
-    if (goal.requireLocation && !hasLocation) return '请先获取打卡位置';
-
-    // 打卡不做次数限制：targetCount 只用于统计（进度、徽标、连续天数），
-    // 不管目标周期内已经打过几次，都允许继续打卡 / 补打卡。
-    return null;
+    return CheckInRules.validateCheckInRequest(
+      goal: goal,
+      userId: userId,
+      userEmail: userEmail,
+      now: now,
+      backfillDate: backfillDate,
+      hasPhoto: hasPhoto,
+      hasLocation: hasLocation,
+    );
   }
 
   /// Windows 手动身份派生的打卡用户（仅 Windows 使用）
