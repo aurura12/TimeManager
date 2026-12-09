@@ -177,19 +177,19 @@ void main() {
       subCategories: const [],
     );
     provider.assignCategoryToSlots(const {100, 101}, category);
-    expect(provider.saveTemplateFromCurrentDay('晨间例程'), isTrue);
+    expect(provider.templateActions.saveTemplateFromCurrentDay('晨间例程'), isTrue);
     final template = provider.templates.single;
     expect(template.name, '晨间例程');
 
-    provider.deleteTemplate(template.id);
+    provider.templateActions.deleteTemplate(template.id);
     expect(provider.templates, isEmpty);
 
     // 撤销：恢复同一模板对象。
-    expect(provider.undoDeleteTemplate(template), isTrue);
+    expect(provider.templateActions.undoDeleteTemplate(template), isTrue);
     expect(provider.templates.single.id, template.id);
 
     // 同 id 已存在（例如用户已重建）时撤销失效。
-    expect(provider.undoDeleteTemplate(template), isFalse);
+    expect(provider.templateActions.undoDeleteTemplate(template), isFalse);
     expect(provider.templates.single.id, template.id);
   });
 

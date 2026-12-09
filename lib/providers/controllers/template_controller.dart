@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
+import '../../contracts/template_actions.dart';
 import '../../models/schedule_template.dart';
 import '../../models/schedule_template_state.dart';
 import '../../models/time_slot.dart';
@@ -12,7 +13,7 @@ import 'domain_views.dart';
 ///
 /// 模板本身是纯本机数据；落到当日槽位、标脏、日历同步这些跨域动作都经
 /// [ScheduleDomainEffects]，控制器不直接写别的域。
-class TemplateController extends ChangeNotifier {
+class TemplateController extends ChangeNotifier implements TemplateActions {
   TemplateController({required this.state, required this.effects});
 
   final TemplateStateView state;
@@ -23,6 +24,7 @@ class TemplateController extends ChangeNotifier {
   int get templatesRevision => state.template.revision;
 
   /// 从当日记录保存模板；无记录时返回 false。
+  @override
   bool saveTemplateFromCurrentDay(String name) {
     if (!effects.allowMutation()) return false;
 
@@ -41,12 +43,14 @@ class TemplateController extends ChangeNotifier {
   }
 
   /// 模板格与当日已记录格在相同索引上内容不一致时视为冲突。
+  @override
   bool hasTemplateConflictWithCurrentDay(String id) {
     final template = state.template.byId(id);
     if (template == null) return false;
     return state.template.conflictsWithDay(template, effects.currentSlots());
   }
 
+  @override
   void applyTemplate(String id, ApplyTemplateMode mode) {
     final template = state.template.byId(id);
     if (template == null || template.slots.isEmpty) return;
@@ -55,6 +59,7 @@ class TemplateController extends ChangeNotifier {
   }
 
   /// 昨天是否有可复制的用户记录（不含日历导入）。
+  @override
   bool get hasYesterdayToCopy {
     final daySlots = _yesterdaySlots;
     if (daySlots == null) return false;
@@ -62,6 +67,7 @@ class TemplateController extends ChangeNotifier {
   }
 
   /// 复制昨天安排是否与当天已有记录冲突。
+  @override
   bool hasCopyYesterdayConflict() {
     final entries = _yesterdayCopyEntries();
     if (entries.isEmpty) return false;
@@ -76,6 +82,7 @@ class TemplateController extends ChangeNotifier {
   }
 
   /// 将昨天安排复制到当前日；无可复制内容时返回 false。
+  @override
   bool copyFromYesterday(
       {ApplyTemplateMode mode = ApplyTemplateMode.fillEmptyOnly}) {
     final entries = _yesterdayCopyEntries();
@@ -84,6 +91,7 @@ class TemplateController extends ChangeNotifier {
     return true;
   }
 
+  @override
   void renameTemplate(String id, String newName) {
     if (!effects.allowMutation()) return;
     if (!state.template.rename(id, newName)) return;
@@ -92,6 +100,7 @@ class TemplateController extends ChangeNotifier {
     _notify();
   }
 
+  @override
   void deleteTemplate(String id) {
     if (!effects.allowMutation()) return;
     // 找不到也算一次变更：标脏与落盘行为保持不变。
@@ -104,6 +113,7 @@ class TemplateController extends ChangeNotifier {
   /// 恢复刚删除的模板（提示条撤销专用）。
   ///
   /// 模板是纯本机数据（不进远端文档布局），恢复只需放回列表。
+  @override
   bool undoDeleteTemplate(ScheduleTemplate template) {
     if (!effects.allowMutation()) return false;
     if (!state.template.restore(template)) return false;

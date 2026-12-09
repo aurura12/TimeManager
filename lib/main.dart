@@ -736,7 +736,7 @@ class _TimeProviderScopeState extends State<_TimeProviderScope> {
         ListenableProvider<ShellStatusView>.value(value: _provider),
         InheritedProvider<ScheduleActions>.value(value: _provider),
         InheritedProvider<CategoryActions>.value(value: _provider),
-        InheritedProvider<TemplateActions>.value(value: _provider),
+        InheritedProvider<TemplateActions>.value(value: _provider.templateActions),
         InheritedProvider<TargetActions>.value(value: _provider.targetActions),
         InheritedProvider<SyncActions>.value(value: _provider),
         InheritedProvider<IdentityActions>.value(value: _provider),

@@ -86,7 +86,7 @@ void main() {
     final (provider, store) = await _provider();
     provider.assignCategoryToSlots(const {12}, _category());
 
-    expect(provider.saveTemplateFromCurrentDay('我的模板'), isTrue,
+    expect(provider.templateActions.saveTemplateFromCurrentDay('我的模板'), isTrue,
         reason: 'currentSlots 若被接成空函数，取不到当天记录就存不出模板');
     expect(await provider.retryLocalSave(), isTrue);
     expect(store.getString('schedule_templates'), contains('我的模板'));

@@ -354,7 +354,6 @@ class TimeProvider
         ShellStatusView,
         ScheduleActions,
         CategoryActions,
-        TemplateActions,
         SyncActions,
         IdentityActions {
   /// Upper bounds for user-selected backup files and decoded collections.
@@ -1581,39 +1580,8 @@ class TimeProvider
   void _applySlotEntries(List<TemplateSlot> entries, ApplyTemplateMode mode) =>
       _edit.applySlotEntries(entries, mode);
 
-  @override
-  bool saveTemplateFromCurrentDay(String name) =>
-      _template.saveTemplateFromCurrentDay(name);
-
-  @override
-  bool hasTemplateConflictWithCurrentDay(String id) =>
-      _template.hasTemplateConflictWithCurrentDay(id);
-
-  @override
-  void applyTemplate(String id, ApplyTemplateMode mode) =>
-      _template.applyTemplate(id, mode);
-
-  @override
-  bool get hasYesterdayToCopy => _template.hasYesterdayToCopy;
-
-  @override
-  bool hasCopyYesterdayConflict() => _template.hasCopyYesterdayConflict();
-
-  @override
-  bool copyFromYesterday(
-          {ApplyTemplateMode mode = ApplyTemplateMode.fillEmptyOnly}) =>
-      _template.copyFromYesterday(mode: mode);
-
-  @override
-  void renameTemplate(String id, String newName) =>
-      _template.renameTemplate(id, newName);
-
-  @override
-  void deleteTemplate(String id) => _template.deleteTemplate(id);
-
-  @override
-  bool undoDeleteTemplate(ScheduleTemplate template) =>
-      _template.undoDeleteTemplate(template);
+  /// 模板写入面已由 [TemplateController] 直接实现契约；门面只把它交给组合根。
+  TemplateActions get templateActions => _template;
 
   // --- 分类管理方法 (从 HomeScreen 移入) ---
 

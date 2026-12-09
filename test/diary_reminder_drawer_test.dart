@@ -128,7 +128,7 @@ void main() {
           ListenableProvider<CategorySidebarView>(create: (c) => c.read<TimeProvider>()),
           InheritedProvider<ScheduleActions>(create: (c) => c.read<TimeProvider>()),
           InheritedProvider<CategoryActions>(create: (c) => c.read<TimeProvider>()),
-          InheritedProvider<TemplateActions>(create: (c) => c.read<TimeProvider>()),
+          InheritedProvider<TemplateActions>(create: (c) => c.read<TimeProvider>().templateActions),
           InheritedProvider<TargetActions>(create: (c) => c.read<TimeProvider>().targetActions),
           InheritedProvider<SyncActions>(create: (c) => c.read<TimeProvider>()),
           InheritedProvider<IdentityActions>(create: (c) => c.read<TimeProvider>()),
