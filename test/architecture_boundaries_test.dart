@@ -43,6 +43,45 @@ void main() {
     );
   });
 
+  test('服务层不得依赖 screens 或 widgets', () {
+    final violations = <String>[];
+    for (final file in dartFilesIn(servicesDir)) {
+      for (final line in dependencyTargets(file)) {
+        if (line.contains('screens/') ||
+            line.contains('widgets/') ||
+            line.contains('package:time_manager/screens') ||
+            line.contains('package:time_manager/widgets')) {
+          violations.add('${file.path}: $line');
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '服务层只依赖 models/contracts，页面构建由宿主注入：\n'
+          '${violations.join('\n')}',
+    );
+  });
+
+  test('providers 不得依赖 screens 或 widgets', () {
+    final violations = <String>[];
+    for (final file in dartFilesIn(Directory('lib/providers'))) {
+      for (final line in dependencyTargets(file)) {
+        if (line.contains('screens/') ||
+            line.contains('widgets/') ||
+            line.contains('package:time_manager/screens') ||
+            line.contains('package:time_manager/widgets')) {
+          violations.add('${file.path}: $line');
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '表现层状态不得反向依赖页面或组件：\n${violations.join('\n')}',
+    );
+  });
+
   test('模型层不得依赖 services 或 providers', () {
     final violations = <String>[];
     for (final file in dartFilesIn(modelsDir)) {

@@ -66,6 +66,7 @@ import 'services/app_log_service.dart';
 import 'services/check_in_reminder_service.dart';
 import 'services/diary_reminder_diagnostics.dart';
 import 'services/diary_reminder_service.dart';
+import 'screens/home_widget_action_screens.dart';
 import 'services/home_widget_action_router.dart';
 import 'services/home_widget_service.dart';
 import 'services/reminder_platform.dart';
@@ -840,11 +841,11 @@ class _TimeManagerAppState extends State<TimeManagerApp> {
     _pendingHomeWidgetAction = null;
     unawaited(
       HomeWidgetActionRouter.dispatch(
-        context: context,
         navigator: navigator,
         request: request,
         onTodayRecords: () =>
             context.read<TimeProvider>().goToDate(DateTime.now()),
+        screenBuilder: buildHomeWidgetActionScreen,
       ),
     );
   }
