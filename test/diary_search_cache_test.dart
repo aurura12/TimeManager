@@ -11,7 +11,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   tearDown(() {
-    DiarySearchService.writeTextForTesting = null;
+    defaultDiarySearchService.writeTextForTesting = null;
   });
 
   test('updateCache 落盘后重启（重新从磁盘加载）数据完整', () async {
@@ -30,27 +30,27 @@ void main() {
     );
 
     // 清空静态状态（内存缓存与加载标记；磁盘目录由 mock 指向的临时目录接管）
-    DiarySearchService.clearCache();
+    defaultDiarySearchService.clearCache();
 
     final date = DateTime(2025, 8, 7);
 
     // 模拟两台设备先后 push 成功：乖乖(g) 和 晶晶(j) 各写入一条。
     // 修复前 updateCache 只改内存，这里写入磁盘即为修复点。
-    await DiarySearchService.updateCache('g', date, '乖乖的日记内容');
-    await DiarySearchService.updateCache('j', date, '晶晶的日记内容');
+    await defaultDiarySearchService.updateCache('g', date, '乖乖的日记内容');
+    await defaultDiarySearchService.updateCache('j', date, '晶晶的日记内容');
 
     // 内存中两者都在
-    expect(DiarySearchService.getCachedContent('g', date), '乖乖的日记内容');
-    expect(DiarySearchService.getCachedContent('j', date), '晶晶的日记内容');
+    expect(defaultDiarySearchService.getCachedContent('g', date), '乖乖的日记内容');
+    expect(defaultDiarySearchService.getCachedContent('j', date), '晶晶的日记内容');
 
     // 模拟重启：清空内存，重新从磁盘缓存加载。
     // updateCache 已刷新 _lastLoadTime，磁盘缓存视为最新，不会触发远程刷新。
-    DiarySearchService.clearCache();
-    await DiarySearchService.loadInBackground('fake-token');
+    defaultDiarySearchService.clearCache();
+    await defaultDiarySearchService.loadInBackground('fake-token');
 
     // 重启后数据完整：乖乖和晶晶的日记都还在，不再只显示一人
-    expect(DiarySearchService.getCachedContent('g', date), '乖乖的日记内容');
-    expect(DiarySearchService.getCachedContent('j', date), '晶晶的日记内容');
+    expect(defaultDiarySearchService.getCachedContent('g', date), '乖乖的日记内容');
+    expect(defaultDiarySearchService.getCachedContent('j', date), '晶晶的日记内容');
   });
 
   test('新缓存写入失败时，旧缓存仍可完整读取', () async {
@@ -68,43 +68,43 @@ void main() {
       },
     );
 
-    DiarySearchService.clearCache();
+    defaultDiarySearchService.clearCache();
     final date = DateTime(2025, 8, 8);
-    await DiarySearchService.updateCache('g', date, '旧的乖乖日记');
-    await DiarySearchService.updateCache('j', date, '旧的晶晶日记');
+    await defaultDiarySearchService.updateCache('g', date, '旧的乖乖日记');
+    await defaultDiarySearchService.updateCache('j', date, '旧的晶晶日记');
 
-    DiarySearchService.writeTextForTesting = (file, content) async {
+    defaultDiarySearchService.writeTextForTesting = (file, content) async {
       throw FileSystemException('模拟缓存写入失败', file.path);
     };
-    await DiarySearchService.updateCache('g', date, '新的乖乖日记');
+    await defaultDiarySearchService.updateCache('g', date, '新的乖乖日记');
 
-    DiarySearchService.writeTextForTesting = null;
-    DiarySearchService.clearCache();
-    await DiarySearchService.loadInBackground('fake-token');
+    defaultDiarySearchService.writeTextForTesting = null;
+    defaultDiarySearchService.clearCache();
+    await defaultDiarySearchService.loadInBackground('fake-token');
 
-    expect(DiarySearchService.getCachedContent('g', date), '旧的乖乖日记');
-    expect(DiarySearchService.getCachedContent('j', date), '旧的晶晶日记');
+    expect(defaultDiarySearchService.getCachedContent('g', date), '旧的乖乖日记');
+    expect(defaultDiarySearchService.getCachedContent('j', date), '旧的晶晶日记');
   });
 
   group('isFullyIndexed', () {
     tearDown(() {
-      DiarySearchService.setLoadStateForTesting(loaded: false, loading: false);
+      defaultDiarySearchService.setLoadStateForTesting(loaded: false, loading: false);
     });
 
     test('磁盘索引读完但远程同步还在跑时不算就绪', () {
-      DiarySearchService.setLoadStateForTesting(loaded: true, loading: true);
+      defaultDiarySearchService.setLoadStateForTesting(loaded: true, loading: true);
 
-      expect(DiarySearchService.isLoaded, isTrue);
-      expect(DiarySearchService.isFullyIndexed, isFalse,
+      expect(defaultDiarySearchService.isLoaded, isTrue);
+      expect(defaultDiarySearchService.isFullyIndexed, isFalse,
           reason: '远程增量未结束时索引可能只覆盖旧数据，不能据此判定「查不到」');
     });
 
     test('未加载与完全就绪两种状态', () {
-      DiarySearchService.setLoadStateForTesting(loaded: false, loading: false);
-      expect(DiarySearchService.isFullyIndexed, isFalse);
+      defaultDiarySearchService.setLoadStateForTesting(loaded: false, loading: false);
+      expect(defaultDiarySearchService.isFullyIndexed, isFalse);
 
-      DiarySearchService.setLoadStateForTesting(loaded: true, loading: false);
-      expect(DiarySearchService.isFullyIndexed, isTrue);
+      defaultDiarySearchService.setLoadStateForTesting(loaded: true, loading: false);
+      expect(defaultDiarySearchService.isFullyIndexed, isTrue);
     });
   });
 }

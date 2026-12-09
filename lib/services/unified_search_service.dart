@@ -574,12 +574,12 @@ class UnifiedSearchService {
   }
 
   List<GlobalSearchResult> _searchLoadedDiaries(String query) {
-    if (!DiarySearchService.isLoaded) return const [];
-    final results = DiarySearchService.search(query);
+    if (!defaultDiarySearchService.isLoaded) return const [];
+    final results = defaultDiarySearchService.search(query);
     final entries = <GlobalSearchResult>[];
     for (final result in results.take(maxSourceResults)) {
       final date = result.date;
-      final content = DiarySearchService.getCachedContent(result.kind, date);
+      final content = defaultDiarySearchService.getCachedContent(result.kind, date);
       entries.add(
         GlobalSearchResult(
           type: GlobalSearchContentType.diary,

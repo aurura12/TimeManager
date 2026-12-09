@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:time_manager/services/diary_local_store.dart';
+import 'package:time_manager/services/diary_search_service.dart';
 
 import 'support/contracts.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
@@ -107,6 +108,7 @@ void main() {
             Provider<LogSink>.value(value: FakeLogSink()),
             ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
             Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+        Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
             ListenableProvider<ScheduleQuery>(create: (c) => c.read<TimeProvider>()),
             ListenableProvider<SyncStatusView>(create: (c) => c.read<TimeProvider>()),
             ListenableProvider<SettingsStatusView>(create: (c) => c.read<TimeProvider>()),
@@ -195,6 +197,7 @@ void main() {
             Provider<LogSink>.value(value: FakeLogSink()),
             ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
             Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+        Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
             ListenableProvider<ScheduleQuery>(create: (c) => c.read<TimeProvider>()),
             ListenableProvider<SyncStatusView>(create: (c) => c.read<TimeProvider>()),
             ListenableProvider<SettingsStatusView>(create: (c) => c.read<TimeProvider>()),

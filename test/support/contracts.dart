@@ -3,6 +3,7 @@ export 'package:time_manager/contracts/category_actions.dart';
 export 'package:time_manager/contracts/category_sidebar_view.dart';
 export 'package:time_manager/contracts/diary_local_storage.dart';
 export 'package:time_manager/contracts/diary_remote_source.dart';
+export 'package:time_manager/contracts/diary_search_index.dart';
 export 'package:time_manager/contracts/event_history_query.dart';
 export 'package:time_manager/contracts/identity_actions.dart';
 export 'package:time_manager/contracts/log_sink.dart';

@@ -19,10 +19,10 @@ import '../contracts/sync_status_view.dart';
 import '../contracts/log_sink.dart';
 import '../services/diary_auto_sync_service.dart';
 import '../contracts/diary_local_storage.dart';
+import '../contracts/diary_search_index.dart';
 import '../services/check_in_reminder_service.dart';
 import '../services/diary_reminder_diagnostics.dart';
 import '../services/diary_reminder_service.dart';
-import '../services/diary_search_service.dart';
 import '../services/on_this_day_service.dart';
 import '../services/sync_status_coordinator.dart';
 import '../services/time_block_reminder_service.dart';
@@ -58,6 +58,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
   late final LogSink _log = context.read<LogSink>();
   late final DiaryLocalStorage _store = context.read<DiaryLocalStorage>();
+  late final DiarySearchIndex _search = context.read<DiarySearchIndex>();
   MainTabId? _selectedTab;
   LocalHistoryEntry? _hiddenTabHistory;
 
@@ -181,7 +182,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   Future<void> _loadDiaryIndexInBackground() async {
     final token = await _store.loadToken();
     if (token == null || token.trim().isEmpty) return;
-    await DiarySearchService.loadInBackground(token);
+    await _search.loadInBackground(token);
   }
 
   @override
@@ -201,9 +202,9 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
   /// 等待由日记页或日记搜索触发的索引加载完成（最多等待 15 秒）。
   Future<void> _waitForDiaryIndex() async {
-    if (DiarySearchService.isLoaded || !DiarySearchService.isLoading) return;
+    if (_search.isLoaded || !_search.isLoading) return;
     final deadline = DateTime.now().add(const Duration(seconds: 15));
-    while (!DiarySearchService.isLoaded && DiarySearchService.isLoading) {
+    while (!_search.isLoaded && _search.isLoading) {
       if (DateTime.now().isAfter(deadline)) return;
       // 等一小段再轮询，避免忙等
       await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -342,7 +343,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         // 往年同日无任何数据就不弹；同一天后续的 notify 也不再重扫。
         // 但日记索引还没完全就绪时结果可能不完整（只覆盖本地草稿或旧索引），
         // 这时不缓存，等索引就绪后的 notify 再补查一次。
-        if (DiarySearchService.isFullyIndexed) {
+        if (_search.isFullyIndexed) {
           _onThisDayCheckedEmptyDateKey = todayKey;
         }
         return;

@@ -6,6 +6,7 @@ import 'package:time_manager/contracts/category_sidebar_view.dart';
 import 'package:time_manager/contracts/event_history_query.dart';
 import 'package:time_manager/contracts/identity_actions.dart';
 import 'package:time_manager/contracts/diary_local_storage.dart';
+import 'package:time_manager/contracts/diary_search_index.dart';
 import 'package:time_manager/contracts/log_sink.dart';
 import 'package:time_manager/contracts/schedule_actions.dart';
 import 'package:time_manager/contracts/schedule_query.dart';
@@ -20,6 +21,7 @@ import 'package:time_manager/contracts/template_actions.dart';
 import 'package:time_manager/providers/adapters/time_provider_search_source.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/services/diary_local_store.dart';
+import 'package:time_manager/services/diary_search_service.dart';
 
 import 'fakes/fake_log_sink.dart';
 
@@ -36,6 +38,7 @@ Widget contractsFor(
       providers: [
         Provider<LogSink>.value(value: logSink ?? FakeLogSink()),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+        Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
         ListenableProvider<AppLogQuery>.value(value: appLogQuery ?? FakeAppLogQuery()),
         ListenableProvider<ScheduleQuery>.value(value: provider),
         ListenableProvider<SyncStatusView>.value(value: provider),

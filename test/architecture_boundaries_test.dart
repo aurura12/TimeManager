@@ -809,6 +809,30 @@ void main() {
     expect(service, contains('TargetActivityStats activityStats'));
   });
 
+  test('界面层不再直接访问日记搜索索引', () {
+    final violations = <String>[];
+    for (final root in ['lib/screens', 'lib/widgets']) {
+      for (final file in Directory(root).listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) continue;
+        final source = file.readAsStringSync();
+        if (source.contains('services/diary_search_service.dart')) {
+          violations.add('${file.path}: import diary_search_service.dart');
+        }
+        for (final line in source.split('\n')) {
+          if (line.contains('DiarySearchService.')) {
+            violations.add('${file.path}: ${line.trim()}');
+          }
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '日记索引走 contracts/diary_search_index.dart，由注入获得：\n'
+          '${violations.join('\n')}',
+    );
+  });
+
   test('界面层不再直接访问日记本地存储', () {
     final violations = <String>[];
     for (final root in ['lib/screens', 'lib/widgets']) {

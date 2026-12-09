@@ -5,55 +5,61 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../contracts/diary_search_index.dart';
 import '../models/diary_search_result.dart';
 import 'diary_gitee_service.dart';
 
-class DiarySearchService {
-  static final Map<String, String> _cache = {};
-  static final Map<String, String> _cacheSha = {};
+class DiarySearchService implements DiarySearchIndex {
+  final Map<String, String> _cache = {};
+  final Map<String, String> _cacheSha = {};
 
   /// 预计算的小写内容缓存，搜索时避免重复 toLowerCase
-  static final Map<String, String> _lowerCache = {};
-  static bool _loaded = false;
-  static bool _loading = false;
-  static DateTime? _lastLoadTime;
+  final Map<String, String> _lowerCache = {};
+  bool _loaded = false;
+  bool _loading = false;
+  DateTime? _lastLoadTime;
   // 磁盘缓存有效期 1 天：每天首次启动自动增量同步远程（只下载 sha 变化的文件），
   // 避免旧的磁盘缓存长期不刷新导致漏掉新增日记（如某位用户的日记）。
   static const Duration _cacheExpiry = Duration(days: 1);
-  static String? _cacheDir;
-  static int _saveSequence = 0;
-  static Future<void> _saveQueue = Future<void>.value();
+  String? _cacheDir;
+  int _saveSequence = 0;
+  Future<void> _saveQueue = Future<void>.value();
 
   /// Test-only hook used to exercise disk-write failures without changing the
   /// production cache directory permissions.
   @visibleForTesting
-  static Future<void> Function(File file, String content)? writeTextForTesting;
+  Future<void> Function(File file, String content)? writeTextForTesting;
 
   /// Test-only hook：直接摆布「已加载 / 仍在同步」两个标记，用来验证
   /// [isFullyIndexed] 这类只读判定，不做任何真实的读写。
   @visibleForTesting
-  static void setLoadStateForTesting({bool? loaded, bool? loading}) {
+  void setLoadStateForTesting({bool? loaded, bool? loading}) {
     if (loaded != null) _loaded = loaded;
     if (loading != null) _loading = loading;
   }
 
   /// 索引进度（0.0 ~ 1.0），通过 addListener 监听变化
-  static final ValueNotifier<double> progress = ValueNotifier(0);
-  static int _totalToSync = 0;
-  static int _syncedCount = 0;
+  @override
+  final ValueNotifier<double> progress = ValueNotifier(0);
+  int _totalToSync = 0;
+  int _syncedCount = 0;
 
-  static bool get isLoaded => _loaded;
-  static bool get isLoading => _loading;
+  @override
+  bool get isLoaded => _loaded;
+  @override
+  bool get isLoading => _loading;
 
   /// 索引真正就绪：磁盘索引读完，且后台的远程增量同步也已经结束。
   ///
   /// 只看 [isLoaded] 不够：`_loadFromDisk()` 读完磁盘就把它置为 true，而
   /// `_syncFromRemote()` 可能还在跑，此时命中范围只覆盖旧索引。
-  static bool get isFullyIndexed => _loaded && !_loading;
+  @override
+  bool get isFullyIndexed => _loaded && !_loading;
 
-  static bool get hasData => _cache.isNotEmpty;
+  @override
+  bool get hasData => _cache.isNotEmpty;
 
-  static Future<String> _getCacheDir() async {
+  Future<String> _getCacheDir() async {
     if (_cacheDir != null) return _cacheDir!;
     final appDir = await getApplicationDocumentsDirectory();
     _cacheDir = '${appDir.path}/diary_cache';
@@ -61,7 +67,8 @@ class DiarySearchService {
     return _cacheDir!;
   }
 
-  static Future<void> loadInBackground(String token) async {
+  @override
+  Future<void> loadInBackground(String token) async {
     if (token.isEmpty || _loading) return;
 
     // 必须在第一次 await 之前抢占加载锁，避免多个页面同时启动索引。
@@ -84,7 +91,8 @@ class DiarySearchService {
     }
   }
 
-  static Future<void> refreshCache(String token) async {
+  @override
+  Future<void> refreshCache(String token) async {
     if (token.isEmpty || _loading) return;
     _loading = true;
     try {
@@ -95,7 +103,7 @@ class DiarySearchService {
   }
 
   /// 从远程同步缓存（增量 + 并行下载）
-  static Future<void> _syncFromRemote(String token) async {
+  Future<void> _syncFromRemote(String token) async {
     _loading = true;
     progress.value = 0;
     try {
@@ -152,7 +160,7 @@ class DiarySearchService {
   }
 
   /// 并发下载，动态并发数（最多 30 个同时进行）
-  static Future<void> _batchDownload(
+  Future<void> _batchDownload(
     String token,
     List<MapEntry<String, String>> entries,
   ) async {
@@ -182,7 +190,7 @@ class DiarySearchService {
     await completer.future;
   }
 
-  static Future<void> _downloadOne(
+  Future<void> _downloadOne(
     String token,
     MapEntry<String, String> entry,
   ) async {
@@ -200,7 +208,7 @@ class DiarySearchService {
   }
 
   /// 并行从磁盘加载所有缓存文件
-  static Future<void> _loadFromDisk() async {
+  Future<void> _loadFromDisk() async {
     try {
       final dir = await _getCacheDir();
       final indexFile = File('$dir/index.txt');
@@ -243,7 +251,7 @@ class DiarySearchService {
   }
 
   /// 以新一代文件集合写入所有缓存文件
-  static Future<void> _saveToDisk() async {
+  Future<void> _saveToDisk() async {
     final result = _saveQueue.then<void>((_) => _saveToDiskOnce());
     _saveQueue = result.then<void>(
       (_) {},
@@ -252,7 +260,7 @@ class DiarySearchService {
     await result;
   }
 
-  static Future<void> _saveToDiskOnce() async {
+  Future<void> _saveToDiskOnce() async {
     Directory? stagingDirectory;
     final newContentFileNames = <String>[];
     var committed = false;
@@ -331,7 +339,7 @@ class DiarySearchService {
     }
   }
 
-  static Future<void> _writeText(File file, String content) async {
+  Future<void> _writeText(File file, String content) async {
     final writer = writeTextForTesting;
     if (writer != null) {
       await writer(file, content);
@@ -340,7 +348,7 @@ class DiarySearchService {
     await file.writeAsString(content, flush: true);
   }
 
-  static Future<void> _removeSupersededCacheFiles(
+  Future<void> _removeSupersededCacheFiles(
     Directory dir, {
     required Set<String> keepFileNames,
   }) async {
@@ -370,7 +378,7 @@ class DiarySearchService {
     }
   }
 
-  static String? _keyFromPath(String path) {
+  String? _keyFromPath(String path) {
     final fileName = path.split('/').last;
     if (!fileName.endsWith('.md')) return null;
 
@@ -381,7 +389,7 @@ class DiarySearchService {
     return '${kind}_${DateFormat('yyyy-MM-dd').format(date)}';
   }
 
-  static DateTime? _parseDateFromFileName(String fileName) {
+  DateTime? _parseDateFromFileName(String fileName) {
     final match = RegExp(r'(\d{4})年(\d{1,2})月(\d{1,2})日').firstMatch(fileName);
     if (match == null) return null;
     final year = int.tryParse(match.group(1) ?? '');
@@ -392,21 +400,24 @@ class DiarySearchService {
   }
 
   /// 通过 kind 和 date 查询缓存内容，未命中返回 null
-  static String? getCachedContent(String kind, DateTime date) {
+  @override
+  String? getCachedContent(String kind, DateTime date) {
     if (!_loaded) return null;
     final key = '${kind}_${DateFormat('yyyy-MM-dd').format(date)}';
     return _cache[key];
   }
 
   /// 通过远程路径查询缓存内容，未命中返回 null
-  static String? getCachedContentByPath(String path) {
+  @override
+  String? getCachedContentByPath(String path) {
     if (!_loaded) return null;
     final key = _keyFromPath(path);
     if (key == null) return null;
     return _cache[key];
   }
 
-  static List<DiarySearchResult> search(String query) {
+  @override
+  List<DiarySearchResult> search(String query) {
     if (!_loaded || query.trim().isEmpty) return [];
 
     final results = <DiarySearchResult>[];
@@ -445,7 +456,7 @@ class DiarySearchService {
     return results;
   }
 
-  static String _extractSnippet(
+  String _extractSnippet(
       String content, int matchIndex, int matchLength) {
     const snippetRadius = 30;
     final start = (matchIndex - snippetRadius).clamp(0, content.length);
@@ -463,7 +474,8 @@ class DiarySearchService {
   ///
   /// 搜索与"那年今日"都依赖此缓存；若只改内存不落盘，重启后会被旧的
   /// 磁盘缓存覆盖，导致刚同步的日记（尤其是另一用户的日记）丢失。
-  static Future<void> updateCache(
+  @override
+  Future<void> updateCache(
       String kind, DateTime date, String content) async {
     final key = '${kind}_${DateFormat('yyyy-MM-dd').format(date)}';
     _cache[key] = content;
@@ -477,14 +489,16 @@ class DiarySearchService {
     await _saveToDisk();
   }
 
-  static void removeFromCache(String kind, DateTime date) {
+  @override
+  void removeFromCache(String kind, DateTime date) {
     final key = '${kind}_${DateFormat('yyyy-MM-dd').format(date)}';
     _cache.remove(key);
     _cacheSha.remove(key);
     _lowerCache.remove(key);
   }
 
-  static void clearCache() {
+  @override
+  void clearCache() {
     _cache.clear();
     _cacheSha.clear();
     _lowerCache.clear();
@@ -492,3 +506,6 @@ class DiarySearchService {
     _lastLoadTime = null;
   }
 }
+
+/// 无状态以外唯一实例：索引必须全进程共享，服务与界面都指向它。
+final DiarySearchService defaultDiarySearchService = DiarySearchService();

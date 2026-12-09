@@ -27,6 +27,7 @@ import 'contracts/category_actions.dart';
 import 'contracts/event_history_query.dart';
 import 'contracts/identity_actions.dart';
 import 'contracts/diary_local_storage.dart';
+import 'contracts/diary_search_index.dart';
 import 'contracts/log_sink.dart';
 import 'contracts/schedule_actions.dart';
 import 'contracts/schedule_query.dart';
@@ -41,6 +42,7 @@ import 'providers/adapters/time_provider_search_source.dart';
 import 'providers/time_provider.dart';
 import 'providers/wake_up_provider.dart';
 import 'services/diary_local_store.dart';
+import 'services/diary_search_service.dart';
 import 'services/wake_up_sync_dependencies.dart';
 import 'package:time_manager/screens/main_screen.dart';
 import 'screens/check_in_screen.dart';
@@ -522,6 +524,8 @@ Future<void> _initializeAndRunApplication({
         ListenableProvider<AppLogQuery>.value(value: appLogService),
         // 日记本地存储无状态，全进程共用一个实例即可。
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+        // 日记索引必须全进程共享：日记页、搜索页、那年今日读同一份缓存。
+        Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
         // 应用级共享实例：飞书同步带进度状态，必须全局唯一。
         Provider<FeishuCalendarSyncService>.value(value: feishuCalendarSync),
         // 所有同步入口（同步中心、日程页、出行页、日记页、打卡、后台自动

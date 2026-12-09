@@ -128,7 +128,7 @@ class DiaryRemoteIndex {
       final dateKey = DateFormat('yyyy-MM-dd').format(date);
       final fileName = path.split('/').last;
       // 尝试从缓存获取内容，只有 yaml 头、没有实际正文的不算有日记。
-      final content = DiarySearchService.getCachedContentByPath(path);
+      final content = defaultDiarySearchService.getCachedContentByPath(path);
       if (content != null && stripDiaryFrontMatter(content).trim().isEmpty) {
         continue;
       }

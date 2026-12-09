@@ -110,8 +110,8 @@ class OnThisDayService {
     // 从日期键解析出 DateTime（yyyy-MM-dd）
     final date = DateTime.parse(dateKey);
     // 通道 A：搜索缓存（同步，App 启动后台索引）
-    if (DiarySearchService.isLoaded) {
-      final cached = DiarySearchService.getCachedContent(kind.code, date);
+    if (defaultDiarySearchService.isLoaded) {
+      final cached = defaultDiarySearchService.getCachedContent(kind.code, date);
       if (cached != null && cached.trim().isNotEmpty) {
         return extractDiaryBody(cached);
       }

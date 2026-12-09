@@ -198,7 +198,7 @@ class DiaryRemoteContextController {
     await draft.saveNow();
     await defaultDiaryLocalStore.clearDraftPending(kind(), date());
     // 刷新搜索缓存并落盘，避免重启后读到旧内容。
-    await DiarySearchService.updateCache(kind().code, date(), raw);
+    await defaultDiarySearchService.updateCache(kind().code, date(), raw);
     _onChanged();
   }
 

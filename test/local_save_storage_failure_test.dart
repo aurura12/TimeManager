@@ -26,6 +26,7 @@ import 'package:time_manager/services/app_identity_service.dart';
 import 'package:time_manager/services/check_in_local_store.dart';
 import 'package:time_manager/services/check_in_sync_service.dart';
 import 'package:time_manager/services/diary_local_store.dart';
+import 'package:time_manager/services/diary_search_service.dart';
 import 'package:time_manager/services/on_this_day_service.dart';
 import 'package:time_manager/services/travel_local_store.dart';
 import 'package:time_manager/services/schedule_gitee_service.dart';
@@ -258,6 +259,7 @@ Future<void> _pumpMainScreen(WidgetTester tester, TimeProvider provider) async {
         Provider<LogSink>.value(value: FakeLogSink()),
         ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+        Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
         ChangeNotifierProvider(create: (_) => MainTabProvider()),
         ChangeNotifierProvider(create: (_) => DesktopShortcutProvider()),
         ChangeNotifierProvider(create: (_) => DesktopLayoutProvider()),

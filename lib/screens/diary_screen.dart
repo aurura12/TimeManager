@@ -16,8 +16,8 @@ import '../providers/controllers/diary_remote_index.dart';
 import '../providers/controllers/diary_file_tree_controller.dart';
 import '../providers/controllers/diary_session_controller.dart';
 import '../contracts/diary_local_storage.dart';
+import '../contracts/diary_search_index.dart';
 import '../services/diary_sync_service.dart';
-import '../services/diary_search_service.dart';
 import '../services/app_identity_service.dart';
 import '../providers/controllers/diary_auto_push_scheduler.dart';
 import '../services/diary_auto_sync_service.dart';
@@ -73,6 +73,7 @@ class DiaryScreen extends StatefulWidget {
 
 class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   late final DiaryLocalStorage _store = context.read<DiaryLocalStorage>();
+  late final DiarySearchIndex _search = context.read<DiarySearchIndex>();
   final DiaryDraftController _draft = DiaryDraftController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -308,7 +309,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
 
     // 后台加载搜索缓存
     if (token != null && token.isNotEmpty) {
-      DiarySearchService.loadInBackground(token);
+      _search.loadInBackground(token);
     }
   }
 
@@ -424,8 +425,8 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     }
 
     // 如果索引未加载且未在加载中，触发加载
-    if (!DiarySearchService.isLoaded && !DiarySearchService.isLoading) {
-      DiarySearchService.loadInBackground(token);
+    if (!_search.isLoaded && !_search.isLoading) {
+      _search.loadInBackground(token);
     }
 
     if (!mounted) return;
@@ -1154,9 +1155,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
             ),
           ),
           ValueListenableBuilder<double>(
-            valueListenable: DiarySearchService.progress,
+            valueListenable: _search.progress,
             builder: (context, value, child) {
-              if (value >= 1.0 || !DiarySearchService.isLoading) {
+              if (value >= 1.0 || !_search.isLoading) {
                 return const SizedBox.shrink();
               }
               return Container(

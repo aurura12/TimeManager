@@ -4,7 +4,7 @@ import '../utils/platform_features.dart';
 
 import '../models/on_this_day_entry.dart';
 import '../contracts/schedule_query.dart';
-import '../services/diary_search_service.dart';
+import '../contracts/diary_search_index.dart';
 import '../services/on_this_day_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
@@ -26,6 +26,7 @@ class OnThisDayScreen extends StatefulWidget {
 }
 
 class _OnThisDayScreenState extends State<OnThisDayScreen> {
+  late final DiarySearchIndex _search = context.read<DiarySearchIndex>();
   DateTime _selectedDate = DateTime.now();
   bool _isDatePickerVisible = false; // 点击日期栏才展开
   bool _loading = false;
@@ -63,9 +64,9 @@ class _OnThisDayScreenState extends State<OnThisDayScreen> {
   }
 
   Future<void> _waitForDiaryIndex() async {
-    if (DiarySearchService.isLoaded || !DiarySearchService.isLoading) return;
+    if (_search.isLoaded || !_search.isLoading) return;
     final deadline = DateTime.now().add(const Duration(seconds: 15));
-    while (!DiarySearchService.isLoaded && DiarySearchService.isLoading) {
+    while (!_search.isLoaded && _search.isLoading) {
       if (DateTime.now().isAfter(deadline)) return;
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }

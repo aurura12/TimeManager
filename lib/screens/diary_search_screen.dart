@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
+import '../contracts/diary_search_index.dart';
 import '../models/diary_search_result.dart';
-import '../services/diary_search_service.dart';
 
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -15,6 +16,7 @@ class DiarySearchScreen extends StatefulWidget {
 }
 
 class _DiarySearchScreenState extends State<DiarySearchScreen> {
+  late final DiarySearchIndex _search = context.read<DiarySearchIndex>();
   final _controller = TextEditingController();
   List<DiarySearchResult> _results = [];
 
@@ -33,7 +35,7 @@ class _DiarySearchScreenState extends State<DiarySearchScreen> {
 
   void _onQueryChanged() {
     setState(() {
-      _results = DiarySearchService.search(_controller.text);
+      _results = _search.search(_controller.text);
     });
   }
 
@@ -80,10 +82,10 @@ class _DiarySearchScreenState extends State<DiarySearchScreen> {
 
   Widget _buildHint(ColorScheme colorScheme) {
     // 索引正在构建中，显示进度
-    if (DiarySearchService.isLoading) {
+    if (_search.isLoading) {
       return Center(
         child: ValueListenableBuilder<double>(
-          valueListenable: DiarySearchService.progress,
+          valueListenable: _search.progress,
           builder: (context, value, _) {
             return Column(
               mainAxisSize: MainAxisSize.min,
@@ -136,7 +138,7 @@ class _DiarySearchScreenState extends State<DiarySearchScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            DiarySearchService.hasData ? '输入关键词搜索日记' : '暂无索引数据，请同步日记后再试',
+            _search.hasData ? '输入关键词搜索日记' : '暂无索引数据，请同步日记后再试',
             style: TextStyle(
               color: colorScheme.onSurfaceVariant,
             ),

@@ -74,8 +74,8 @@ class DiarySyncService {
                   expectedSha: expectedSha,
                   expectNotFound: expectNotFound,
                 )),
-        _cacheUpdater = cacheUpdater ?? DiarySearchService.updateCache,
-        _cacheRefresher = cacheRefresher ?? DiarySearchService.refreshCache;
+        _cacheUpdater = cacheUpdater ?? defaultDiarySearchService.updateCache,
+        _cacheRefresher = cacheRefresher ?? defaultDiarySearchService.refreshCache;
 
   final Future<String?> Function() _tokenLoader;
   final DiaryListLoader _listLoader;
