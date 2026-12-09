@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:time_manager/app/app_recovery.dart';
 import 'package:time_manager/app/error_reference.dart';
 import 'package:time_manager/main.dart';
 import 'package:time_manager/models/app_log_entry.dart';

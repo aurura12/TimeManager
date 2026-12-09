@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:time_manager/providers/theme_mode_provider.dart';
 import 'package:time_manager/providers/background_image_provider.dart';
+import 'app/app_recovery.dart';
 import 'app/error_reference.dart';
 import 'providers/main_tab_provider.dart';
 import 'providers/now_marker_provider.dart';
@@ -17,7 +18,6 @@ import 'providers/on_this_day_popup_provider.dart';
 import 'providers/desktop_shortcut_provider.dart';
 import 'providers/desktop_layout_provider.dart';
 import 'providers/menu_bar_provider.dart';
-import 'package:time_manager/theme/app_semantic_colors.dart';
 import 'package:time_manager/theme/app_scroll_behavior.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'models/time_block_reminder.dart';
@@ -104,92 +104,12 @@ List<TimeBlockReminderDay>? _timeBlockReminderDays(TimeProvider provider) {
   ];
 }
 
-enum SafeErrorPageKind {
-  render,
-  startup,
-}
 
-/// Controls a safe interface-only recovery after the application is running.
-///
-/// Bumping the generation recreates the current interface subtree while
-/// retaining the existing provider instances. Startup recovery is handled by
-/// [StartupRecoveryController] instead and performs a full startup attempt.
-class AppRecoveryController extends ValueNotifier<int> {
-  AppRecoveryController() : super(0);
 
-  void reloadCurrentInterface() {
-    value++;
-  }
-}
 
-typedef StartupRetryCallback = Future<void> Function();
 
-/// Runs a failed startup again without allowing duplicate concurrent attempts.
-///
-/// A retry is intentionally different from [AppRecoveryController]: it calls
-/// the bootstrap callback, which recreates providers and reruns dependency
-/// initialization instead of only rebuilding the error page.
-class StartupRecoveryController {
-  StartupRecoveryController(this._retryStartup);
 
-  final StartupRetryCallback _retryStartup;
-  bool _isRetrying = false;
 
-  bool get isRetrying => _isRetrying;
-
-  Future<void> retry() async {
-    if (_isRetrying) return;
-    _isRetrying = true;
-    try {
-      await _retryStartup();
-    } finally {
-      _isRetrying = false;
-    }
-  }
-}
-
-class AppRecoveryBoundary extends StatelessWidget {
-  const AppRecoveryBoundary({
-    required this.controller,
-    required this.child,
-    super.key,
-  });
-
-  final AppRecoveryController controller;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
-      valueListenable: controller,
-      child: child,
-      builder: (context, generation, child) {
-        return KeyedSubtree(
-          key: ValueKey<int>(generation),
-          child: child!,
-        );
-      },
-    );
-  }
-}
-
-String safeErrorTitle(SafeErrorPageKind kind) {
-  switch (kind) {
-    case SafeErrorPageKind.render:
-      return '页面暂时无法显示';
-    case SafeErrorPageKind.startup:
-      return '应用暂时无法启动';
-  }
-}
-
-String safeErrorDescription(SafeErrorPageKind kind) {
-  switch (kind) {
-    case SafeErrorPageKind.render:
-      return '问题详情已记录。你可以返回上一页，或重新加载当前界面。';
-    case SafeErrorPageKind.startup:
-      return '问题详情已记录。重新加载会重新执行应用启动和依赖初始化。';
-  }
-}
 
 /// 根层 Esc 只允许关闭真正可关闭的顶层弹层。
 ///
@@ -199,119 +119,7 @@ bool isDismissiblePopupRoute(Route<dynamic>? route) {
   return route is PopupRoute && route.isCurrent && route.barrierDismissible;
 }
 
-class SafeErrorPage extends StatelessWidget {
-  const SafeErrorPage({
-    required this.kind,
-    required this.errorCode,
-    required this.onReload,
-    super.key,
-  });
 
-  final SafeErrorPageKind kind;
-  final String errorCode;
-  final VoidCallback onReload;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final navigator = Navigator.maybeOf(context, rootNavigator: true);
-    final canReturn = navigator?.canPop() ?? false;
-
-    return Theme(
-      data: theme,
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: Scaffold(
-          body: SafeArea(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.error_outline,
-                        size: 48,
-                        color: AppSemanticColors.dangerDeep,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        safeErrorTitle(kind),
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        safeErrorDescription(kind),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      SelectableText(
-                        '错误编号：${normalizeErrorReferenceCode(errorCode)}',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 20),
-                      if (canReturn) ...[
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            final currentNavigator = Navigator.maybeOf(
-                              context,
-                              rootNavigator: true,
-                            );
-                            if (currentNavigator != null) {
-                              unawaited(currentNavigator.maybePop());
-                            }
-                          },
-                          icon: const Icon(Icons.arrow_back),
-                          label: const Text('返回上一页'),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      ElevatedButton.icon(
-                        onPressed: onReload,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('重新加载当前界面'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-void installSafeErrorWidgetBuilder({
-  required AppLogService service,
-  required AppRecoveryController recoveryController,
-}) {
-  ErrorWidget.builder = (details) {
-    final code = buildErrorReferenceCode(
-      scope: 'UI',
-      error: details.exception,
-      stackTrace: details.stack,
-    );
-    service.error(
-      '界面渲染失败 [$code]',
-      source: 'flutter_ui',
-      error: details.exception,
-      stackTrace: details.stack,
-    );
-    return SafeErrorPage(
-      kind: SafeErrorPageKind.render,
-      errorCode: code,
-      onReload: recoveryController.reloadCurrentInterface,
-    );
-  };
-}
 
 /// 自定义 HttpOverrides，解决部分 Android 设备（特别是 MIUI）上
 /// HttpClient 的 SSL 握手不稳定问题。
