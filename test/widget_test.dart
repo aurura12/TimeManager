@@ -21,7 +21,7 @@ import 'support/contracts.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:time_manager/main.dart';
+import 'package:time_manager/app/time_manager_app.dart';
 import 'package:time_manager/providers/background_image_provider.dart';
 import 'package:time_manager/providers/main_tab_provider.dart';
 import 'package:time_manager/providers/time_provider.dart';
