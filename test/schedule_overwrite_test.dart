@@ -20,6 +20,15 @@ import 'package:time_manager/services/google_calendar_service.dart';
 import 'package:time_manager/services/schedule_gitee_service.dart';
 import 'package:time_manager/services/schedule_overwrite.dart';
 import 'package:time_manager/services/schedule_sync_dependencies.dart';
+import 'package:time_manager/services/app_identity_query_adapter.dart';
+import 'package:time_manager/services/check_in_reminder_adapter.dart';
+import 'package:time_manager/services/diary_local_store.dart';
+import 'package:time_manager/services/diary_reminder_adapter.dart';
+import 'package:time_manager/services/diary_search_service.dart';
+import 'package:time_manager/services/feishu_credential_adapter.dart';
+import 'package:time_manager/services/google_account_adapter.dart';
+import 'package:time_manager/services/time_block_reminder_adapter.dart';
+import 'package:time_manager/services/update_gateway_adapter.dart';
 import 'package:time_manager/services/app_log_service.dart';
 import 'package:time_manager/widgets/profile_settings_drawer.dart';
 import 'package:provider/provider.dart';
@@ -2343,6 +2352,19 @@ void main() {
           InheritedProvider<IdentityActions>.value(value: provider),
           InheritedProvider<BackupActions>.value(value: provider),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
+
+          // 抽屉依赖的无状态端口：只补齐行为，不改变测试断言。
+          Provider<LogSink>.value(value: FakeLogSink()),
+          ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
+          Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
+          Provider<UpdateGateway>.value(value: const UpdateGatewayAdapter()),
+          Provider<FeishuCredentialPort>.value(value: const FeishuCredentialAdapter()),
+          Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+          Provider<TimeBlockReminderPort>.value(value: const TimeBlockReminderAdapter()),
+          Provider<CheckInReminderPort>.value(value: const CheckInReminderAdapter()),
+          Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+          Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
         ],
@@ -2393,6 +2415,19 @@ void main() {
           InheritedProvider<IdentityActions>.value(value: provider),
           InheritedProvider<BackupActions>.value(value: provider),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
+
+          // 抽屉依赖的无状态端口：只补齐行为，不改变测试断言。
+          Provider<LogSink>.value(value: FakeLogSink()),
+          ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
+          Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
+          Provider<UpdateGateway>.value(value: const UpdateGatewayAdapter()),
+          Provider<FeishuCredentialPort>.value(value: const FeishuCredentialAdapter()),
+          Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+          Provider<TimeBlockReminderPort>.value(value: const TimeBlockReminderAdapter()),
+          Provider<CheckInReminderPort>.value(value: const CheckInReminderAdapter()),
+          Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+          Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
         ],

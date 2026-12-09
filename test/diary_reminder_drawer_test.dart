@@ -114,7 +114,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<TimeProvider>(create: (_) => TimeProvider()),
@@ -154,7 +154,7 @@ void main() {
           ),
         ),
       ),
-    );
+    ));
 
     // 等抽屉里的异步状态加载完成
     for (var i = 0; i < 20; i++) {

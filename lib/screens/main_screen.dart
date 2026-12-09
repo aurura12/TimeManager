@@ -7,6 +7,7 @@ import 'package:time_manager/screens/profile_screen.dart';
 import '../models/main_tab_id.dart';
 import '../models/global_search_result.dart';
 import '../models/schedule_sync_progress.dart';
+import '../models/time_block_reminder.dart';
 import '../providers/main_tab_provider.dart';
 import '../providers/menu_bar_provider.dart';
 import '../providers/desktop_layout_provider.dart';
@@ -20,12 +21,12 @@ import '../contracts/log_sink.dart';
 import '../services/diary_auto_sync_service.dart';
 import '../contracts/diary_local_storage.dart';
 import '../contracts/diary_search_index.dart';
-import '../services/check_in_reminder_service.dart';
+import '../contracts/check_in_reminder_port.dart';
 import '../services/diary_reminder_diagnostics.dart';
-import '../services/diary_reminder_service.dart';
+import '../contracts/diary_reminder_port.dart';
 import '../services/on_this_day_service.dart';
 import '../services/sync_status_coordinator.dart';
-import '../services/time_block_reminder_service.dart';
+import '../contracts/time_block_reminder_port.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import '../utils/adaptive.dart';
@@ -59,6 +60,12 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   late final LogSink _log = context.read<LogSink>();
   late final DiaryLocalStorage _store = context.read<DiaryLocalStorage>();
   late final DiarySearchIndex _search = context.read<DiarySearchIndex>();
+  late final DiaryReminderPort _diaryReminder =
+      context.read<DiaryReminderPort>();
+  late final TimeBlockReminderPort _timeBlockReminder =
+      context.read<TimeBlockReminderPort>();
+  late final CheckInReminderPort _checkInReminder =
+      context.read<CheckInReminderPort>();
   MainTabId? _selectedTab;
   LocalHistoryEntry? _hiddenTabHistory;
 
@@ -233,18 +240,18 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     } catch (error, stackTrace) {
       _log.error(
         '原生提醒日志导入失败',
-        source: DiaryReminderService.logSource,
+        source: _diaryReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
     }
     try {
       // 未初始化或非 Android 时会同步短路，不影响既有测试
-      await DiaryReminderService.ensureScheduled();
+      await _diaryReminder.ensureScheduled();
     } catch (error, stackTrace) {
       _log.error(
         '写日记提醒恢复自检失败',
-        source: DiaryReminderService.logSource,
+        source: _diaryReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -252,24 +259,24 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     try {
       // 打卡提醒只用本地偏好自检（不加载整份打卡文档）；
       // 权威的"目标是否还存在"由打卡页打开时用完整列表对齐
-      await CheckInReminderService.reconcile();
+      await _checkInReminder.reconcile();
     } catch (error, stackTrace) {
       _log.error(
         '打卡提醒恢复自检失败',
-        source: CheckInReminderService.logSource,
+        source: _checkInReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
     }
     try {
-      await TimeBlockReminderService.reconcile(
+      await _timeBlockReminder.reconcile(
         force: true,
         trigger: TimeBlockReminderTrigger.resume,
       );
     } catch (error, stackTrace) {
       _log.error(
         '时间块提醒恢复自检失败',
-        source: TimeBlockReminderService.logSource,
+        source: _timeBlockReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -291,7 +298,7 @@ class MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     if (_reminderSourceReady) return;
     _reminderSourceReady = true;
     unawaited(
-      TimeBlockReminderService.reconcile(
+      _timeBlockReminder.reconcile(
         force: true,
         trigger: TimeBlockReminderTrigger.startup,
       ),

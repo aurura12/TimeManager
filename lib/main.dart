@@ -27,6 +27,9 @@ import 'contracts/category_actions.dart';
 import 'contracts/event_history_query.dart';
 import 'contracts/identity_actions.dart';
 import 'contracts/app_identity_query.dart';
+import 'contracts/check_in_reminder_port.dart';
+import 'contracts/diary_reminder_port.dart';
+import 'contracts/time_block_reminder_port.dart';
 import 'contracts/feishu_credentials.dart';
 import 'contracts/google_account.dart';
 import 'contracts/diary_local_storage.dart';
@@ -47,6 +50,9 @@ import 'providers/time_provider.dart';
 import 'providers/wake_up_provider.dart';
 import 'services/diary_local_store.dart';
 import 'services/app_identity_query_adapter.dart';
+import 'services/check_in_reminder_adapter.dart';
+import 'services/diary_reminder_adapter.dart';
+import 'services/time_block_reminder_adapter.dart';
 import 'services/feishu_credential_adapter.dart';
 import 'services/google_account_adapter.dart';
 import 'services/update_gateway_adapter.dart';
@@ -535,6 +541,13 @@ Future<void> _initializeAndRunApplication({
         Provider<FeishuCredentialPort>.value(value: const FeishuCredentialAdapter()),
         Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
         Provider<UpdateGateway>.value(value: const UpdateGatewayAdapter()),
+        Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+        Provider<TimeBlockReminderPort>.value(
+          value: const TimeBlockReminderAdapter(),
+        ),
+        Provider<CheckInReminderPort>.value(
+          value: const CheckInReminderAdapter(),
+        ),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
         // 日记索引必须全进程共享：日记页、搜索页、那年今日读同一份缓存。
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),

@@ -8,7 +8,7 @@ import '../models/check_in_reminder.dart';
 import 'package:provider/provider.dart';
 
 import '../contracts/log_sink.dart';
-import '../services/check_in_reminder_service.dart';
+import '../contracts/check_in_reminder_port.dart';
 import '../services/reminder_platform.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -29,6 +29,8 @@ class AddCheckInGoalScreen extends StatefulWidget {
 }
 
 class _AddCheckInGoalScreenState extends State<AddCheckInGoalScreen> {
+  late final CheckInReminderPort _checkInReminder =
+      context.read<CheckInReminderPort>();
 
   late final LogSink _log = context.read<LogSink>();
   final _nameController = TextEditingController();
@@ -172,7 +174,7 @@ class _AddCheckInGoalScreenState extends State<AddCheckInGoalScreen> {
 
   Future<void> _loadReminderSettings(String goalId) async {
     try {
-      final settings = await CheckInReminderService.loadSettings(goalId);
+      final settings = await _checkInReminder.loadSettings(goalId);
       if (!mounted) return;
       setState(() {
         _reminderEnabled = settings.enabled;
@@ -183,7 +185,7 @@ class _AddCheckInGoalScreenState extends State<AddCheckInGoalScreen> {
       // 读不到就按未开启处理，不能因此让编辑页打不开
       _log.warning(
         '读取打卡提醒设置失败',
-        source: CheckInReminderService.logSource,
+        source: _checkInReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -254,7 +256,7 @@ class _AddCheckInGoalScreenState extends State<AddCheckInGoalScreen> {
     var reminderResult = const CheckInReminderResult();
     if (ReminderPlatform.isAndroid) {
       try {
-        reminderResult = await CheckInReminderService.saveSettings(
+        reminderResult = await _checkInReminder.saveSettings(
           CheckInReminderSettings(
             goalId: goal.id,
             enabled: _reminderEnabled,
@@ -269,7 +271,7 @@ class _AddCheckInGoalScreenState extends State<AddCheckInGoalScreen> {
       } catch (error, stackTrace) {
         _log.error(
           '保存打卡提醒设置失败',
-          source: CheckInReminderService.logSource,
+          source: _checkInReminder.logSource,
           error: error,
           stackTrace: stackTrace,
         );

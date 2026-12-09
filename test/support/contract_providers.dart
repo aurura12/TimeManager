@@ -6,6 +6,9 @@ import 'package:time_manager/contracts/category_sidebar_view.dart';
 import 'package:time_manager/contracts/event_history_query.dart';
 import 'package:time_manager/contracts/identity_actions.dart';
 import 'package:time_manager/contracts/app_identity_query.dart';
+import 'package:time_manager/contracts/check_in_reminder_port.dart';
+import 'package:time_manager/contracts/diary_reminder_port.dart';
+import 'package:time_manager/contracts/time_block_reminder_port.dart';
 import 'package:time_manager/contracts/feishu_credentials.dart';
 import 'package:time_manager/contracts/google_account.dart';
 import 'package:time_manager/contracts/update_gateway.dart';
@@ -26,6 +29,9 @@ import 'package:time_manager/providers/adapters/time_provider_search_source.dart
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/services/diary_local_store.dart';
 import 'package:time_manager/services/app_identity_query_adapter.dart';
+import 'package:time_manager/services/check_in_reminder_adapter.dart';
+import 'package:time_manager/services/diary_reminder_adapter.dart';
+import 'package:time_manager/services/time_block_reminder_adapter.dart';
 import 'package:time_manager/services/feishu_credential_adapter.dart';
 import 'package:time_manager/services/google_account_adapter.dart';
 import 'package:time_manager/services/update_gateway_adapter.dart';
@@ -49,6 +55,13 @@ Widget contractsFor(
         Provider<FeishuCredentialPort>.value(value: const FeishuCredentialAdapter()),
         Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
         Provider<UpdateGateway>.value(value: const UpdateGatewayAdapter()),
+        Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+        Provider<TimeBlockReminderPort>.value(
+          value: const TimeBlockReminderAdapter(),
+        ),
+        Provider<CheckInReminderPort>.value(
+          value: const CheckInReminderAdapter(),
+        ),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
         ListenableProvider<AppLogQuery>.value(value: appLogQuery ?? FakeAppLogQuery()),

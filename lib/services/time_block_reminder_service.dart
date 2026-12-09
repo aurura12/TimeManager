@@ -16,16 +16,6 @@ import 'reminder_platform.dart';
 /// 读取「今天 + 未来两天」的时间块快照。返回 null 表示数据尚未就绪。
 typedef TimeBlockReminderScheduleSource = List<TimeBlockReminderDay>? Function();
 
-enum TimeBlockReminderTrigger {
-  startup,
-  resume,
-  scheduleChanged,
-  identity,
-  dayChange,
-  settings,
-  midnight,
-  manual,
-}
 
 /// 时间块到点提醒：按当天已排好的事件块安排一次性通知。
 ///

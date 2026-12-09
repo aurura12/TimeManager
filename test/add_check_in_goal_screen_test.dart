@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'support/contracts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:time_manager/screens/add_check_in_goal_screen.dart';
 
@@ -8,9 +9,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       const MaterialApp(home: AddCheckInGoalScreen()),
-    );
+    ));
     await tester.pump();
 
     final fields = find.byType(TextField);
@@ -47,9 +48,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       const MaterialApp(home: AddCheckInGoalScreen()),
-    );
+    ));
     await tester.pump();
 
     final iconFinder = find.bySemanticsLabel('图标：跑步');
@@ -65,9 +66,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       const MaterialApp(home: AddCheckInGoalScreen()),
-    );
+    ));
     await tester.pump();
 
     await tester.tap(find.byType(TextField).first);
@@ -87,9 +88,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       const MaterialApp(home: AddCheckInGoalScreen()),
-    );
+    ));
     await tester.pump();
 
     await tester.tap(find.byType(TextField).first);
@@ -108,9 +109,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       const MaterialApp(home: AddCheckInGoalScreen()),
-    );
+    ));
     await tester.pump();
 
     await tester.tap(find.widgetWithText(ChoiceChip, '自定义'));

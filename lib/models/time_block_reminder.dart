@@ -268,3 +268,15 @@ class TimeBlockReminderFiredRecord {
   @override
   int get hashCode => Object.hash(signature, fireAtEpochMs, catchUp);
 }
+/// 触发一次时间块提醒重排的来源。
+enum TimeBlockReminderTrigger {
+  startup,
+  resume,
+  scheduleChanged,
+  identity,
+  dayChange,
+  settings,
+  midnight,
+  manual,
+}
+

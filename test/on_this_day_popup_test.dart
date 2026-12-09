@@ -80,7 +80,7 @@ void main() {
     await popup.ready;
     addTearDown(popup.dispose);
 
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: provider),
@@ -115,7 +115,7 @@ void main() {
           ),
         ),
       ),
-    );
+    ));
 
     final scaffoldState = tester.state<ScaffoldState>(find.byType(Scaffold));
     scaffoldState.openDrawer();
@@ -143,7 +143,7 @@ void main() {
     final provider = TimeProvider();
     addTearDown(provider.dispose);
 
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: provider),
@@ -177,7 +177,7 @@ void main() {
           ),
         ),
       ),
-    );
+    ));
 
     final scaffoldState = tester.state<ScaffoldState>(find.byType(Scaffold));
     scaffoldState.openDrawer();

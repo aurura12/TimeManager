@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'support/contracts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:time_manager/models/check_in_goal.dart';
@@ -32,9 +33,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       MaterialApp(home: AddCheckInGoalScreen(goal: goal)),
-    );
+    ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
   }
@@ -146,7 +147,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
+    await tester.pumpWidget(withTestPorts(
       MaterialApp(
         home: Builder(
           builder: (context) => Scaffold(
@@ -163,7 +164,7 @@ void main() {
           ),
         ),
       ),
-    );
+    ));
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 

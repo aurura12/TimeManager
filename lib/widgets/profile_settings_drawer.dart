@@ -29,8 +29,8 @@ import '../providers/desktop_layout_provider.dart';
 import '../providers/menu_bar_provider.dart';
 import '../screens/desktop_layout_settings_screen.dart';
 import '../contracts/log_sink.dart';
-import '../services/diary_reminder_service.dart';
-import '../services/time_block_reminder_service.dart';
+import '../contracts/diary_reminder_port.dart';
+import '../contracts/time_block_reminder_port.dart';
 import '../screens/app_log_screen.dart';
 import '../screens/changelog_screen.dart';
 import '../screens/main_tab_settings_screen.dart';
@@ -112,6 +112,10 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   late final LogSink _log = context.read<LogSink>();
   late final GoogleAccount _googleAccount = context.read<GoogleAccount>();
+  late final DiaryReminderPort _diaryReminder =
+      context.read<DiaryReminderPort>();
+  late final TimeBlockReminderPort _timeBlockReminder =
+      context.read<TimeBlockReminderPort>();
   late final AppIdentityQuery _identity =
       context.read<AppIdentityQuery>();
   _ProfileDrawerSection? _expandedSection;
@@ -198,12 +202,12 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
   Future<void> _loadDiaryReminderStatus() async {
     DiaryReminderStatus status;
     try {
-      status = await DiaryReminderService.loadStatus();
+      status = await _diaryReminder.loadStatus();
     } catch (error, stackTrace) {
       // 抽屉必须能打开：任何异常都降级成安全默认值，不允许抛进 build
       _log.warning(
         '读取写日记提醒设置失败',
-        source: DiaryReminderService.logSource,
+        source: _diaryReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -966,15 +970,15 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
     setState(() => _diaryReminderBusy = true);
     try {
-      var status = await DiaryReminderService.saveSettings(
+      var status = await _diaryReminder.saveSettings(
         current.copyWith(enabled: enabled),
       );
 
       if (enabled && status.issue != DiaryReminderIssue.none) {
-        status = await DiaryReminderService.requestPermissions();
+        status = await _diaryReminder.requestPermissions();
         if (_shouldRollBackToOff(status)) {
           // 不留下一个永远不会响的「已开启」：明确回滚并告知原因
-          status = await DiaryReminderService.saveSettings(
+          status = await _diaryReminder.saveSettings(
             status.settings.copyWith(enabled: false),
           );
         }
@@ -994,7 +998,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     } catch (error, stackTrace) {
       _log.error(
         '切换写日记提醒失败',
-        source: DiaryReminderService.logSource,
+        source: _diaryReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -1035,7 +1039,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
     setState(() => _diaryReminderBusy = true);
     try {
-      final status = await DiaryReminderService.saveSettings(
+      final status = await _diaryReminder.saveSettings(
         current.copyWith(hour: picked.hour, minute: picked.minute),
       );
       if (!mounted) return;
@@ -1051,7 +1055,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     } catch (error, stackTrace) {
       _log.error(
         '保存写日记提醒时间失败',
-        source: DiaryReminderService.logSource,
+        source: _diaryReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -1064,7 +1068,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
   Future<void> _sendDiaryReminderTest() async {
     setState(() => _diaryReminderBusy = true);
     try {
-      final status = await DiaryReminderService.sendTestNotification();
+      final status = await _diaryReminder.sendTestNotification();
       if (!mounted) return;
       setState(() {
         _diaryReminderStatus = status;
@@ -1078,7 +1082,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     } catch (error, stackTrace) {
       _log.error(
         '发送写日记提醒测试通知失败',
-        source: DiaryReminderService.logSource,
+        source: _diaryReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -1090,11 +1094,11 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   Future<void> _openDiaryReminderSettings() async {
     try {
-      await DiaryReminderService.openSystemSettings();
+      await _diaryReminder.openSystemSettings();
     } catch (error, stackTrace) {
       _log.warning(
         '打开系统通知设置失败',
-        source: DiaryReminderService.logSource,
+        source: _diaryReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -1190,7 +1194,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   Future<void> _loadTimeBlockReminderStatus() async {
     try {
-      final status = await TimeBlockReminderService.loadStatus();
+      final status = await _timeBlockReminder.loadStatus();
       if (!mounted) return;
       setState(() {
         _timeBlockReminderStatus = status;
@@ -1199,7 +1203,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     } catch (error, stackTrace) {
       _log.warning(
         '读取时间块提醒设置失败',
-        source: TimeBlockReminderService.logSource,
+        source: _timeBlockReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -1246,15 +1250,15 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
     setState(() => _timeBlockReminderBusy = true);
     try {
-      var status = await TimeBlockReminderService.saveSettings(
+      var status = await _timeBlockReminder.saveSettings(
         current.copyWith(enabled: enabled),
       );
 
       if (enabled && status.issue != TimeBlockReminderIssue.none) {
-        status = await TimeBlockReminderService.requestPermissions();
+        status = await _timeBlockReminder.requestPermissions();
         if (_shouldRollBackTimeBlockToOff(status)) {
           // 不留下一个永远不会响的「已开启」。
-          status = await TimeBlockReminderService.saveSettings(
+          status = await _timeBlockReminder.saveSettings(
             status.settings.copyWith(enabled: false),
           );
         }
@@ -1274,7 +1278,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     } catch (error, stackTrace) {
       _log.error(
         '切换时间块提醒失败',
-        source: TimeBlockReminderService.logSource,
+        source: _timeBlockReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -1314,7 +1318,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
     setState(() => _timeBlockReminderBusy = true);
     try {
-      final status = await TimeBlockReminderService.saveSettings(
+      final status = await _timeBlockReminder.saveSettings(
         current.copyWith(leadMinutes: picked),
       );
       if (!mounted) return;
@@ -1330,7 +1334,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     } catch (error, stackTrace) {
       _log.error(
         '保存时间块提醒提前量失败',
-        source: TimeBlockReminderService.logSource,
+        source: _timeBlockReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -1343,7 +1347,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
   Future<void> _sendTimeBlockReminderTest() async {
     setState(() => _timeBlockReminderBusy = true);
     try {
-      final status = await TimeBlockReminderService.sendTestNotification();
+      final status = await _timeBlockReminder.sendTestNotification();
       if (!mounted) return;
       setState(() {
         _timeBlockReminderStatus = status;
@@ -1357,7 +1361,7 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
     } catch (error, stackTrace) {
       _log.error(
         '发送时间块提醒测试通知失败',
-        source: TimeBlockReminderService.logSource,
+        source: _timeBlockReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );
@@ -1369,11 +1373,11 @@ class _ProfileSettingsDrawerState extends State<ProfileSettingsDrawer> {
 
   Future<void> _openTimeBlockReminderSettings() async {
     try {
-      await TimeBlockReminderService.openSystemSettings();
+      await _timeBlockReminder.openSystemSettings();
     } catch (error, stackTrace) {
       _log.warning(
         '打开系统通知设置失败',
-        source: TimeBlockReminderService.logSource,
+        source: _timeBlockReminder.logSource,
         error: error,
         stackTrace: stackTrace,
       );

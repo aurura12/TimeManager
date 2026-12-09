@@ -11,6 +11,8 @@ import 'package:time_manager/models/check_in_document.dart';
 import 'package:time_manager/models/check_in_goal.dart';
 import 'package:time_manager/models/known_google_users.dart';
 import 'package:time_manager/screens/check_in_archive_screen.dart';
+
+import 'support/contracts.dart';
 import 'package:time_manager/services/app_identity_service.dart';
 import 'package:time_manager/services/check_in_gitee_service.dart';
 import 'package:time_manager/services/check_in_local_store.dart';
@@ -98,7 +100,9 @@ void main() {
     await service.reloadLocal();
 
     await tester.pumpWidget(
-      MaterialApp(home: CheckInArchiveScreen(syncService: service)),
+      withTestPorts(
+        MaterialApp(home: CheckInArchiveScreen(syncService: service)),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text('早起'), findsOneWidget);

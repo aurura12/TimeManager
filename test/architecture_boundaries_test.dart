@@ -809,6 +809,44 @@ void main() {
     expect(service, contains('TargetActivityStats activityStats'));
   });
 
+  test('界面层不再直接访问三个提醒服务', () {
+    const bannedImports = [
+      'services/diary_reminder_service.dart',
+      'services/time_block_reminder_service.dart',
+      'services/check_in_reminder_service.dart',
+    ];
+    const bannedSymbols = [
+      'DiaryReminderService.',
+      'TimeBlockReminderService.',
+      'CheckInReminderService.',
+    ];
+    final violations = <String>[];
+    for (final root in ['lib/screens', 'lib/widgets']) {
+      for (final file in Directory(root).listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) continue;
+        final source = file.readAsStringSync();
+        for (final line in source.split('\n')) {
+          for (final banned in bannedImports) {
+            if (line.contains('import') && line.contains(banned)) {
+              violations.add('${file.path}: ${line.trim()}');
+            }
+          }
+          for (final banned in bannedSymbols) {
+            if (line.contains(banned)) {
+              violations.add('${file.path}: ${line.trim()}');
+            }
+          }
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '提醒能力走 contracts 下的三个提醒端口，由注入获得：\n'
+          '${violations.join('\n')}',
+    );
+  });
+
   test('界面层不再直接访问飞书凭据 / Google 会话 / 更新服务', () {
     const bannedImports = [
       'services/feishu_credentials_store.dart',

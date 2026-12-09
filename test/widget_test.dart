@@ -13,6 +13,9 @@ import 'package:time_manager/services/diary_local_store.dart';
 import 'package:time_manager/services/diary_search_service.dart';
 
 import 'package:time_manager/services/app_identity_query_adapter.dart';
+import 'package:time_manager/services/check_in_reminder_adapter.dart';
+import 'package:time_manager/services/diary_reminder_adapter.dart';
+import 'package:time_manager/services/time_block_reminder_adapter.dart';
 
 import 'support/contracts.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
@@ -109,6 +112,13 @@ void main() {
             ChangeNotifierProvider(create: (_) => TimeProvider()),
             Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+          Provider<TimeBlockReminderPort>.value(
+            value: const TimeBlockReminderAdapter(),
+          ),
+          Provider<CheckInReminderPort>.value(
+            value: const CheckInReminderAdapter(),
+          ),
             ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
             Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
@@ -199,6 +209,13 @@ void main() {
           ChangeNotifierProvider(create: (_) => TimeProvider()),
             Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+          Provider<TimeBlockReminderPort>.value(
+            value: const TimeBlockReminderAdapter(),
+          ),
+          Provider<CheckInReminderPort>.value(
+            value: const CheckInReminderAdapter(),
+          ),
             ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
             Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),

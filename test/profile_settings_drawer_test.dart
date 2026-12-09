@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:time_manager/services/app_identity_query_adapter.dart';
+import 'package:time_manager/services/check_in_reminder_adapter.dart';
+import 'package:time_manager/services/diary_reminder_adapter.dart';
+import 'package:time_manager/services/time_block_reminder_adapter.dart';
 import 'package:time_manager/services/google_account_adapter.dart';
 
 import 'support/contracts.dart';
@@ -53,6 +56,13 @@ void main() {
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+          Provider<TimeBlockReminderPort>.value(
+            value: const TimeBlockReminderAdapter(),
+          ),
+          Provider<CheckInReminderPort>.value(
+            value: const CheckInReminderAdapter(),
+          ),
           Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
@@ -108,6 +118,13 @@ void main() {
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+          Provider<TimeBlockReminderPort>.value(
+            value: const TimeBlockReminderAdapter(),
+          ),
+          Provider<CheckInReminderPort>.value(
+            value: const CheckInReminderAdapter(),
+          ),
           Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
@@ -172,6 +189,13 @@ void main() {
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+          Provider<TimeBlockReminderPort>.value(
+            value: const TimeBlockReminderAdapter(),
+          ),
+          Provider<CheckInReminderPort>.value(
+            value: const CheckInReminderAdapter(),
+          ),
           Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
@@ -258,6 +282,13 @@ void main() {
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+          Provider<TimeBlockReminderPort>.value(
+            value: const TimeBlockReminderAdapter(),
+          ),
+          Provider<CheckInReminderPort>.value(
+            value: const CheckInReminderAdapter(),
+          ),
           Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
@@ -653,6 +684,13 @@ void main() {
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
           Provider<LogSink>.value(value: FakeLogSink()),
           Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+          Provider<TimeBlockReminderPort>.value(
+            value: const TimeBlockReminderAdapter(),
+          ),
+          Provider<CheckInReminderPort>.value(
+            value: const CheckInReminderAdapter(),
+          ),
           Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
           ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
@@ -729,6 +767,13 @@ void main() {
           InheritedProvider<BackupActions>.value(value: provider),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
             Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
+          Provider<DiaryReminderPort>.value(value: const DiaryReminderAdapter()),
+          Provider<TimeBlockReminderPort>.value(
+            value: const TimeBlockReminderAdapter(),
+          ),
+          Provider<CheckInReminderPort>.value(
+            value: const CheckInReminderAdapter(),
+          ),
           Provider<GoogleAccount>.value(value: const GoogleAccountAdapter()),
             ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
             ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),

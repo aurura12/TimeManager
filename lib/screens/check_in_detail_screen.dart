@@ -10,7 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../contracts/app_identity_query.dart';
 import '../services/check_in_photo_cache.dart';
-import '../services/check_in_reminder_service.dart';
+import '../contracts/check_in_reminder_port.dart';
 import '../services/check_in_sync_service.dart';
 import '../utils/app_snack_bar.dart';
 import '../utils/confirm_dialog.dart';
@@ -42,6 +42,8 @@ class CheckInDetailScreen extends StatefulWidget {
 class _CheckInDetailScreenState extends State<CheckInDetailScreen> {
   late final AppIdentityQuery _identity =
       context.read<AppIdentityQuery>();
+  late final CheckInReminderPort _checkInReminder =
+      context.read<CheckInReminderPort>();
   late CheckInGoal _goal;
   bool _processing = false;
 
@@ -180,7 +182,7 @@ class _CheckInDetailScreenState extends State<CheckInDetailScreen> {
     setState(() => _processing = false);
     if (result.success) {
       // 目标没了，它的提醒也必须跟着消失，否则会一直提醒一个不存在的目标
-      await CheckInReminderService.removeSettings(_goal.id);
+      await _checkInReminder.removeSettings(_goal.id);
       if (!mounted) return;
       Navigator.pop(context);
       showAppSnackBar(
@@ -311,7 +313,7 @@ class _CheckInDetailScreenState extends State<CheckInDetailScreen> {
     if (result.success) {
       // 归档后目标不再活跃，提醒也要跟着停掉（这条路径不经过编辑页，
       // 所以必须显式同步一次状态）
-      await CheckInReminderService.syncGoal(updated);
+      await _checkInReminder.syncGoal(updated);
       if (!mounted) return;
       // 先抓 messenger 再 pop：pop 之后原 context 已经 deactivate。
       final messenger = ScaffoldMessenger.of(context);

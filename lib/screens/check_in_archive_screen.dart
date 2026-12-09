@@ -5,7 +5,7 @@ import '../models/check_in_goal.dart';
 import 'package:provider/provider.dart';
 
 import '../contracts/log_sink.dart';
-import '../services/check_in_reminder_service.dart';
+import '../contracts/check_in_reminder_port.dart';
 import '../services/check_in_sync_service.dart';
 import '../utils/app_snack_bar.dart';
 import 'check_in_detail_screen.dart';
@@ -24,6 +24,8 @@ class CheckInArchiveScreen extends StatefulWidget {
 }
 
 class _CheckInArchiveScreenState extends State<CheckInArchiveScreen> {
+  late final CheckInReminderPort _checkInReminder =
+      context.read<CheckInReminderPort>();
 
   late final LogSink _log = context.read<LogSink>();
   List<CheckInGoal> get _archivedGoals =>
@@ -39,7 +41,7 @@ class _CheckInArchiveScreenState extends State<CheckInArchiveScreen> {
       // 归档时把提醒停掉了，恢复后要重新排上（这条路径不经过编辑页）。
       // 提醒失败不该让恢复看起来失败，单独记日志。
       try {
-        await CheckInReminderService.syncGoal(updated);
+        await _checkInReminder.syncGoal(updated);
       } catch (error, stackTrace) {
         _log.error(
           '恢复目标后重排提醒失败',
