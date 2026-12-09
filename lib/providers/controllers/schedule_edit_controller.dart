@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import '../../models/category.dart';
 import '../../models/category_labels.dart';
+import '../../models/schedule_template.dart';
 import '../../models/time_slot.dart';
 import '../../models/time_slot_resize.dart';
 import '../../models/voice_schedule_draft.dart';
@@ -81,6 +84,70 @@ class ScheduleEditController {
     // 自记录槽写墓碑，保证整日清空跨设备可传播；
     // 日历块不写墓碑（其显示由 Google pull + 忽略列表管理）
     state.editor.clearRecorded(daySlots, now: DateTime.now());
+    effects.markSlotsDirty(dateKey);
+    effects.invalidateTargetDate(dateKey);
+    effects.markPendingSync();
+    effects.scheduleDataSave();
+    effects.notify();
+    effects.scheduleCalendarSync();
+  }
+
+  /// 移除指定时间块的事件。
+  ///
+  /// 返回是否真的清掉了一格：只读 / 被阻塞 / 空格位都返回 false，
+  /// 供 UI 判断要不要给删除反馈。日历导入块不写墓碑，改为登记忽略项。
+  bool removeEventFromSlot(int index, {DateTime? date}) {
+    if (!effects.allowMutation() || effects.isRemoteViewEnabled()) return false;
+    final targetDate = date ?? effects.currentDate();
+    final dateKey = dateKeyFor(targetDate);
+    final daySlots = slotsForDate(targetDate);
+    if (index < 0 || index >= daySlots.length) return false;
+    if (!daySlots[index].recorded) return false;
+    final wasFromCalendar = daySlots[index].isFromCalendar;
+    saveSnapshotFor(dateKey);
+    if (wasFromCalendar) {
+      effects.dismissCalendarImport(index, date: targetDate);
+    } else {
+      state.editor.clearSlotAt(daySlots, index, markDeleted: true);
+      effects.markSlotsDirty(dateKey);
+      effects.invalidateTargetDate(dateKey);
+      // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
+      if (date == null || dateKey == dateKeyFor(effects.currentDate())) {
+        effects.markPendingSync();
+        effects.scheduleCalendarSync();
+      } else {
+        effects.markPendingSync(dateKey);
+      }
+      effects.scheduleDataSave();
+      effects.notify();
+    }
+    return true;
+  }
+
+  /// 把模板条目落到当前日期的槽位。
+  ///
+  /// 全量覆盖会清空当天全部槽位，因此要顺带清掉撤销快照之外的状态：
+  /// 重新生成空白日、并在开启日历时重新拉取导入事件。
+  void applySlotEntries(List<TemplateSlot> entries, ApplyTemplateMode mode) {
+    if (!effects.allowMutation() || effects.isRemoteViewEnabled()) return;
+    saveSnapshotFor();
+
+    final dateKey = dateKeyFor(effects.currentDate());
+    if (mode == ApplyTemplateMode.replaceAll) {
+      state.days[dateKey] = _generateInitialSlots();
+      // 恢复日历导入事件（replaceAll 清空了全部 slot，需要重新拉取日历数据）
+      if (effects.isGoogleCalendarSyncEnabled()) {
+        unawaited(effects.pullGoogleCalendarForCurrentDate());
+      }
+    }
+
+    state.editor.applyEntries(
+      slots,
+      entries,
+      mode,
+      resolveCategoryId: effects.resolveCategoryIdForLabel,
+    );
+
     effects.markSlotsDirty(dateKey);
     effects.invalidateTargetDate(dateKey);
     effects.markPendingSync();

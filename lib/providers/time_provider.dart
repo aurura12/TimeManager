@@ -1333,8 +1333,6 @@ class TimeProvider
   @override
   int editVersionOn(String dateKey) => _edit.editVersionOn(dateKey);
 
-  void _saveSnapshot([String? dateKey]) => _edit.saveSnapshotFor(dateKey);
-
   /// 撤销指定日期的最近一次编辑（SnackBar 撤销按钮专用）。
   @override
   bool undoLastChangeOnDate(String dateKey, {int? expectedVersion}) =>
@@ -1573,33 +1571,8 @@ class TimeProvider
   /// 返回是否真的清掉了一格：只读 / 被阻塞 / 空格位都返回 false，
   /// 供 UI 判断要不要给删除反馈。
   @override
-  bool removeEventFromSlot(int index, {DateTime? date}) {
-    if (!_allowScheduleMutation() || _remoteViewEnabled) return false;
-    final targetDate = date ?? _currentDate;
-    final dateKey = _getDateKey(targetDate);
-    final daySlots = slotsForDate(targetDate);
-    if (index < 0 || index >= daySlots.length) return false;
-    if (!daySlots[index].recorded) return false;
-    final wasFromCalendar = daySlots[index].isFromCalendar;
-    _saveSnapshot(dateKey);
-    if (wasFromCalendar) {
-      _dismissCalendarImportAt(index, date: targetDate);
-    } else {
-      _editor.clearSlotAt(daySlots, index, markDeleted: true);
-      _markSlotsDirty(dateKey);
-      _stats.invalidateTargetDate(dateKey);
-      // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
-      if (date == null || dateKey == _getDateKey(_currentDate)) {
-        _markPendingSync();
-        _scheduleCalendarSync();
-      } else {
-        _markPendingSync(dateKey);
-      }
-      _scheduleDataSave();
-      notifyListeners();
-    }
-    return true;
-  }
+  bool removeEventFromSlot(int index, {DateTime? date}) =>
+      _edit.removeEventFromSlot(index, date: date);
 
 
   // --- Google 日历下拉 ---
@@ -1607,34 +1580,9 @@ class TimeProvider
 
   // --- 日程模板 ---
 
-  /// 模板条目落到当日槽位（跨域写：撤销快照、脏标记、日历同步都在这里）。
-  void _applySlotEntries(List<TemplateSlot> entries, ApplyTemplateMode mode) {
-    if (!_allowScheduleMutation() || _remoteViewEnabled) return;
-    _saveSnapshot();
-
-    final dateKey = _getDateKey(_currentDate);
-    if (mode == ApplyTemplateMode.replaceAll) {
-      _days[dateKey] = _generateInitialSlots();
-      // 恢复日历导入事件（replaceAll 清空了全部 slot，需要重新拉取日历数据）
-      if (googleCalendarSyncEnabled) {
-        unawaited(pullGoogleCalendarForCurrentDate());
-      }
-    }
-
-    _editor.applyEntries(
-      slots,
-      entries,
-      mode,
-      resolveCategoryId: resolveCategoryIdForLabel,
-    );
-
-    _markSlotsDirty(dateKey);
-    _stats.invalidateTargetDate(dateKey);
-    _markPendingSync();
-    _scheduleDataSave();
-    notifyListeners();
-    _scheduleCalendarSync();
-  }
+  /// 模板条目落到当日槽位；编排在编辑控制器里，门面只转发。
+  void _applySlotEntries(List<TemplateSlot> entries, ApplyTemplateMode mode) =>
+      _edit.applySlotEntries(entries, mode);
 
   @override
   bool saveTemplateFromCurrentDay(String name) =>

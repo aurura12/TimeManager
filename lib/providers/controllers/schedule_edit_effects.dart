@@ -23,6 +23,10 @@ class ScheduleEditEffects {
     required this.scheduleCalendarSync,
     required this.categories,
     required this.voiceFallbackColor,
+    required this.dismissCalendarImport,
+    required this.isGoogleCalendarSyncEnabled,
+    required this.pullGoogleCalendarForCurrentDate,
+    required this.resolveCategoryIdForLabel,
   });
 
   /// 初始加载是否已结束；未结束时查询返回 144 个空槽而非空表。
@@ -69,4 +73,16 @@ class ScheduleEditEffects {
 
   /// 语音草稿未匹配到分类时的兜底颜色（由 UI 主题提供）。
   final Color Function() voiceFallbackColor;
+
+  /// 删除日历导入事件时登记忽略项，避免下次拉取又把它放回来。
+  final void Function(int index, {DateTime? date}) dismissCalendarImport;
+
+  /// Google 日历同步开关；替换模板全量覆盖后据此决定要不要重新拉取。
+  final bool Function() isGoogleCalendarSyncEnabled;
+
+  /// 拉取当前日期的 Google 日历事件（异步，调用方自行 unawaited）。
+  final Future<void> Function() pullGoogleCalendarForCurrentDate;
+
+  /// 按显示名解析分类 ID，供模板条目落格时复用已有分类。
+  final String? Function(String label) resolveCategoryIdForLabel;
 }

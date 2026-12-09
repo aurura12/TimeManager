@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:time_manager/models/category.dart';
+import 'package:time_manager/models/schedule_template.dart';
 import 'package:time_manager/models/time_slot_resize.dart';
 import 'package:time_manager/models/voice_schedule_draft.dart';
 import 'package:time_manager/providers/controllers/domain_state.dart';
@@ -16,6 +17,7 @@ ScheduleEditController _controller(
   DateTime? now,
   List<String>? log,
   List<Category> categories = const [],
+  bool googleCalendarSync = false,
 }) =>
     ScheduleEditController(
       state: state,
@@ -35,6 +37,11 @@ ScheduleEditController _controller(
         scheduleCalendarSync: () => log?.add('calendar'),
         categories: () => categories,
         voiceFallbackColor: () => const Color(0xFF999999),
+        dismissCalendarImport: (index, {date}) => log?.add('dismiss:$index'),
+        isGoogleCalendarSyncEnabled: () => googleCalendarSync,
+        pullGoogleCalendarForCurrentDate: () async =>
+            log?.add('pull-calendar'),
+        resolveCategoryIdForLabel: (label) => null,
       ),
     );
 
@@ -433,6 +440,10 @@ void main() {
           scheduleCalendarSync: () {},
           categories: () => const [],
           voiceFallbackColor: () => const Color(0xFF999999),
+          dismissCalendarImport: (_, {date}) {},
+          isGoogleCalendarSyncEnabled: () => false,
+          pullGoogleCalendarForCurrentDate: () async {},
+          resolveCategoryIdForLabel: (_) => null,
         ),
       );
       _record(state, 5, '工作');
@@ -469,6 +480,78 @@ void main() {
       controller.assignCategoryToSlots({0}, _category('c1'));
 
       expect(log.where((entry) => entry == 'notify'), hasLength(3));
+    });
+  });
+
+  group('删除与模板落格', () {
+    test('删除自记录事件：清槽、标脏、当前日走完整同步链', () {
+      final state = ScheduleDomainState();
+      final log = <String>[];
+      final controller = _controller(state, log: log);
+      _record(state, 5, '工作');
+
+      expect(controller.removeEventFromSlot(5), isTrue);
+
+      expect(state.days['2026-01-02']![5].recorded, isFalse);
+      expect(log, contains('dirty:2026-01-02'));
+      expect(log, contains('target:2026-01-02'));
+      expect(log, contains('pending:now'));
+      expect(log, contains('calendar'));
+      expect(log, contains('save'));
+      expect(log, contains('notify'));
+    });
+
+    test('删除日历导入事件：只登记忽略，不写本地墓碑', () {
+      final state = ScheduleDomainState();
+      final log = <String>[];
+      final controller = _controller(state, log: log);
+      state.days.ensure('2026-01-02')[5]
+        ..recorded = true
+        ..label = '会议'
+        ..isFromCalendar = true;
+
+      expect(controller.removeEventFromSlot(5), isTrue);
+
+      expect(log, contains('dismiss:5'));
+      expect(log, isNot(contains('dirty:2026-01-02')));
+      expect(state.days['2026-01-02']![5].recorded, isTrue);
+    });
+
+    test('空格位与越界索引都不产生副作用', () {
+      final state = ScheduleDomainState();
+      final log = <String>[];
+      final controller = _controller(state, log: log);
+
+      expect(controller.removeEventFromSlot(5), isFalse);
+      expect(controller.removeEventFromSlot(-1), isFalse);
+      expect(controller.removeEventFromSlot(999), isFalse);
+      expect(log, isEmpty);
+    });
+
+    test('全量覆盖模板会重置当天并重新拉取日历', () {
+      final state = ScheduleDomainState();
+      final log = <String>[];
+      final controller = _controller(state, log: log, googleCalendarSync: true);
+      _record(state, 5, '工作');
+
+      controller.applySlotEntries(const [], ApplyTemplateMode.replaceAll);
+
+      final day = state.days['2026-01-02']!;
+      expect(day, hasLength(144));
+      expect(day.every((slot) => !slot.recorded), isTrue);
+      expect(log, contains('pull-calendar'));
+      expect(log, contains('pending:now'));
+      expect(log, contains('calendar'));
+    });
+
+    test('关闭日历时全量覆盖不触发拉取', () {
+      final state = ScheduleDomainState();
+      final log = <String>[];
+      final controller = _controller(state, log: log);
+
+      controller.applySlotEntries(const [], ApplyTemplateMode.replaceAll);
+
+      expect(log, isNot(contains('pull-calendar')));
     });
   });
 }

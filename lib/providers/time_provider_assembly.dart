@@ -504,6 +504,11 @@ void _assembleTimeProvider(TimeProvider self) {
     scheduleCalendarSync: self._scheduleCalendarSync,
     categories: () => self._categories,
     voiceFallbackColor: () => AppSemanticColors.neutral,
+    dismissCalendarImport: (index, {date}) =>
+        self._dismissCalendarImportAt(index, date: date),
+    isGoogleCalendarSyncEnabled: () => self.googleCalendarSyncEnabled,
+    pullGoogleCalendarForCurrentDate: self.pullGoogleCalendarForCurrentDate,
+    resolveCategoryIdForLabel: self.resolveCategoryIdForLabel,
   );
   self._edit = ScheduleEditController(state: self._domain, effects: self._editEffects);
   self._category.addListener(self.notifyListeners);
