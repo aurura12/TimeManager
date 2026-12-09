@@ -7,6 +7,7 @@ import 'package:time_manager/providers/theme_mode_provider.dart';
 import 'package:time_manager/providers/background_image_provider.dart';
 import 'app/app_recovery.dart';
 import 'app/time_manager_app.dart';
+import 'app/time_provider_scope.dart';
 import 'app/error_handling.dart';
 import 'app/error_reference.dart';
 import 'providers/main_tab_provider.dart';
@@ -18,12 +19,6 @@ import 'providers/desktop_shortcut_provider.dart';
 import 'providers/desktop_layout_provider.dart';
 import 'providers/menu_bar_provider.dart';
 import 'package:time_manager/theme/app_theme.dart';
-import 'providers/adapters/sync_center_provider_adapter.dart';
-import 'contracts/backup_actions.dart';
-import 'contracts/category_actions.dart';
-import 'contracts/category_sidebar_view.dart';
-import 'contracts/event_history_query.dart';
-import 'contracts/identity_actions.dart';
 import 'contracts/app_identity_query.dart';
 import 'contracts/check_in_reminder_port.dart';
 import 'contracts/diary_reminder_port.dart';
@@ -33,18 +28,7 @@ import 'contracts/google_account.dart';
 import 'contracts/diary_local_storage.dart';
 import 'contracts/diary_search_index.dart';
 import 'contracts/log_sink.dart';
-import 'contracts/schedule_actions.dart';
-import 'contracts/schedule_query.dart';
-import 'contracts/settings_status_view.dart';
-import 'contracts/shell_status_view.dart';
-import 'contracts/statistics_query.dart';
-import 'contracts/sync_actions.dart';
 import 'contracts/update_gateway.dart';
-import 'contracts/sync_status_view.dart';
-import 'contracts/target_actions.dart';
-import 'contracts/template_actions.dart';
-import 'providers/adapters/time_provider_search_source.dart';
-import 'providers/time_provider.dart';
 import 'providers/wake_up_provider.dart';
 import 'services/diary_local_store.dart';
 import 'services/app_identity_query_adapter.dart';
@@ -245,7 +229,7 @@ Future<void> _initializeAndRunApplication({
         ChangeNotifierProvider<SyncStatusCoordinator>(
           create: (context) => SyncStatusCoordinator(),
         ),
-        // 日程门面由 _TimeProviderScope 持有，只把 contracts/ 下的窄接口
+        // 日程门面由 TimeProviderScope 持有，只把 contracts/ 下的窄接口
         // 挂进树：页面拿不到 TimeProvider，也就调不到别的域。
         // 起床同步不依赖目标页是否打开或显示，隐藏该标签时仍能跨端同步。
         ChangeNotifierProvider<WakeUpProvider>(
@@ -287,7 +271,7 @@ Future<void> _initializeAndRunApplication({
           },
         ),
       ],
-      child: _TimeProviderScope(
+      child: TimeProviderScope(
         feishuSyncService: feishuCalendarSync,
         child: AppRecoveryBoundary(
           controller: recoveryController,
@@ -343,82 +327,3 @@ void main() async {
 /// 交给任意一处 `context.read`。这里由 State 持有实例，只把 contracts/
 /// 下的窄接口注册给页面：新增能力必须先在 contracts/ 里声明，再在这里
 /// 注册，页面才不会因为「顺手拿到门面」而越过自己该管的那一域。
-class _TimeProviderScope extends StatefulWidget {
-  const _TimeProviderScope({
-    required this.feishuSyncService,
-    required this.child,
-  });
-
-  final FeishuCalendarSyncService feishuSyncService;
-  final Widget child;
-
-  @override
-  State<_TimeProviderScope> createState() => _TimeProviderScopeState();
-}
-
-class _TimeProviderScopeState extends State<_TimeProviderScope> {
-  late final TimeProvider _provider;
-
-  @override
-  void initState() {
-    super.initState();
-    _provider = TimeProvider(
-      statusCoordinator: context.read<SyncStatusCoordinator>(),
-      feishuSyncService: widget.feishuSyncService,
-      // 前台每 60 秒做一次「只看远端 SHA」的日程增量拉取，
-      // 远端与本地一致时不下载正文；切后台自动停止。
-      scheduleAutoRefreshInterval: const Duration(seconds: 60),
-      // 时间块提醒靠落盘提交回调重排，服务不反向依赖 Provider。
-      onScheduleCommitted: TimeBlockReminderService.requestReconcile,
-    );
-    TimeBlockReminderService.attachScheduleSource(
-      () => timeBlockReminderDays(_provider),
-    );
-  }
-
-  @override
-  void dispose() {
-    _provider.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return MultiProvider(
-      providers: [
-        // 时间块网格只需要读取槽位与分类，注册成独立窄接口。
-        ListenableProvider<ScheduleQuery>.value(value: _provider.scheduleQuery),
-        ListenableProvider<CategorySidebarView>.value(
-          value: _provider.categorySidebar,
-        ),
-        // 其余读视图与动作面都指向同一个实例：组件只声明自己需要的切片，
-        // 既不会被整页通知牵连，也拿不到别的模块的写能力。
-        ListenableProvider<SyncStatusView>.value(value: _provider.syncStatus),
-        ListenableProvider<SettingsStatusView>.value(value: _provider.settingsStatus),
-        ListenableProvider<StatisticsQuery>.value(value: _provider.statistics),
-        ListenableProvider<EventHistoryQuery>.value(value: _provider.eventHistory),
-        ListenableProvider<ShellStatusView>.value(value: _provider.shellStatus),
-        InheritedProvider<ScheduleActions>.value(value: _provider.scheduleActions),
-        InheritedProvider<CategoryActions>.value(value: _provider.categoryActions),
-        InheritedProvider<TemplateActions>.value(value: _provider.templateActions),
-        InheritedProvider<TargetActions>.value(value: _provider.targetActions),
-        InheritedProvider<SyncActions>.value(value: _provider.syncActions),
-        InheritedProvider<IdentityActions>.value(value: _provider.identityActions),
-        InheritedProvider<BackupActions>.value(value: _provider.backupActions),
-        // 搜索页自己构造 UnifiedSearchService，适配器在这里注册一次。
-        Provider<TimeProviderSearchSource>.value(
-          value: TimeProviderSearchSource(_provider),
-        ),
-        ChangeNotifierProvider<SyncCenterController>(
-          create: (context) => _provider.buildSyncCenterController(
-            coordinator: context.read<SyncStatusCoordinator>(),
-            wakeUpProvider: context.read<WakeUpProvider>(),
-          ),
-        ),
-      ],
-      child: widget.child,
-    );
-  }
-}
-
-

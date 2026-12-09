@@ -13,7 +13,6 @@ import 'package:time_manager/theme/app_theme.dart';
 import '../models/time_block_reminder.dart';
 import '../contracts/schedule_actions.dart';
 import '../contracts/sync_actions.dart';
-import '../providers/time_provider.dart';
 import 'package:time_manager/screens/main_screen.dart';
 import '../screens/check_in_screen.dart';
 import '../screens/diary_screen.dart';
@@ -26,35 +25,13 @@ import '../services/home_widget_action_router.dart';
 import '../services/home_widget_service.dart';
 import '../services/reminder_platform.dart';
 import '../services/time_block_reminder_service.dart';
-import '../utils/local_day_range.dart';
 import '../utils/route_guards.dart';
-import '../utils/time_block_reminder_plan.dart';
 import '../widgets/app_root_shell.dart';
 import '../widgets/desktop_shortcut_host.dart';
 import '../widgets/background_image_layer.dart';
 import '../widgets/home_widget_appearance_sync.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
-
-/// 供时间块提醒读取「今天 + 未来两天」的槽位快照。
-///
-/// 返回 null 表示数据尚未就绪（初始化中 / 身份切换 / 正在查看对方日程）：
-/// 服务会原样保留现有排程，不能把「读不到」当成「没有事件」。
-List<TimeBlockReminderDay>? timeBlockReminderDays(TimeProvider provider) {
-  if (!provider.shellStatus.isInitialLoadFinished) return null;
-  if (!provider.shellStatus.isTimeBlockReminderSourceReady) return null;
-  final today = localDayOf(DateTime.now());
-  return <TimeBlockReminderDay>[
-    for (var offset = 0; offset < timeBlockReminderDayCount; offset++)
-      TimeBlockReminderDay(
-        date: today.add(Duration(days: offset)),
-        slots: provider.scheduleQuery.getSlotsForDate(
-              provider.scheduleActions.dateKeyFor(today.add(Duration(days: offset))),
-            ) ??
-            const [],
-      ),
-  ];
-}
 
 class _RootRouteTracker extends NavigatorObserver {
   Route<dynamic>? _topRoute;
