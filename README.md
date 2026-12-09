@@ -1,6 +1,6 @@
 # TimeManager
 
-个人时间管理应用。以 10 分钟为粒度记录全天时间块，并整合日记、出行、打卡、目标、AI 复盘与多端同步。
+个人时间管理应用。以 10 分钟为粒度记录全天时间块，并整合日记、出行、打卡、目标与多端同步。
 
 Flutter 实现，中文界面（英文为降级），支持 Android、Windows 桌面、macOS 与 iOS（真机构建需 macOS + Xcode，iOS 编译、真机安装与调试连接均已验证）。
 
@@ -19,9 +19,9 @@ macOS 支持菜单栏常驻：启动后在菜单栏保留图标（Dock 图标照
 - **出行** — 出行记录与地点，支持改期原子迁移与删除 tombstone；桌面单月日历显示农历、节日与节气
 - **打卡** — 打卡目标与记录，GPS 定位 + 地图展示，拍照打卡（移动端）、图片压缩、归档，每个目标可设每日提醒
 - **目标** — 周期目标与进度统计，桌面端提供编辑表单、右键菜单与拖拽排序
-- **我的** — 分类统计（饼图/趋势/词云）、同步中心、AI 每日复盘、当年今日、应用日志、数据备份、写日记提醒（仅 Android）
+- **我的** — 分类统计（饼图/趋势/词云）、同步中心、当年今日、应用日志、数据备份、写日记提醒（仅 Android）
 
-其他能力：Google 日历事件双向同步、Android 桌面小组件、本地提醒（写日记提醒按身份隔离、打卡目标提醒按目标逐一份、时间块提醒按事件开始时间提前提醒）、本机背景图（壁纸，可调界面不透明度）、桌面端键盘快捷键、全局搜索、AI 每日复盘与多轮对话。
+其他能力：Google 日历事件双向同步、Android 桌面小组件、本地提醒（写日记提醒按身份隔离、打卡目标提醒按目标逐一份、时间块提醒按事件开始时间提前提醒）、本机背景图（壁纸，可调界面不透明度）、桌面端键盘快捷键、全局搜索。
 
 ## 桌面布局
 
@@ -65,7 +65,7 @@ lib/
   providers/             状态层：TimeProvider（核心业务）、ThemeModeProvider、MainTabProvider（导航偏好）、TargetStatsCache、BackgroundImageProvider（背景图）
   models/                数据模型（时间块、分类、打卡、目标、出行、日记、同步状态、提醒等）
   screens/               页面（28 个）
-  services/              业务服务（71 个）：Google 日历、Git 同步、打卡、AI、语音、日志、提醒等
+  services/              业务服务：Google 日历、Git 同步、打卡、语音、日志、提醒等
   widgets/               可复用组件（44 个）
   utils/                 平台自适应、日期范围、槽位分段等工具
   theme/                 设计令牌与主题（app_tokens / app_theme / app_semantic_colors / background_image_contrast）
@@ -159,7 +159,7 @@ $env:GITEE_TOKEN = '你的 Gitee Token'
 
 ## 配置文件（必需）
 
-`lib/config/` 下 6 个文件全部被 `.gitignore` 排除，且**没有 `.example.dart` 模板**，需按引用它们的 service 代码手动创建：
+`lib/config/` 下 5 个文件全部被 `.gitignore` 排除，且**没有 `.example.dart` 模板**，需按引用它们的 service 代码手动创建：
 
 | 文件 | 用途 |
 | --- | --- |
@@ -167,7 +167,6 @@ $env:GITEE_TOKEN = '你的 Gitee Token'
 | `diary_gitee_config.dart` | Gitee token（日记同步） |
 | `github_config.dart` | GitHub 通用配置 |
 | `remote_repo_config.dart` | 远程仓库配置 |
-| `siliconflow_config.dart` | AI 服务 API key |
 | `google_sign_in_config.dart` | Google OAuth client ID |
 
 缺少这些文件时项目无法编译。请勿提交。

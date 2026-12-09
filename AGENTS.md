@@ -4,7 +4,7 @@
 
 ## Project Overview
 
-Flutter time management app (package name `time_manager`) with Google Calendar integration, one-way Feishu calendar push, daily diary, travel records, check-in tracking, target tracking, AI daily review, voice scheduling, app logging, global search, a unified sync center, and Android local reminders (daily diary + per check-in goal). Chinese-language UI with English fallback. Supports Android, Windows desktop, macOS, and iOS. iOS 的编译、真机安装 / 运行与调试连接均已验证可用，但构建 / 真机调试**必须在 macOS + Xcode 上**进行；平台差异与踩坑见「iOS 平台约束」。
+Flutter time management app (package name `time_manager`) with Google Calendar integration, one-way Feishu calendar push, daily diary, travel records, check-in tracking, target tracking, voice scheduling, app logging, global search, a unified sync center, and Android local reminders (daily diary + per check-in goal). Chinese-language UI with English fallback. Supports Android, Windows desktop, macOS, and iOS. iOS 的编译、真机安装 / 运行与调试连接均已验证可用，但构建 / 真机调试**必须在 macOS + Xcode 上**进行；平台差异与踩坑见「iOS 平台约束」。
 
 ## 改动前必读（高风险区域索引）
 
@@ -56,14 +56,13 @@ iOS 构建 / 真机调试**必须在 macOS + Xcode 上**进行，Windows 上只�
   - 起床记录：`WakeUpRecord`（起床时刻与 `updatedAt` 分开）、`WakeUpDocument`（按日期合并 + 删除墓碑，待上传标记仅写本机）
   - 出行：`TravelRecord`, `TravelRecordsDocument`（同一文件）
   - 日记：`DiaryKind`, `DiarySearchResult`, `DiaryConflictEntry` / `DiaryConflictDecision`（`diary_conflict.dart`，冲突快照与用户选择）
-  - AI 复盘：`DailyReviewChatMessage`, `DailyReviewChatSession`
   - 提醒：`DiaryReminderSettings` / `DiaryReminderIssue` / `DiaryReminderStatus`（`diary_reminder.dart`）、`CheckInReminderSettings` / `CheckInReminderResult`（`check_in_reminder.dart`）、`TimeBlockReminderSettings` / `TimeBlockReminderStatus` / `TimeBlockReminderDay` / `TimeBlockReminderTap`（`time_block_reminder.dart`）
   - 用户/身份：`GoogleCalendarUser`, `KnownGoogleUsers`（手动/Google 双身份模式，见 `AppIdentityService`）
   - 导航/桌面偏好：`MainTabId`（`main_tab_id.dart`）、`DesktopShortcutActionType` / `DesktopKeyBinding`（`desktop_shortcut.dart`）、`EventLabelStyle`（`event_label_style.dart`，事件名两行/单行，带稳定 `id` 与 `maxLines`）
   - 搜索/同步/日志：`SearchRecordEntry` / `SearchRecordGroup`, `GlobalSearchResult`（含 `GlobalSearchContentType` / `GlobalSearchIdentityFilter`）, `RemoteSyncPlatform`, `PendingSyncState`, `SyncModuleState`（含 `SyncModule` / `SyncModuleStatus`）, `AppLogEntry`, `OnThisDayEntry`
   - 分类生命周期：`DeletedEventRelation`（已删除事件的父子关系，仅本地持久化，见"数据流与关键模式"）
   - 工具：`CoordTransform`
-- **Screens**: `lib/screens/` — `MainScreen`, `HomeScreen`, `DiaryScreen`, `TravelScreen`, `CheckInScreen`, `TargetScreen`, `ProfileScreen`, plus `DailyReviewScreen`, `WordCloudScreen`, `EventDetailScreen`, `TargetDetailScreen`, `AddTargetScreen`, `GlobalSearchScreen`, `GlobalSearchDetailScreen`, `DiarySearchScreen`, `AddCheckInGoalScreen`, `CheckInDetailScreen`, `CheckInArchiveScreen`, `CheckInMapScreen` (flutter_map 地图), `DiaryConflictScreen` (日记冲突逐块对比/合并), `SyncCenterScreen`, `AppLogScreen`, `OnThisDayScreen`, `WakeUpHistoryScreen` (起床历史), `MainTabSettingsScreen` (底部标签设置), `DesktopLayoutSettingsScreen` (桌面布局设置), `DesktopShortcutSettingsScreen` (快捷键设置), `EventLabelSettingsScreen` (事件名显示设置，从「我的 → 设置」进入), `FeishuCalendarSettingsScreen` (飞书日历同步设置：凭据 + 授权 + 自动同步开关 + 手动补同步，入口「我的 → 飞书日历同步」)
+- **Screens**: `lib/screens/` — `MainScreen`, `HomeScreen`, `DiaryScreen`, `TravelScreen`, `CheckInScreen`, `TargetScreen`, `ProfileScreen`, plus `WordCloudScreen`, `EventDetailScreen`, `TargetDetailScreen`, `AddTargetScreen`, `GlobalSearchScreen`, `GlobalSearchDetailScreen`, `DiarySearchScreen`, `AddCheckInGoalScreen`, `CheckInDetailScreen`, `CheckInArchiveScreen`, `CheckInMapScreen` (flutter_map 地图), `DiaryConflictScreen` (日记冲突逐块对比/合并), `SyncCenterScreen`, `AppLogScreen`, `OnThisDayScreen`, `WakeUpHistoryScreen` (起床历史), `MainTabSettingsScreen` (底部标签设置), `DesktopLayoutSettingsScreen` (桌面布局设置), `DesktopShortcutSettingsScreen` (快捷键设置), `EventLabelSettingsScreen` (事件名显示设置，从「我的 → 设置」进入), `FeishuCalendarSettingsScreen` (飞书日历同步设置：凭据 + 授权 + 自动同步开关 + 手动补同步，入口「我的 → 飞书日历同步」)
 - **Services**: `lib/services/`，主要板块：
   - **Google 身份 & 日历**：`GoogleCalendarService` (OAuth 2.0 + 事件同步)、`calendarEventToBlock`（`google_calendar_event_parser.dart`）、`HomeWidgetService` (Android 桌面小组件：数据 + 外观写入)、`home_widget_theme.dart`（`HomeWidgetTheme` / `HomeWidgetPalette`：由主题色 + 亮度派生两套小组件配色，序列化成 `widget_theme`）、`HomeWidgetActionRouter` (小组件深链接路由)、`AppIdentityService` (手动/Google 双身份)、`AppUserIdentityStore` (身份信息本地存储)、`GoogleSessionStore`
   - **飞书日历（单向推送）**：`FeishuCalendarSyncService`（单日/批量同步编排，按「身份 + 日期」串行）、`FeishuOAuthService`（授权、换 token、刷新单飞）、`FeishuCalendarApi`（建/删/列日程）、`FeishuCalendarPlanner`（`mergeSlotsToEvents` / `diffFeishuDayEvents` / `buildFeishuEventBody` / `parseFeishuRemoteEvent`）、`FeishuCredentialStore`（按身份分片的凭据与同步状态）、`FeishuAuthSync`（同步仓库 `feishu/{g|j}.json` 的读改写，带 expectedSha）、`FeishuCalendarConfig`（端点、scope、认领标记、回环端口）、`feishu_calendar_log`（统一日志出口）
@@ -73,15 +72,14 @@ iOS 构建 / 真机调试**必须在 macOS + Xcode 上**进行，Windows 上只�
   - **分类 / 目标同步**：`CategoryGiteeService` + `CategoryDocument`（分类文档合并）、`CategorySyncDependencies`（前台分类同步 + 请求限流）、`TargetGiteeService` + `TargetDocument`（目标文档合并 + 删除墓碑）、`TargetSyncDependencies`、`TargetProgressCalculator`（目标进度的统一计算入口）
   - **起床记录同步**：`WakeUpGiteeService` + `WakeUpSyncDependencies`（复用内容 API 与 Gitee Token）、`WakeUpLocalStore`（数据 / 修改时间 / 删除墓碑 / 待上传标记在一个 JSON 中原子保存）
   - **打卡业务**：`CheckInSyncService` (合并编排)、`CheckInImageService` (图片压缩)、`CheckInLocationService` (GPS 定位 + `geocoding` 逆地理)、`CheckInPhotoCache`/`CheckInPhotoResource` (远端照片缓存与校验)
-  - **搜索**：`UnifiedSearchService` (时间记录/日记/出行/打卡/目标/AI 复盘聚合搜索)、`DiarySearchService` (日记全文搜索)
-  - **AI 板块**：`SiliconFlowAiService` (API 调用带重试 90s 超时)、`DailyReviewSummaryBuilder` (复盘生成 + 数据哈希缓存)、`DailyReviewChatService` + `DailyReviewChatStore` (多轮对话，最多 20 轮)
+  - **搜索**：`UnifiedSearchService` (时间记录/日记/出行/打卡/目标聚合搜索)、`DiarySearchService` (日记全文搜索)
   - **语音建日程**：`VoiceScheduleParser` (自然语言解析)、`VoiceScheduleSlotPlanner` (10 分钟槽位规划)，UI 在 `lib/widgets/voice_schedule_sheet.dart`
   - **应用日志**：`AppLogService` (全局错误捕获)、`AppLogStore` (持久化)、`AppLogExportService` (导出)
   - **提醒（仅 Android）**：`ReminderPlatform`（插件全局只初始化一次 + 时区 + 按 payload 分发点击路由）、`ReminderBackend`（插件薄封装）、`DiaryReminderService`（每天固定时间提醒写日记，单一实例）、`CheckInReminderService`（每个打卡目标一份，多实例）、`TimeBlockReminderService`（按当天时间块开始时刻提醒，一次性排程 + 3 天窗口）、`DiaryReminderDiagnostics`（把原生触发事件导入运行日志）。原生埋点在本地 fork 里，见 `third_party/flutter_local_notifications/FORK.md`
   - **菜单栏常驻**：`MenuBarService`（`time_manager/menu_bar` 通道封装 + 2 秒超时，抽象接口供测试注入 Fake）、`MenuBarTargetStore`（上次分类/子事件，键 `app_menu_bar_target_v1`，单键 JSON，复用 `TransactionalPreferenceString`）
   - **工具**：`DataBackupService` (JSON 导入导出)、`OnThisDayService` (当年今日回顾)、`UpdateService`、`calendar_slot_refresh.dart`（`shouldClearCalendarSlotForRefresh`）、`TransactionalPreferenceString`（单键偏好串行读写 + 失败回滚进程内缓存）、`WindowsLegacyPreferencesMigration`
   - 各数据域有对应的 `*_local_store.dart` 本地存储封装
-- **Widgets**: `lib/widgets/` — `DatePickerPanel`, `TemplateBar`, `TimeGrid`, `BrushModeCard` (刷子模式)、`DataFailureBanner` (数据故障横幅：初始化失败 / 本地保存失败，挂在 `MainScreen` 内容区顶部)、`CalendarSyncStatusBadge`, `SyncStatusButton` (页面同步状态灯：正常不占位、同步中转圈、异常红/黄点，点击进同步中心), `VoiceScheduleSheet`, `ScheduleSyncProgressBanner`, `ProfileSettingsDrawer`, `DesktopShortcutHost` (桌面快捷键)、`DailyReviewChatSheet`, `TargetStatsSection`, `showTimeBlockReminderLeadSheet` (时间块提醒的提前量选择), `showTimeWheelSheet` (时/分滚轮面板，替代 `showTimePicker`)、`BackgroundImageLayer` / `BackgroundImagePreview` (背景图：全窗口壁纸层 + 设置预览)、`HomeWidgetAppearanceSync` (挂在 `MaterialApp.builder`，外观变化时把 `widget_theme` 写进小组件并重绘；非 Android 零通道调用)、OnThisDay 相关组件 (`showOnThisDaySheet`, `OnThisDayYearCard`)、打卡照片与地图相关组件 (`CheckInPhotoSheet`, `CheckInPhotoThumb`, `CheckInPhotoViewer`, `CheckInMapPreview`)、导航组件 (`MainTabNavigation`, `MainTabActivity`)、目标组件 (`DesktopTargetCard`, `TargetCalendarDay` 目标月历、`TargetProgressIndicator`)、跨日 (`DayChangeBoundary` 可见时定到零点并在跨日 / 回前台 / 重新可见时回调，`TargetDayRefresh` 沿用同一计时方式)、出行桌面组件 (`TravelDesktopCalendar`, `TravelRecordTable` / `TravelMonthlyTable`, `TravelDateDetails`)、起床组件 (`WakeUpCard`, `WakeUpChart`)、颜色选择 (`ColorPickerPanel`, `showThemeColorSheet`)、事件名文本 (`EventLabelText`：按 `EventLabelStyle` 渲染 1/2 行，只在真被省略时才挂 Tooltip，手机长按 / 桌面悬停看全名)、`CurrentTimeMarker` (今天这一列的「现在」小圆点，每分钟刷新、随滚动移动，不拦手势)、菜单栏组件 (`AppRootShell` 主界面常驻壳、`MenuBarPanel` 记录页同款网格 + 左右双转盘、`MenuBarTargetDial` 分类/子事件竖转盘、`MenuBarEventEditor` 补一段弹层（**当前无调用方**，面板的「＋」精细添加入口已移除，只保留组件与测试）、`MenuBarSettingsTiles` 常驻/登录项开关)
+- **Widgets**: `lib/widgets/` — `DatePickerPanel`, `TemplateBar`, `TimeGrid`, `BrushModeCard` (刷子模式)、`DataFailureBanner` (数据故障横幅：初始化失败 / 本地保存失败，挂在 `MainScreen` 内容区顶部)、`CalendarSyncStatusBadge`, `SyncStatusButton` (页面同步状态灯：正常不占位、同步中转圈、异常红/黄点，点击进同步中心), `VoiceScheduleSheet`, `ScheduleSyncProgressBanner`, `ProfileSettingsDrawer`, `DesktopShortcutHost` (桌面快捷键)、`TargetStatsSection`, `showTimeBlockReminderLeadSheet` (时间块提醒的提前量选择), `showTimeWheelSheet` (时/分滚轮面板，替代 `showTimePicker`)、`BackgroundImageLayer` / `BackgroundImagePreview` (背景图：全窗口壁纸层 + 设置预览)、`HomeWidgetAppearanceSync` (挂在 `MaterialApp.builder`，外观变化时把 `widget_theme` 写进小组件并重绘；非 Android 零通道调用)、OnThisDay 相关组件 (`showOnThisDaySheet`, `OnThisDayYearCard`)、打卡照片与地图相关组件 (`CheckInPhotoSheet`, `CheckInPhotoThumb`, `CheckInPhotoViewer`, `CheckInMapPreview`)、导航组件 (`MainTabNavigation`, `MainTabActivity`)、目标组件 (`DesktopTargetCard`, `TargetCalendarDay` 目标月历、`TargetProgressIndicator`)、跨日 (`DayChangeBoundary` 可见时定到零点并在跨日 / 回前台 / 重新可见时回调，`TargetDayRefresh` 沿用同一计时方式)、出行桌面组件 (`TravelDesktopCalendar`, `TravelRecordTable` / `TravelMonthlyTable`, `TravelDateDetails`)、起床组件 (`WakeUpCard`, `WakeUpChart`)、颜色选择 (`ColorPickerPanel`, `showThemeColorSheet`)、事件名文本 (`EventLabelText`：按 `EventLabelStyle` 渲染 1/2 行，只在真被省略时才挂 Tooltip，手机长按 / 桌面悬停看全名)、`CurrentTimeMarker` (今天这一列的「现在」小圆点，每分钟刷新、随滚动移动，不拦手势)、菜单栏组件 (`AppRootShell` 主界面常驻壳、`MenuBarPanel` 记录页同款网格 + 左右双转盘、`MenuBarTargetDial` 分类/子事件竖转盘、`MenuBarEventEditor` 补一段弹层（**当前无调用方**，面板的「＋」精细添加入口已移除，只保留组件与测试）、`MenuBarSettingsTiles` 常驻/登录项开关)
 - **Utils**: `lib/utils/` — `adaptive` (平台自适应)、`app_lifecycle` (`isAppBackgroundedLifecycleState`：只有 `paused` / `hidden` / `detached` 算后台，桌面最小化走 `hidden`)、`calendar_time_range`、`desktop_selection`、`haptics` (`playHaptic` / `HapticStrength`：触感唯一入口，读本机开关并吞平台异常)、`local_day_range`、`platform_features` (按平台开关功能)、`schedule_view_dates`、`time_block_resize` (拖动时间块边界调时长的纯函数)、`time_slot_segment`、`timeline_geometry` (分钟 ↔ 时间轴 y / 「滚到现在」偏移)、`swipe_navigation` (左右滑切日判定)、`diary_remote_path_utils` (远端日记文件名里的日期解析与排序)、`diary_markdown` (剥 front matter / 比较用正文归一)、`text_diff` (行级 LCS 差异与逐块合并)、`map_tile_config` (地图瓦片配置)、`app_snack_bar` (撤销提示条唯一入口：撤销窗口内普通提示排队后补发，不能顶掉撤销)、`confirm_dialog` (`showConfirmDialog`，`destructive` 走 error 配色)、`keyboard_dismiss` (`dismissKeyboardOnTapOutside`：手机 `TextField.onTapOutside` 为空时框架刻意不失焦，必须显式挂)、`motion` (`appMotionDuration`：把系统「减弱动态效果」统一折成零时长)、`menu_bar_summary` (今日分段 / 概览条 0..1 几何 / 中文时长)
 - **Theme**: `lib/theme/` — `app_tokens.dart` (间距/圆角/控件高度/文字层级)、`app_theme.dart` (`ColorScheme` + `AppSurfaces` 表面层级扩展 + `AppWallpaperTheme` 壁纸扩展 + `context.wallpaperFill()`/`adaptSemanticFill()` + 全套组件主题)、`app_semantic_colors.dart` (身份色/分类色/图表色/奖牌色/状态色白名单)、`background_image_contrast.dart` (`BackgroundImageContrast` 背景图对比度与 sRGB 逐通道合成)、`app_scroll_behavior.dart` (`AppScrollBehavior`：桌面端纵向列表常显滚动条，移动端不变)。规范见 `docs/design-system.md`
 - **Config**: `lib/config/` — API keys and service configs (`.gitignore`d，**无 .example.dart 模板**，结构需直接查看引用方代码)
@@ -90,12 +88,11 @@ iOS 构建 / 真机调试**必须在 macOS + Xcode 上**进行，Windows 上只�
 ## 数据流与关键模式
 
 - **时间粒度**：全天 144 个 10 分钟槽位 (`hour=0..23`, `minute10=0..5`)
-- **跨日自动推进**：`TimeProvider` 用构造时的「今天」基线判断是否跨日；`advanceToTodayIfNeeded()` **只在用户仍停留在此前那个今天时**才把 `_currentDate` 推进到新的一天，手动翻到历史日期时不抢视图（导航被身份切换 / 覆盖恢复挡住时返回 false，等下次检查重试）。触发点：回前台（`onAppResumed`）+ 记录 / 日记 / 出行 / 打卡 / 我的页的 `DayChangeBoundary`（可见且前台时定到零点，跨日 / 回前台 / 重新可见时补检，隐藏页暂停）。日记和出行只在自己选中的正是旧「今天」时跟着翻页；记录页翻页时清掉旧日期的待分配选择与刷子状态，避免把数据写进昨天。路由页同样接 `DayChangeBoundary`：每日复盘把新的一天补到日期条顶部（用户停在历史日期时不抢视图；程序化滚动期间按 `_anchoringSelection` 屏蔽滚动反推选中日期），全局搜索的相对区间（近 7 天 / 30 天 / 一年）在跨日后重算，全部与自定义区间不动
+- **跨日自动推进**：`TimeProvider` 用构造时的「今天」基线判断是否跨日；`advanceToTodayIfNeeded()` **只在用户仍停留在此前那个今天时**才把 `_currentDate` 推进到新的一天，手动翻到历史日期时不抢视图（导航被身份切换 / 覆盖恢复挡住时返回 false，等下次检查重试）。触发点：回前台（`onAppResumed`）+ 记录 / 日记 / 出行 / 打卡 / 我的页的 `DayChangeBoundary`（可见且前台时定到零点，跨日 / 回前台 / 重新可见时补检，隐藏页暂停）。日记和出行只在自己选中的正是旧「今天」时跟着翻页；记录页翻页时清掉旧日期的待分配选择与刷子状态，避免把数据写进昨天。路由页同样接 `DayChangeBoundary`：全局搜索的相对区间（近 7 天 / 30 天 / 一年）在跨日后重算，与自定义区间不动
 - **空槽位兜底**：`TimeProvider.slotsForDate()`（`lib/providers/time_provider.dart`）在日程未就绪（`!_isScheduleReady`）或身份 / 覆盖事务进行中返回**空列表**，初始化未完成时返回 144 个初始空槽；`TimeGrid` 遇到长度不足的列表只画空行、绝不下标取槽位。失败原因由壳层 `DataFailureBanner`（顶部横幅 + 查看日志）说明。删掉这条兜底，初始化失败会直接红屏而不是提示
 - **持久化分层**：
   - 时间块/分类/目标/模板 → `SharedPreferences`（JSON 序列化）
   - 敏感 Token → `FlutterSecureStorage`
-  - AI 复盘缓存 → `SharedPreferences`（带数据哈希键，数据变化导致缓存失效）
   - 打卡照片 → 本地文件缓存 + Git 仓库
   - 应用日志 → `AppLogStore` 本地持久化
 - **远端文档布局**：所有同步文档按**身份 code 分片**（`'g'` / `'j'`，即 `DiaryKind`），切换身份看到的是不同数据集，不存在跨身份合并
@@ -132,7 +129,6 @@ iOS 构建 / 真机调试**必须在 macOS + Xcode 上**进行，Windows 上只�
   - **「覆盖拉取日程」**是破坏性恢复入口，放在同步中心（`SyncCenterController.recoverScheduleOverwrite`），「我的」抽屉里不再有手动同步按钮。
 - **同步状态**：`SyncStatusCoordinator` 统一收集各模块状态并在 `SyncCenterScreen` 呈现；`SyncOperationLock` 保证同一模块不并发操作。无可靠实时读取器的模块保留本次业务操作结果，不用默认 0 覆盖
 - **日记自动上传**：拉取本来就在进页面 / 切日 / 切分区时自动执行（`DiaryScreen._refreshCurrentContextFromRemote`，本地有未上传修改时只标冲突、不覆盖编辑器）；上传由 `DiaryAutoSyncService` 补上：停止输入 3 秒、切日、切后台、离开页面、冷启动与回前台各触发一次，只在存在 pending 草稿时才发请求。它复用 `DiarySyncService` 的批量推送（乐观并发 + 正文相同即跳过），进程内一次只跑一个。冲突 / 离线 / 未选身份都保留本机草稿并上报状态，绝不自动覆盖远端；成功且期间没有新编辑才清 dirty。冲突时编辑框上方状态条给出「处理冲突」入口：打开 `DiaryConflictScreen`，按差异块选择用本地 / 用远端 / 两边都留，或整体采用一边；合并结果与「用本地覆盖」都走 `DiarySyncService.overwriteRemote`（带 expectedRemoteSha，期间远端再变会拒绝覆盖）。冲突按日期记在 `_conflicts`（内存，`_contextKey` 为键），批量自动上传报冲突时会补跑一次当前上下文的远端对比来归属日期。注意：`_dirtySinceContextLoaded` 的语义是「本地待上传标记」，不是「编辑器非空」
-- **AI 对话**：`fromReview` 标记的复盘消息不参与 API 多轮上下文，每次附带完整当日记录作为 system prompt
 - **数据流**：`Screen → Provider (notifyListeners) → Service → API/Storage`。应用切后台时自动保存并取消等待中的同步
 - **背景图（壁纸，仅本机）**：`BackgroundImageProvider` 持有图片路径与两档不透明度，`BackgroundImageLayer` 经 `MaterialApp.builder` 挂在 Navigator 之下（均在 `lib/main.dart`：`BackgroundImageProvider` 在该文件注册，`BackgroundImageLayer` 包在 `MaterialApp.builder` 里）；主题侧由 `AppTheme.light/dark(backgroundEnabled:, surfaceOpacity:)` 生成 `AppWallpaperTheme` 扩展。**改动前先读这些约束：**
   - **绝不进同步与备份**：本地图片路径只存本机偏好，`lib/services/`（含 `DataBackupService`）与 `lib/models/` 均不引用它——路径一旦泄漏到远端/备份，在别的设备上指向不存在的文件。Provider 也因此刻意独立于业务数据 Provider
@@ -347,7 +343,6 @@ macOS 上默认以菜单栏形态运行（本机偏好 `app_menu_bar_mode_v1`，
 | `diary_github_config.dart` | `DiaryGitHubConfig` | `static const String hardcodedToken` + 派生 getter `hasHardcodedToken => hardcodedToken.trim().isNotEmpty`（getter 不是 const，照抄） |
 | `diary_gitee_config.dart` | `DiaryGiteeConfig` | 同上：`hardcodedToken` + `hasHardcodedToken`；也是发布脚本在 `GITEE_TOKEN` 未设置时的回退来源 |
 | `remote_repo_config.dart` | `RemoteRepoConfig` | `githubOwner` / `githubRepo` / `giteeOwner` / `giteeRepo`（**同步数据**仓库，不是发布仓库） |
-| `siliconflow_config.dart` | `SiliconFlowConfig` | `apiKey` / `chatCompletionsUrl`（**必须带 `/chat/completions`**）/ `model` |
 | `google_sign_in_config.dart` | `GoogleSignInConfig` | `serverClientId`（形如 `xxx.apps.googleusercontent.com`） |
 | `github_config.dart` | `GithubConfig` | `owner` / `repo` / `token`；**当前没有任何代码引用**，缺它不影响编译，补上只为保持整洁 |
 
@@ -364,7 +359,7 @@ macOS 上默认以菜单栏形态运行（本机偏好 `app_menu_bar_mode_v1`，
 - `flutter_map` + `latlong2` — 打卡地图
 - `geolocator` + `geocoding` — GPS 定位与逆地理 (打卡)
 - `shared_preferences` — 本地数据持久化
-- `http` — HTTP 请求 (Git API / AI API)
+- `http` — HTTP 请求 (Git API / 飞书 / 应用更新)
 - `file_picker` + `path_provider` — 备份导入导出
 - `image_picker` + `flutter_image_compress` — 打卡拍照和压缩
 - `logger` — 日志
@@ -406,7 +401,7 @@ macOS 上默认以菜单栏形态运行（本机偏好 `app_menu_bar_mode_v1`，
 | 打卡（照片 / 定位 / 同步） | `flutter test test/check_in_photo_security_test.dart test/privacy_boundary_test.dart test/check_in_sync_offline_test.dart` |
 | 起床记录 | `flutter test test/wake_up_provider_test.dart test/wake_up_sync_test.dart test/wake_up_history_screen_test.dart` |
 | 出行桌面单月日历（农历 / 节气 / 节日） | `flutter test test/lunar_day_label_test.dart test/travel_desktop_ui_test.dart` |
-| 全局搜索（记录 / 日记 / 出行 / 打卡 / 目标 / 复盘聚合） | `flutter test test/unified_search_service_test.dart test/global_search_index_test.dart test/global_search_screen_test.dart test/ai_review_search_test.dart` |
+| 全局搜索（记录 / 日记 / 出行 / 打卡 / 目标） | `flutter test test/unified_search_service_test.dart test/global_search_index_test.dart test/global_search_screen_test.dart` |
 | 语音建日程 | `flutter test test/voice_schedule_parser_test.dart test/voice_schedule_slot_planner_test.dart test/voice_schedule_apply_test.dart` |
 | 应用日志 / 那年今日 / 应用内更新 | `flutter test test/app_log_service_test.dart test/app_log_entry_test.dart test/app_log_export_service_test.dart test/app_log_screen_test.dart test/on_this_day_test.dart test/on_this_day_popup_test.dart test/update_service_test.dart` |
 | 导航偏好 / 桌面布局 / 快捷键 | `flutter test test/main_tab_provider_test.dart test/desktop_layout_provider_test.dart test/desktop_shortcuts_test.dart test/main_screen_lazy_loading_test.dart` |
@@ -425,7 +420,7 @@ macOS 上默认以菜单栏形态运行（本机偏好 `app_menu_bar_mode_v1`，
 - `test/visual_system_test.dart` — 视觉系统守护测试：对比度计算、主题一致性、令牌使用约束与源码守卫（页面无颜色 / 圆角 / 字号字面量，字号一律走 `AppText.*`；改 `lib/theme/` 或页面配色时必跑）
 - `test/time_provider_save_test.dart` / `test/schedule_json_codec_test.dart` — 普通编辑保存合并、切后台/身份即时落盘、保存期间新编辑与待同步归属不丢、统计缓存按日期失效、后台 JSON 合并及旧哈希兼容
 - `test/time_block_resize_test.dart` / `test/time_provider_resize_test.dart` / `test/time_grid_resize_test.dart` — 时间块拖拽调时长：块范围扫描与边界夹取、预览覆盖、覆盖相邻记录、缩短写墓碑、单次快照、stale 拒绝、日历块拒绝、鼠标 / 触摸手势与把手可见性
-- `test/route_day_change_test.dart` — 路由页跨午夜：复盘日期条补新的一天并跟随 / 不抢视图、全局搜索相对区间重算（时钟注入）
+- `test/route_day_change_test.dart` — 全局搜索相对区间跨午夜后按新的一天重算（时钟注入）
 - `test/earliest_recorded_day_test.dart` — 最早记录日期：空白天 / 墓碑 / 无事件名不计入，兼容旧的不补零日期键与坏键
 - `test/diary_date_navigation_test.dart` — 日期前后切换、跨天连续前进、切后台时立即落盘（不等 350ms 防抖）与生命周期状态恢复
 - `test/day_change_boundary_test.dart` / `test/date_change_schedule_sync_test.dart` 的跨日用例 — 零点通知只发一次、隐藏页与后台暂停后补发、仅在仍停留在今天时推进日期、手动停在历史日期不被抢走

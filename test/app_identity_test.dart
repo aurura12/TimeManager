@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,8 +5,6 @@ import 'package:time_manager/models/diary_kind.dart';
 import 'package:time_manager/models/google_calendar_user.dart';
 import 'package:time_manager/models/app_identity.dart';
 import 'package:time_manager/services/app_identity_service.dart';
-import 'package:time_manager/services/daily_review_chat_store.dart';
-import 'package:time_manager/services/daily_review_summary.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -143,58 +139,4 @@ void main() {
     expect(AppIdentityService.mode, AppIdentityMode.google);
   });
 
-  test('daily review reads only the selected identity namespace', () async {
-    const date = '2026-09-08';
-    SharedPreferences.setMockInitialValues({
-      AppIdentityService.modeKey: 'manual',
-      AppIdentityService.legacyScheduleUserKey: 'j',
-      'daily_slots': json.encode({
-        date: [
-          {'i': 0, 'l': '不应读取的旧数据', 'c': 1, 'ts': 1},
-        ],
-      }),
-      'identity_j_daily_slots': json.encode({
-        date: [
-          {'i': 0, 'l': '晶晶的记录', 'c': 1, 'ts': 1},
-        ],
-      }),
-    });
-
-    final context = await DailyReviewSummaryBuilder.buildDayContext(
-      DateTime(2026, 9, 8),
-    );
-
-    expect(context, contains('晶晶的记录'));
-    expect(context, isNot(contains('不应读取的旧数据')));
-  });
-
-  test('daily review chat uses only the selected identity namespace', () async {
-    final now = DateTime.now();
-    final day = DateTime(now.year, now.month, now.day);
-    final date = DailyReviewSummaryBuilder.dateKey(day);
-    SharedPreferences.setMockInitialValues({
-      AppIdentityService.modeKey: 'manual',
-      AppIdentityService.legacyScheduleUserKey: 'j',
-      'daily_review_chat_$date': json.encode([
-        {
-          'role': 'user',
-          'content': '不应读取的旧对话',
-          'createdAt': 1,
-        },
-      ]),
-      'identity_j_daily_review_chat_$date': json.encode([
-        {
-          'role': 'user',
-          'content': '晶晶的对话',
-          'createdAt': 1,
-        },
-      ]),
-    });
-
-    final session = await DailyReviewChatStore.loadSession(
-      day,
-    );
-
-    expect(session.messages.single.content, '晶晶的对话');
-  });
 }

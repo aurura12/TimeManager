@@ -334,7 +334,6 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
       case GlobalSearchContentType.diary:
       case GlobalSearchContentType.travel:
       case GlobalSearchContentType.checkIn:
-      case GlobalSearchContentType.aiReview:
         await _pushLocalDetail(result);
         return;
     }
@@ -384,7 +383,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
           onSubmitted: (_) => unawaited(_rememberCurrentSearch()),
           style: AppText.body.copyWith(color: colorScheme.onSurface),
           decoration: InputDecoration(
-            hintText: '搜索时间、日记、出行、打卡、目标或 AI 复盘…',
+            hintText: '搜索时间、日记、出行、打卡、目标…',
             hintStyle: AppText.body.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),

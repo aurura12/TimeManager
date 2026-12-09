@@ -22,7 +22,7 @@ Future<void> exportBackup(BuildContext context, BackupActions provider) async {
 /// 导入备份：先解析预览并二次确认，确认后才覆盖。
 ///
 /// 覆盖范围只限日程相关数据（时间块/分类/目标/模板/同步状态），
-/// 日记、出行、打卡、照片、AI 复盘、日志与应用设置不受影响。
+/// 日记、出行、打卡、照片、日志与应用设置不受影响。
 Future<void> importBackup(BuildContext context, BackupActions provider) async {
   final picked = await DataBackupService.pickBackupFile(
     previewJson: provider.previewBackupJson,
@@ -46,7 +46,7 @@ Future<void> importBackup(BuildContext context, BackupActions provider) async {
       content: Text(
         '导入将覆盖当前日程数据，此操作不可撤销。\n'
         '备份包含时间块、分类、目标、日程模板及相关同步状态；'
-        '不会覆盖日记、出行、打卡、照片、AI 复盘、日志或应用设置。\n\n'
+        '不会覆盖日记、出行、打卡、照片、日志或应用设置。\n\n'
         '$exportedLabel\n'
         '${preview.dayCount} 天记录 · '
         '${preview.targetCount} 个目标 · '
