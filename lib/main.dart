@@ -559,72 +559,8 @@ Future<void> _initializeAndRunApplication({
         ChangeNotifierProvider<SyncStatusCoordinator>(
           create: (context) => SyncStatusCoordinator(),
         ),
-        ChangeNotifierProvider<TimeProvider>(
-          create: (context) {
-            final provider = TimeProvider(
-              statusCoordinator: context.read<SyncStatusCoordinator>(),
-              feishuSyncService: feishuCalendarSync,
-              // 前台每 60 秒做一次「只看远端 SHA」的日程增量拉取，
-              // 远端与本地一致时不下载正文；切后台自动停止。
-              scheduleAutoRefreshInterval: const Duration(seconds: 60),
-              // 时间块提醒靠落盘提交回调重排，服务不反向依赖 Provider。
-              onScheduleCommitted: TimeBlockReminderService.requestReconcile,
-            );
-            TimeBlockReminderService.attachScheduleSource(
-              () => _timeBlockReminderDays(provider),
-            );
-            return provider;
-          },
-        ),
-        // 时间块网格只需要读取槽位与分类，注册成独立窄接口，
-        // 组件不再持有整个 TimeProvider。
-        ListenableProvider<ScheduleQuery>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        // 其余读视图与动作面都指向同一个实例：组件只声明自己需要的切片，
-        // 既不会被整页通知牵连，也拿不到别的模块的写能力。
-        ListenableProvider<SyncStatusView>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        ListenableProvider<SettingsStatusView>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        ListenableProvider<StatisticsQuery>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        ListenableProvider<EventHistoryQuery>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        ListenableProvider<ShellStatusView>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        InheritedProvider<ScheduleActions>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        InheritedProvider<CategoryActions>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        InheritedProvider<TemplateActions>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        InheritedProvider<TargetActions>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        InheritedProvider<SyncActions>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        InheritedProvider<IdentityActions>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        InheritedProvider<BackupActions>(
-          create: (context) => context.read<TimeProvider>(),
-        ),
-        // 搜索页自己构造 UnifiedSearchService，适配器在这里注册一次，
-        // 页面就不用再 import TimeProvider。
-        Provider<TimeProviderSearchSource>(
-          create: (context) =>
-              TimeProviderSearchSource(context.read<TimeProvider>()),
-        ),
+        // 日程门面由 _TimeProviderScope 持有，只把 contracts/ 下的窄接口
+        // 挂进树：页面拿不到 TimeProvider，也就调不到别的域。
         // 起床同步不依赖目标页是否打开或显示，隐藏该标签时仍能跨端同步。
         ChangeNotifierProvider<WakeUpProvider>(
           lazy: false,
@@ -632,13 +568,6 @@ Future<void> _initializeAndRunApplication({
             syncDependencies: WakeUpSyncDependencies.production(),
             statusCoordinator: context.read<SyncStatusCoordinator>(),
           ),
-        ),
-        ChangeNotifierProvider<SyncCenterController>(
-          create: (context) =>
-              context.read<TimeProvider>().buildSyncCenterController(
-                    coordinator: context.read<SyncStatusCoordinator>(),
-                    wakeUpProvider: context.read<WakeUpProvider>(),
-                  ),
         ),
         ChangeNotifierProvider(create: (context) => ThemeModeProvider()),
         ChangeNotifierProvider(create: (_) => MainTabProvider()),
@@ -672,9 +601,12 @@ Future<void> _initializeAndRunApplication({
           },
         ),
       ],
-      child: AppRecoveryBoundary(
-        controller: recoveryController,
-        child: const TimeManagerApp(),
+      child: _TimeProviderScope(
+        feishuSyncService: feishuCalendarSync,
+        child: AppRecoveryBoundary(
+          controller: recoveryController,
+          child: const TimeManagerApp(),
+        ),
       ),
     ),
   );
@@ -744,6 +676,87 @@ class _RootRouteTracker extends NavigatorObserver {
   }
 }
 
+/// 日程门面的组合根。
+///
+/// TimeProvider 实现了十几个契约，直接挂进树等于把整个 App 的读写能力
+/// 交给任意一处 `context.read`。这里由 State 持有实例，只把 contracts/
+/// 下的窄接口注册给页面：新增能力必须先在 contracts/ 里声明，再在这里
+/// 注册，页面才不会因为「顺手拿到门面」而越过自己该管的那一域。
+class _TimeProviderScope extends StatefulWidget {
+  const _TimeProviderScope({
+    required this.feishuSyncService,
+    required this.child,
+  });
+
+  final FeishuCalendarSyncService feishuSyncService;
+  final Widget child;
+
+  @override
+  State<_TimeProviderScope> createState() => _TimeProviderScopeState();
+}
+
+class _TimeProviderScopeState extends State<_TimeProviderScope> {
+  late final TimeProvider _provider;
+
+  @override
+  void initState() {
+    super.initState();
+    _provider = TimeProvider(
+      statusCoordinator: context.read<SyncStatusCoordinator>(),
+      feishuSyncService: widget.feishuSyncService,
+      // 前台每 60 秒做一次「只看远端 SHA」的日程增量拉取，
+      // 远端与本地一致时不下载正文；切后台自动停止。
+      scheduleAutoRefreshInterval: const Duration(seconds: 60),
+      // 时间块提醒靠落盘提交回调重排，服务不反向依赖 Provider。
+      onScheduleCommitted: TimeBlockReminderService.requestReconcile,
+    );
+    TimeBlockReminderService.attachScheduleSource(
+      () => _timeBlockReminderDays(_provider),
+    );
+  }
+
+  @override
+  void dispose() {
+    _provider.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        // 时间块网格只需要读取槽位与分类，注册成独立窄接口。
+        ListenableProvider<ScheduleQuery>.value(value: _provider),
+        // 其余读视图与动作面都指向同一个实例：组件只声明自己需要的切片，
+        // 既不会被整页通知牵连，也拿不到别的模块的写能力。
+        ListenableProvider<SyncStatusView>.value(value: _provider),
+        ListenableProvider<SettingsStatusView>.value(value: _provider),
+        ListenableProvider<StatisticsQuery>.value(value: _provider),
+        ListenableProvider<EventHistoryQuery>.value(value: _provider),
+        ListenableProvider<ShellStatusView>.value(value: _provider),
+        InheritedProvider<ScheduleActions>.value(value: _provider),
+        InheritedProvider<CategoryActions>.value(value: _provider),
+        InheritedProvider<TemplateActions>.value(value: _provider),
+        InheritedProvider<TargetActions>.value(value: _provider),
+        InheritedProvider<SyncActions>.value(value: _provider),
+        InheritedProvider<IdentityActions>.value(value: _provider),
+        InheritedProvider<BackupActions>.value(value: _provider),
+        // 搜索页自己构造 UnifiedSearchService，适配器在这里注册一次。
+        Provider<TimeProviderSearchSource>.value(
+          value: TimeProviderSearchSource(_provider),
+        ),
+        ChangeNotifierProvider<SyncCenterController>(
+          create: (context) => _provider.buildSyncCenterController(
+            coordinator: context.read<SyncStatusCoordinator>(),
+            wakeUpProvider: context.read<WakeUpProvider>(),
+          ),
+        ),
+      ],
+      child: widget.child,
+    );
+  }
+}
+
 class TimeManagerApp extends StatefulWidget {
   const TimeManagerApp({super.key});
 
@@ -768,7 +781,7 @@ class _TimeManagerAppState extends State<TimeManagerApp> {
     // 菜单栏「退出」要求先落盘再终止进程。
     final menuBar = context.read<MenuBarProvider?>();
     menuBar?.onQuitRequested = () async {
-      await context.read<TimeProvider>().onAppBackgrounded();
+      await context.read<SyncActions>().onAppBackgrounded();
     };
     if (Platform.isMacOS) {
       _desktopCommands.setMethodCallHandler((call) async {
@@ -844,7 +857,7 @@ class _TimeManagerAppState extends State<TimeManagerApp> {
         navigator: navigator,
         request: request,
         onTodayRecords: () =>
-            context.read<TimeProvider>().goToDate(DateTime.now()),
+            context.read<ScheduleActions>().goToDate(DateTime.now()),
         screenBuilder: buildHomeWidgetActionScreen,
       ),
     );
