@@ -1039,4 +1039,28 @@ void main() {
     );
   });
 
+  test('页面与组件不得引用 TimeProvider 门面', () {
+    // 门面实现了十多个契约，任何一处拿到它都等于拿到全 App 的读写能力。
+    // 页面只能按需读取 contracts/ 下的窄接口，依赖面才看得见、也才守得住。
+    final violations = <String>[];
+    for (final root in ['lib/screens', 'lib/widgets']) {
+      for (final file in Directory(root).listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) continue;
+        for (final line in file.readAsLinesSync()) {
+          final trimmed = line.trimLeft();
+          if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+          if (RegExp(r'\bTimeProvider\b').hasMatch(line)) {
+            violations.add('${file.path}: ${line.trim()}');
+          }
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '请改读 contracts/ 下的窄接口，或经 providers/adapters 注入：\n'
+          '${violations.join('\n')}',
+    );
+  });
+
 }
