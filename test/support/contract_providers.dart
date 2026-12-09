@@ -73,7 +73,7 @@ Widget contractsFor(
         ListenableProvider<ShellStatusView>.value(value: provider),
         ListenableProvider<TargetStatsQuery>.value(value: provider),
         ListenableProvider<CategorySidebarView>.value(value: provider),
-        InheritedProvider<ScheduleActions>.value(value: provider),
+        InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
         InheritedProvider<TargetActions>.value(value: provider.targetActions),

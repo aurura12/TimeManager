@@ -165,7 +165,7 @@ void main() {
     final daily = provider.getDailyStatistics(start, end);
     final stats = provider.getStatistics(start, end);
     final counts = provider.getEventOccurrenceCounts(start, end);
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       _focus,
       date: DateTime(end.year, end.month, end.day - 400),
@@ -175,12 +175,12 @@ void main() {
     expect(provider.getStatistics(start, end), stats);
     expect(provider.getEventOccurrenceCounts(start, end), counts);
     expect(counted.reads, 0);
-    provider.assignCategoryToSlots({49}, _focus);
+    provider.scheduleActions.assignCategoryToSlots({49}, _focus);
     final updated = provider.getDailyStatistics(start, end);
     expect(updated.last.hours, closeTo(1 / 3, 1e-9));
     expect(updated.last.count, 2);
     expect(provider.getEventOccurrenceCounts(start, end)['专注'], 1);
-    provider.undo();
+    provider.scheduleActions.undo();
     expect(provider.getDailyStatistics(start, end), daily);
     expect(provider.getStatistics(start, end), stats);
     expect(provider.getEventOccurrenceCounts(start, end), counts);
@@ -193,7 +193,7 @@ void main() {
     provider.clearAll();
     expect(
         provider.getDailyStatistics(date, date).single, (hours: 0.0, count: 0));
-    provider.undo();
+    provider.scheduleActions.undo();
     expect(provider.getDailyStatistics(date, date).single.hours,
         closeTo(1 / 6, 1e-9));
   });
@@ -201,7 +201,7 @@ void main() {
   test('分类重命名合并标签后趋势的不同事件数更新', () async {
     final provider = await _createProvider();
     final date = provider.currentDate;
-    provider.assignCategoryToSlots({49}, _focus);
+    provider.scheduleActions.assignCategoryToSlots({49}, _focus);
     expect(provider.getDailyStatistics(date, date).single.count, 2);
     final index = provider.categories.indexWhere((cat) => cat.id == _focus.id);
     provider.updateCategory(index, _focus.copyWith(name: '原始'));
@@ -227,7 +227,7 @@ void main() {
     final date = provider.currentDate;
     final tomorrow = DateTime(date.year, date.month, date.day + 1);
     final original = provider.getDailyStatistics(date, date);
-    provider.assignCategoryToSlots({0}, _focus, date: tomorrow);
+    provider.scheduleActions.assignCategoryToSlots({0}, _focus, date: tomorrow);
     expect(provider.getDailyStatistics(date, date), same(original));
     final next = provider.getDailyStatistics(date, tomorrow);
     expect(next, hasLength(2));

@@ -122,7 +122,7 @@ Future<TimeProvider> _pumpHome(
         ListenableProvider<ShellStatusView>.value(value: provider),
         ListenableProvider<TargetStatsQuery>.value(value: provider),
         ListenableProvider<CategorySidebarView>.value(value: provider),
-        InheritedProvider<ScheduleActions>.value(value: provider),
+        InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
         InheritedProvider<TargetActions>.value(value: provider.targetActions),
@@ -167,7 +167,7 @@ void main() {
     _axis(tester).jumpTo(0);
     await tester.pump();
 
-    provider.goToDate(_day(now, -1));
+    provider.scheduleActions.goToDate(_day(now, -1));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -178,13 +178,13 @@ void main() {
     final now = DateTime(2026, 10, 29, 15, 30);
     final provider = await _pumpHome(tester, clock: () => now);
 
-    provider.goToDate(_day(now, -1));
+    provider.scheduleActions.goToDate(_day(now, -1));
     await tester.pump();
     expect(provider.currentDate, _day(now, -1), reason: '应能切到昨天');
     _axis(tester).jumpTo(0);
     await tester.pump();
 
-    provider.goToDate(_day(now, 0));
+    provider.scheduleActions.goToDate(_day(now, 0));
     await tester.pump();
     expect(provider.currentDate, _day(now, 0), reason: '应能切回今天');
     // 定位动画在 post-frame 里启动，需要再走两帧才滚完。

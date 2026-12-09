@@ -206,7 +206,7 @@ void main() {
     final provider = await _createProvider(state, mobile: false);
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -271,7 +271,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -286,7 +286,7 @@ void main() {
     expect(provider.getSlotsForDate('2026-09-06')?[60].label, '远端当天');
 
     // 本地改一笔：取消该槽位的记录 → 生成删除墓碑，触发防抖自动推送。
-    provider.toggleSlot(60);
+    provider.scheduleActions.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
     expect(state.pushRequests, isNotEmpty, reason: '本地改动应该被自动推送');
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -308,7 +308,7 @@ void main() {
     final provider = await _createProvider(state, mobile: true);
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -360,11 +360,11 @@ void main() {
       'sha-06',
     );
     // 切日会主动拉一次，本地因此有 09-06 的数据，但轮询基线还没建立。
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
-    provider.goToDate(DateTime(2026, 9, 10));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 10));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -448,7 +448,7 @@ void main() {
     final provider = await _createProvider(state, mobile: true);
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -464,7 +464,7 @@ void main() {
     final provider = await _createProvider(state, mobile: false);
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -491,7 +491,7 @@ void main() {
     final state = _RemoteState();
     final first = await _createProvider(state, mobile: false);
     addTearDown(first.dispose);
-    first.goToDate(DateTime(2026, 9, 6));
+    first.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -506,7 +506,7 @@ void main() {
 
     // 本地改一笔但推送失败：待同步日期会被持久化，但只存在 _pendingSyncState 里。
     state.failPush = true;
-    first.toggleSlot(60);
+    first.scheduleActions.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(first.pendingGiteeSyncDates, contains('2026-09-06'));
@@ -521,7 +521,7 @@ void main() {
       preservePreferences: true,
     );
     addTearDown(second.dispose);
-    second.goToDate(DateTime(2026, 9, 6));
+    second.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -549,13 +549,13 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"远端当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
 
     state.failPush = true;
-    provider.toggleSlot(60);
+    provider.scheduleActions.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
     await provider.syncActions.onAppBackgrounded();
     expect(provider.getSlotsForDate('2026-09-06')?[60].recorded, isFalse);
@@ -579,7 +579,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -601,7 +601,7 @@ void main() {
     await _waitUntil(() => state.pullRequests.isNotEmpty);
 
     // 推送进行中，用户又改了同一天 → 编辑版本号变化
-    provider.toggleSlot(60);
+    provider.scheduleActions.toggleSlot(60);
     state.pullGate!.complete();
     state.pullGate = null;
     await push;
@@ -624,7 +624,7 @@ void main() {
     final provider = await _createProvider(state, mobile: true);
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -660,7 +660,7 @@ void main() {
     final provider = await _createProvider(state, mobile: true);
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
     state.setRemote(
@@ -687,7 +687,7 @@ void main() {
     final provider = await _createProvider(state, mobile: false);
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -750,7 +750,7 @@ void main() {
     final provider = await _createProvider(state, mobile: true);
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -782,7 +782,7 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"远端当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
@@ -831,7 +831,7 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"远端当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
@@ -855,7 +855,7 @@ void main() {
     final provider = await _createProvider(state, mobile: false);
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
 
@@ -898,7 +898,7 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"远端当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
@@ -931,14 +931,14 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"远端当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
 
     // g 身份下改一笔但推送失败 → 待推送队列归属 g
     state.failPush = true;
-    provider.toggleSlot(60);
+    provider.scheduleActions.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(provider.pendingGiteeSyncDates, contains('2026-09-06'));
@@ -1013,14 +1013,14 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"g当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
     );
 
     // g 身份下改 09-06 但推送失败
     state.failPush = true;
-    provider.toggleSlot(60);
+    provider.scheduleActions.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
@@ -1032,11 +1032,11 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"j前一天","c":1,"ts":2000}]}',
       'sha-05-j',
     );
-    provider.goToDate(DateTime(2026, 9, 5));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 5));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-05')?[60].label == 'j前一天',
     );
-    provider.toggleSlot(60);
+    provider.scheduleActions.toggleSlot(60);
     await Future<void>.delayed(const Duration(milliseconds: 150));
     expect(provider.pendingGiteeSyncDates, containsAll(['2026-09-06', '2026-09-05']));
 
@@ -1075,20 +1075,20 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"g当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
     );
 
     // g 身份改同一天但推送失败
     state.failPush = true;
-    provider.toggleSlot(60);
+    provider.scheduleActions.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
     // 切到 j，再改同一天，同样推送失败
     await provider.identityActions.setScheduleUser(DiaryKind.j);
-    provider.toggleSlot(60);
+    provider.scheduleActions.toggleSlot(60);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(provider.pendingGiteeSyncDates, contains('2026-09-06'));
 
@@ -1124,7 +1124,7 @@ void main() {
     final provider = await _createProvider(state, mobile: false);
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
     state.setRemote(
@@ -1138,7 +1138,7 @@ void main() {
     await _waitUntil(() => state.pullRequests.isNotEmpty);
 
     // 轮询进行中前进一天：可见窗口 05/06/07 → 06/07/08，当前日 07 仍在旧窗口里
-    provider.nextDay();
+    provider.scheduleActions.nextDay();
     await Future<void>.delayed(const Duration(milliseconds: 20));
     state.clearCounters();
 
@@ -1174,14 +1174,14 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"远端当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
 
     // 本地改一笔但推送失败 → 留在待推送队列
     state.failPush = true;
-    provider.toggleSlot(60);
+    provider.scheduleActions.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(provider.pendingGiteeSyncDates, contains('2026-09-06'));
@@ -1222,13 +1222,13 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"远端当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == '远端当天',
     );
 
     state.failPush = true;
-    provider.toggleSlot(60);
+    provider.scheduleActions.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(provider.pendingGiteeSyncDates, contains('2026-09-06'));
@@ -1276,7 +1276,7 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"g当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
     );
@@ -1314,12 +1314,12 @@ void main() {
       '{"updated_at":2000,"slots":[{"i":60,"l":"g当天","c":1,"ts":2000}]}',
       'sha-06',
     );
-    source.goToDate(DateTime(2026, 9, 6));
+    source.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => source.getSlotsForDate('2026-09-06')?[60].label == 'g当天',
     );
     state.failPush = true;
-    source.toggleSlot(60);
+    source.scheduleActions.toggleSlot(60);
     await _waitUntil(() => state.pushRequests.isNotEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(source.pendingGiteeSyncDates, contains('2026-09-06'));
@@ -1366,7 +1366,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     // 可见日期必须有远端文件，轮询才会真的去下载正文（否则它会瞬间跑完）
     state.setRemote(
@@ -1386,7 +1386,7 @@ void main() {
     state.pullGate = Completer<void>();
     final refresh = provider.refreshSchedulesFromRemoteInBackground();
     await _waitUntil(() => state.pullRequests.isNotEmpty);
-    provider.nextDay();
+    provider.scheduleActions.nextDay();
     await Future<void>.delayed(const Duration(milliseconds: 20));
     state.clearCounters();
 
@@ -1423,7 +1423,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
     await FeishuCredentialStore.savePendingDates(DiaryKind.g, const []);
@@ -1470,7 +1470,7 @@ void main() {
       ),
     );
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     state.clearCounters();
     await FeishuCredentialStore.savePendingDates(DiaryKind.g, const []);

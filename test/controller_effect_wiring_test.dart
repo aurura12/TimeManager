@@ -71,7 +71,7 @@ void main() {
     final (provider, store) = await _provider();
     final revision = provider.slotsRevision;
 
-    provider.assignCategoryToSlots(const {10}, _category());
+    provider.scheduleActions.assignCategoryToSlots(const {10}, _category());
 
     expect(provider.slotsRevision, greaterThan(revision),
         reason: 'markSlotsDirty 若被接成空函数，时间块网格不会刷新');
@@ -84,7 +84,7 @@ void main() {
   test('saveTemplateFromCurrentDay：currentSlots 与 markTemplatesChanged 接到真实实现',
       () async {
     final (provider, store) = await _provider();
-    provider.assignCategoryToSlots(const {12}, _category());
+    provider.scheduleActions.assignCategoryToSlots(const {12}, _category());
 
     expect(provider.templateActions.saveTemplateFromCurrentDay('我的模板'), isTrue,
         reason: 'currentSlots 若被接成空函数，取不到当天记录就存不出模板');

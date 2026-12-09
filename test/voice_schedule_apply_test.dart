@@ -84,7 +84,7 @@ void main() {
       subCategories: ['开会'],
     ));
 
-    final result = provider.applyVoiceSchedule(
+    final result = provider.scheduleActions.applyVoiceSchedule(
       VoiceScheduleDraft(
         date: provider.currentDate,
         startIndex: 90,
@@ -105,7 +105,7 @@ void main() {
     final provider = await _createProvider();
     addTearDown(provider.dispose);
 
-    final result = provider.applyVoiceSchedule(
+    final result = provider.scheduleActions.applyVoiceSchedule(
       VoiceScheduleDraft(
         date: provider.currentDate,
         startIndex: 90,
@@ -134,7 +134,7 @@ void main() {
             body: VoiceScheduleSheet(
               query: provider,
               categories: provider,
-              actions: provider,
+              actions: provider.scheduleActions,
               baseDate: provider.currentDate,
             ),
           ),

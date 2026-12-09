@@ -236,7 +236,7 @@ void main() {
 
   test('改名后撤销时间编辑不会从旧快照恢复旧名称', () async {
     final provider = await createProvider();
-    provider.assignCategoryToSlots({5}, study, subLabel: '英语');
+    provider.scheduleActions.assignCategoryToSlots({5}, study, subLabel: '英语');
     final index = provider.categories.indexWhere((item) => item.id == study.id);
     final result = provider.categoryActions.updateCategoryWithResult(
       index,
@@ -244,7 +244,7 @@ void main() {
       subCategoryRenames: {'阅读': '读书'},
     );
     expect(result.isSuccess, isTrue);
-    provider.undo();
+    provider.scheduleActions.undo();
     expect(provider.slots[0].label, '读书');
     expect(provider.slots[5].recorded, isFalse);
   });

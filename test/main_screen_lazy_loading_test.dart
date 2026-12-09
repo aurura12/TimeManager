@@ -204,7 +204,7 @@ Future<TimeProvider> _pumpMainScreen(
         ListenableProvider<ShellStatusView>.value(value: provider),
         ListenableProvider<TargetStatsQuery>.value(value: provider),
         ListenableProvider<CategorySidebarView>.value(value: provider),
-        InheritedProvider<ScheduleActions>.value(value: provider),
+        InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
         InheritedProvider<TargetActions>.value(value: provider.targetActions),
@@ -381,7 +381,7 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     final category =
         Category(id: 'shortcuts', name: '快捷键测试', color: AppTheme.seedColor);
-    provider.assignCategoryToSlots({48}, category);
+    provider.scheduleActions.assignCategoryToSlots({48}, category);
     await tester.pump();
     await shortcut(tester, LogicalKeyboardKey.digit1);
     expect(tester.element(find.byType(TargetScreen)), same(targetElement));
@@ -844,7 +844,7 @@ void main() {
     expect(provider.statsCalls, 0);
     expect(provider.dailyCalls, 0);
     await tester.runAsync(() async {
-      provider.assignCategoryToSlots({48}, focus);
+      provider.scheduleActions.assignCategoryToSlots({48}, focus);
     });
     await tester.pump();
     expect(provider.statsCalls, 0);

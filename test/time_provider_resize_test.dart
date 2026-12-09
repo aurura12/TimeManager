@@ -120,7 +120,7 @@ void main() {
   test('拉长终点：覆盖相邻记录，撤销可完整还原', () async {
     final (provider, _) = await _createProvider();
 
-    final ok = provider.resizeTimeBlock(_request(
+    final ok = provider.scheduleActions.resizeTimeBlock(_request(
       provider: provider,
       anchorIndex: 48,
       edge: TimeSlotResizeEdge.end,
@@ -136,7 +136,7 @@ void main() {
     expect(provider.slots[50].color, const Color(_focusColor));
     expect(provider.canUndo, isTrue);
 
-    provider.undo();
+    provider.scheduleActions.undo();
     expect(provider.slots[49].recorded, isFalse);
     expect(provider.slots[50].label, '相邻');
     expect(provider.slots[50].color, const Color(_otherColor));
@@ -148,7 +148,7 @@ void main() {
 
     // 先拉长成 48..50
     expect(
-      provider.resizeTimeBlock(_request(
+      provider.scheduleActions.resizeTimeBlock(_request(
         provider: provider,
         anchorIndex: 48,
         edge: TimeSlotResizeEdge.end,
@@ -160,7 +160,7 @@ void main() {
     );
     // 再缩回 48..49
     expect(
-      provider.resizeTimeBlock(_request(
+      provider.scheduleActions.resizeTimeBlock(_request(
         provider: provider,
         anchorIndex: 48,
         edge: TimeSlotResizeEdge.end,
@@ -187,7 +187,7 @@ void main() {
     final (provider, _) = await _createProvider();
 
     expect(
-      provider.resizeTimeBlock(_request(
+      provider.scheduleActions.resizeTimeBlock(_request(
         provider: provider,
         anchorIndex: 48,
         edge: TimeSlotResizeEdge.end,
@@ -198,7 +198,7 @@ void main() {
       isTrue,
     );
     expect(
-      provider.resizeTimeBlock(_request(
+      provider.scheduleActions.resizeTimeBlock(_request(
         provider: provider,
         anchorIndex: 48,
         edge: TimeSlotResizeEdge.start,
@@ -220,7 +220,7 @@ void main() {
 
     // 先拉长成 48..50
     expect(
-      provider.resizeTimeBlock(_request(
+      provider.scheduleActions.resizeTimeBlock(_request(
         provider: provider,
         anchorIndex: 48,
         edge: TimeSlotResizeEdge.end,
@@ -232,7 +232,7 @@ void main() {
     );
     // 把起点拖到块尾之后，会被夹到最后一格
     expect(
-      provider.resizeTimeBlock(_request(
+      provider.scheduleActions.resizeTimeBlock(_request(
         provider: provider,
         anchorIndex: 48,
         edge: TimeSlotResizeEdge.start,
@@ -260,10 +260,10 @@ void main() {
     );
     final revision = provider.slotsRevision;
 
-    provider.assignCategoryToSlots({48}, _focus, subLabel: '被改过');
+    provider.scheduleActions.assignCategoryToSlots({48}, _focus, subLabel: '被改过');
     final revisionAfterEdit = provider.slotsRevision;
 
-    expect(provider.resizeTimeBlock(request), isFalse);
+    expect(provider.scheduleActions.resizeTimeBlock(request), isFalse);
     expect(provider.slotsRevision, revisionAfterEdit);
     expect(revisionAfterEdit, isNot(revision));
     expect(provider.slots[48].label, '被改过');
@@ -273,7 +273,7 @@ void main() {
   test('日历块拒绝调整', () async {
     final (provider, _) = await _createProvider();
 
-    final ok = provider.resizeTimeBlock(_request(
+    final ok = provider.scheduleActions.resizeTimeBlock(_request(
       provider: provider,
       anchorIndex: 60,
       edge: TimeSlotResizeEdge.end,
@@ -291,9 +291,9 @@ void main() {
   test('跨小时的块按整段处理', () async {
     final (provider, _) = await _createProvider();
     // 今天 00:40 起连续 4 格（跨 00 / 01 两行）
-    provider.assignCategoryToSlots({4, 5, 6, 7}, _focus, subLabel: '凌晨');
+    provider.scheduleActions.assignCategoryToSlots({4, 5, 6, 7}, _focus, subLabel: '凌晨');
 
-    final ok = provider.resizeTimeBlock(_request(
+    final ok = provider.scheduleActions.resizeTimeBlock(_request(
       provider: provider,
       anchorIndex: 7,
       edge: TimeSlotResizeEdge.end,
@@ -315,7 +315,7 @@ void main() {
     final before = provider.slotsRevision;
 
     expect(
-      provider.resizeTimeBlock(_request(
+      provider.scheduleActions.resizeTimeBlock(_request(
         provider: provider,
         anchorIndex: 48,
         edge: TimeSlotResizeEdge.end,
@@ -329,7 +329,7 @@ void main() {
     expect(provider.slotsRevision, greaterThan(before));
     expect(provider.pendingGiteeSyncDates, contains(dateKey));
 
-    provider.undo();
+    provider.scheduleActions.undo();
     expect(provider.canUndo, isFalse);
     expect(provider.slots[49].recorded, isFalse);
   });

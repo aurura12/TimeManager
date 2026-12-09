@@ -251,7 +251,7 @@ Future<void> _pumpMainScreen(WidgetTester tester, TimeProvider provider) async {
         ListenableProvider<ShellStatusView>.value(value: provider),
         ListenableProvider<TargetStatsQuery>.value(value: provider),
         ListenableProvider<CategorySidebarView>.value(value: provider),
-        InheritedProvider<ScheduleActions>.value(value: provider),
+        InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
         InheritedProvider<TargetActions>.value(value: provider.targetActions),
@@ -349,7 +349,7 @@ void main() {
     expect(provider.hasLocalSaveFailure, isFalse);
 
     store.failSlotWrites = true;
-    provider.removeEventFromSlot(48);
+    provider.scheduleActions.removeEventFromSlot(48);
     expect(await provider.syncActions.retryLocalSave(), isFalse);
 
     expect(store.slotWriteAttempts, greaterThan(0));
@@ -373,7 +373,7 @@ void main() {
     addTearDown(provider.dispose);
 
     store.throwOnSlotWrite = true;
-    provider.removeEventFromSlot(48);
+    provider.scheduleActions.removeEventFromSlot(48);
     // 不应把异常抛给调用方
     expect(await provider.syncActions.retryLocalSave(), isFalse);
 
@@ -390,7 +390,7 @@ void main() {
     final (provider, store) = await _createProvider();
     addTearDown(provider.dispose);
 
-    provider.removeEventFromSlot(48);
+    provider.scheduleActions.removeEventFromSlot(48);
     expect(await provider.syncActions.retryLocalSave(), isTrue);
 
     expect(store.slotWriteAttempts, 1);
@@ -406,7 +406,7 @@ void main() {
     addTearDown(provider.dispose);
 
     store.failSlotWrites = true;
-    provider.removeEventFromSlot(48);
+    provider.scheduleActions.removeEventFromSlot(48);
     final deadline = DateTime.now().add(const Duration(seconds: 5));
     while (!provider.hasLocalSaveFailure &&
         DateTime.now().isBefore(deadline)) {
@@ -539,7 +539,7 @@ void main() {
     await tester.runAsync(() async {
       (provider, store) = await _createProvider();
       store.failSlotWrites = true;
-      provider.removeEventFromSlot(48);
+      provider.scheduleActions.removeEventFromSlot(48);
       expect(await provider.syncActions.retryLocalSave(), isFalse);
     });
     expect(provider.hasLocalSaveFailure, isTrue);

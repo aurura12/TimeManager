@@ -91,7 +91,7 @@ Future<void> _openEditor(
               context,
               query: provider,
               categories: provider,
-              actions: provider,
+              actions: provider.scheduleActions,
               date: date,
               now: now,
             ),

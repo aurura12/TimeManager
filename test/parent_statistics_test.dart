@@ -105,19 +105,19 @@ void main() {
 
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
     // 子事件
-    provider.assignCategoryToSlots({0}, Category(name: '做饭', color: Colors.red),
+    provider.scheduleActions.assignCategoryToSlots({0}, Category(name: '做饭', color: Colors.red),
         date: yesterday);
     // 隐藏子事件 → 应并入"家庭"
-    provider.assignCategoryToSlots({1}, Category(name: '打扫', color: Colors.red),
+    provider.scheduleActions.assignCategoryToSlots({1}, Category(name: '打扫', color: Colors.red),
         date: yesterday);
     // 父事件本身
-    provider.assignCategoryToSlots({2}, Category(name: '娱乐', color: Colors.blue),
+    provider.scheduleActions.assignCategoryToSlots({2}, Category(name: '娱乐', color: Colors.blue),
         date: yesterday);
     // 临时事件（无归属）
-    provider.assignCategoryToSlots({3}, Category(name: '随口记录', color: Colors.grey),
+    provider.scheduleActions.assignCategoryToSlots({3}, Category(name: '随口记录', color: Colors.grey),
         date: yesterday);
     // 边界：恰好命名为"临时"的标签也应归入聚合项
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
         {4}, Category(name: TimeProvider.temporaryCategoryName, color: Colors.grey),
         date: yesterday);
 
@@ -146,15 +146,15 @@ void main() {
     ));
 
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
-    provider.assignCategoryToSlots({0}, Category(name: '做饭', color: Colors.red),
+    provider.scheduleActions.assignCategoryToSlots({0}, Category(name: '做饭', color: Colors.red),
         date: yesterday);
-    provider.assignCategoryToSlots({1}, Category(name: '打扫', color: Colors.red),
+    provider.scheduleActions.assignCategoryToSlots({1}, Category(name: '打扫', color: Colors.red),
         date: yesterday);
-    provider.assignCategoryToSlots({2}, Category(name: '家庭', color: Colors.red),
+    provider.scheduleActions.assignCategoryToSlots({2}, Category(name: '家庭', color: Colors.red),
         date: yesterday);
-    provider.assignCategoryToSlots({3}, Category(name: '随口记录', color: Colors.grey),
+    provider.scheduleActions.assignCategoryToSlots({3}, Category(name: '随口记录', color: Colors.grey),
         date: yesterday);
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
         {4}, Category(name: TimeProvider.temporaryCategoryName, color: Colors.grey),
         date: yesterday);
 
@@ -180,12 +180,12 @@ void main() {
     ));
 
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
-    provider.assignCategoryToSlots({0}, Category(name: '做饭', color: Colors.red),
+    provider.scheduleActions.assignCategoryToSlots({0}, Category(name: '做饭', color: Colors.red),
         date: yesterday);
-    provider.assignCategoryToSlots({1}, Category(name: '随口记录', color: Colors.grey),
+    provider.scheduleActions.assignCategoryToSlots({1}, Category(name: '随口记录', color: Colors.grey),
         date: yesterday);
     // 与"随口记录"不相邻（间隔空白槽），确保形成独立时间段
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
         {5}, Category(name: TimeProvider.temporaryCategoryName, color: Colors.grey),
         date: yesterday);
 
@@ -212,8 +212,8 @@ void main() {
     final project = provider.categories.firstWhere((cat) => cat.name == '项目');
 
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
-    provider.assignCategoryToSlots({0}, project, date: yesterday);
-    provider
+    provider.scheduleActions.assignCategoryToSlots({0}, project, date: yesterday);
+    provider.scheduleActions
         .assignCategoryToSlots({1}, project, subLabel: '开发', date: yesterday);
 
     final index = provider.categories.indexWhere((cat) => cat.name == '项目');
@@ -249,7 +249,7 @@ void main() {
         provider.categories.indexWhere((cat) => cat.name == '专项工作');
     final category = provider.categories[categoryIndex];
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       category,
       subLabel: '写作',
@@ -291,8 +291,8 @@ void main() {
     final project = provider.categories.firstWhere((cat) => cat.name == '项目');
     final work = provider.categories.firstWhere((cat) => cat.name == '工作');
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
-    provider.assignCategoryToSlots({0}, project, date: yesterday);
-    provider.assignCategoryToSlots({1}, work, date: yesterday);
+    provider.scheduleActions.assignCategoryToSlots({0}, project, date: yesterday);
+    provider.scheduleActions.assignCategoryToSlots({1}, work, date: yesterday);
     provider.categoryActions.deleteCategory(
         provider.categories.indexWhere((cat) => cat.name == '项目'));
 
@@ -335,9 +335,9 @@ void main() {
     ));
 
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
         {0}, Category(name: '会议', color: Colors.blue), date: yesterday);
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
         {1}, Category(name: '临时拜访', color: Colors.grey), date: yesterday);
 
     final stats = provider.getStatisticsWithTemporaryGrouped(yesterday, yesterday);

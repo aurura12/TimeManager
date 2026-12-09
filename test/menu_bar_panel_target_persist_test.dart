@@ -85,7 +85,7 @@ Widget _panel(TimeProvider provider) {
       ListenableProvider<ScheduleQuery>.value(value: provider),
       ListenableProvider<CategorySidebarView>.value(value: provider),
       ListenableProvider<ShellStatusView>.value(value: provider),
-      InheritedProvider<ScheduleActions>.value(value: provider),
+      InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
     ],
     child: MaterialApp(
       theme: AppTheme.light(),

@@ -142,7 +142,7 @@ void main() {
       addTearDown(provider.dispose);
       final dateKey = _keyOf(provider.currentDate);
 
-      provider.toggleSlot(98);
+      provider.scheduleActions.toggleSlot(98);
 
       final slots = provider.getSlotsForDate(dateKey);
       expect(slots, isNotNull);
@@ -183,8 +183,8 @@ void main() {
       addTearDown(provider.dispose);
       final day = DateTime(2026, 9, 6);
 
-      provider.removeEventFromSlot(98, date: day);
-      provider.assignCategoryToSlots(
+      provider.scheduleActions.removeEventFromSlot(98, date: day);
+      provider.scheduleActions.assignCategoryToSlots(
         {114},
         Category(name: '运动', color: Color(0xFF4A90E2)),
         date: day,
@@ -222,10 +222,10 @@ void main() {
       addTearDown(provider.dispose);
       final day = DateTime(2026, 9, 8);
 
-      provider.removeEventFromSlot(98, date: day);
-      provider.removeEventFromSlot(99, date: day);
+      provider.scheduleActions.removeEventFromSlot(98, date: day);
+      provider.scheduleActions.removeEventFromSlot(99, date: day);
       // 同一天再编辑其它槽位 → 整日重序列化
-      provider.assignCategoryToSlots(
+      provider.scheduleActions.assignCategoryToSlots(
         {100},
         Category(name: '学习', color: Color(0xFF9CB86A)),
         date: day,
@@ -327,7 +327,7 @@ void main() {
       await _waitUntil(() => !provider.hasScheduleSyncInFlight);
       expect(provider.scheduleUser, DiaryKind.j);
 
-      provider.assignCategoryToSlots(
+      provider.scheduleActions.assignCategoryToSlots(
         {0},
         Category(name: '晶晶专属', color: Color(0xFF9CB86A)),
         date: DateTime(2026, 9, 6),

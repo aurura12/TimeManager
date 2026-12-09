@@ -413,13 +413,13 @@ void main() {
     expect(find.text('已用 0 / 上限 0.5 小时'), findsOneWidget);
     final category = provider.categories
         .firstWhere((category) => category.id == 'entertainment');
-    provider.assignCategoryToSlots({60}, category);
+    provider.scheduleActions.assignCategoryToSlots({60}, category);
     await tester.pumpAndSettle();
     expect(find.text('暂未超限'), findsOneWidget);
-    provider.assignCategoryToSlots({61, 62}, category);
+    provider.scheduleActions.assignCategoryToSlots({61, 62}, category);
     await tester.pumpAndSettle();
     expect(find.text('达到上限'), findsOneWidget);
-    provider.assignCategoryToSlots({63}, category);
+    provider.scheduleActions.assignCategoryToSlots({63}, category);
     await tester.pumpAndSettle();
     expect(find.text('已超限'), findsOneWidget);
     expect(find.text('今日未记录'), findsOneWidget);

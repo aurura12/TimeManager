@@ -199,7 +199,7 @@ void main() {
     final target = _target();
     final provider = await _provider(tester, target);
     final today = TargetProgressCalculator.day(DateTime.now());
-    provider.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, _category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, _category,
         date: today);
     final boundary = GlobalKey();
     const previewFont = String.fromEnvironment('TARGET_UI_PREVIEW_FONT');
@@ -265,7 +265,7 @@ void main() {
     expect(find.byType(desktop ? AlertDialog : BottomSheet), findsOneWidget);
     await _capture(
         tester, boundary, desktop ? 'detail_desktop' : 'detail_mobile');
-    provider.assignCategoryToSlots({for (var i = 12; i < 30; i++) i}, _category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 12; i < 30; i++) i}, _category,
         date: today);
     await tester.pumpAndSettle();
     expect(find.text('5 / 5 小时'), findsWidgets);
@@ -286,7 +286,7 @@ void main() {
     final target = _target();
     final provider = await _provider(tester, target);
     final today = TargetProgressCalculator.day(DateTime.now());
-    provider.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, _category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, _category,
         date: today);
     for (final dark in [false, true]) {
       final theme = dark
@@ -378,7 +378,7 @@ void main() {
         endTime: '10:00');
     final provider = await _provider(tester, duration,
         additionalTargets: [frequency, point]);
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
         {for (var i = 48; i < 60; i++) i, 72, 78}, _category);
     await tester.pumpWidget(withContracts(provider, 
             MaterialApp(theme: AppTheme.light(), home: const TargetScreen())));
@@ -403,7 +403,7 @@ void main() {
     final today = TargetProgressCalculator.day(DateTime.now());
     final target = _target().copyWith(period: '每周');
     final provider = await _provider(tester, target);
-    provider.assignCategoryToSlots({for (var i = 0; i < 30; i++) i}, _category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 30; i++) i}, _category,
         date: today);
     await tester.pumpWidget(ChangeNotifierProvider<TimeProvider>(
         lazy: false,

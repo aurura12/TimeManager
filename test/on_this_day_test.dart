@@ -356,7 +356,7 @@ void main() {
 
       // 真实写入一个时段（toggleSlot 现在禁止把空槽标记为已记录，故用
       // 带内容的写入来推动槽位版本号）
-      provider.assignCategoryToSlots(
+      provider.scheduleActions.assignCategoryToSlots(
         {0},
         Category(name: '记录', color: Colors.blue),
       );

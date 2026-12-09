@@ -268,7 +268,7 @@ void main() {
       TimeProvider provider,
       EventLabelStyle? style,
     ) async {
-      provider.assignCategoryToSlots(
+      provider.scheduleActions.assignCategoryToSlots(
         {0},
         Category(name: '和导师讨论数据', color: Colors.blue, updatedAt: 100),
       );
@@ -314,7 +314,7 @@ void main() {
         selectionEvents: selectionEvents,
       );
       // 名字长到必然截断，这一格会挂上 Tooltip
-      provider.assignCategoryToSlots(
+      provider.scheduleActions.assignCategoryToSlots(
         {0},
         Category(
           name: '和导师讨论毕业论文的数据分析细节',

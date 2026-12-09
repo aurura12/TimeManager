@@ -100,7 +100,7 @@ void main() {
     state.remoteContents['g/2026-09-06'] =
         '{"updated_at":2000,"slots":[{"i":60,"l":"Windows日程","c":1,"ts":2000}]}';
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     expect(
       identical(provider.scheduleSyncProgress, progressBeforeDateChange),
       isTrue,
@@ -128,7 +128,7 @@ void main() {
     state.remoteContents['g/2026-09-06'] =
         '{"updated_at":2000,"slots":[{"i":60,"l":"Windows日程","c":1,"ts":2000}]}';
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await _waitUntil(
       () => provider.getSlotsForDate('2026-09-06')?[60].label == 'Windows日程',
     );
@@ -154,7 +154,7 @@ void main() {
     var notifications = 0;
     provider.addListener(() => notifications++);
 
-    expect(provider.advanceToTodayIfNeeded(now: tomorrow), isTrue);
+    expect(provider.scheduleActions.advanceToTodayIfNeeded(now: tomorrow), isTrue);
     expect(
       provider.currentDate,
       DateTime(now.year, now.month, now.day + 1),
@@ -164,7 +164,7 @@ void main() {
 
     // 同一天再次检查不会重复推进
     expect(
-      provider.advanceToTodayIfNeeded(
+      provider.scheduleActions.advanceToTodayIfNeeded(
         now: tomorrow.add(const Duration(hours: 3)),
       ),
       isFalse,
@@ -179,17 +179,17 @@ void main() {
 
     final now = DateTime.now();
     final yesterday = DateTime(now.year, now.month, now.day - 1);
-    provider.goToDate(yesterday);
+    provider.scheduleActions.goToDate(yesterday);
     final selected = provider.currentDate;
     expect(selected, yesterday);
 
     final tomorrow = DateTime(now.year, now.month, now.day + 1, 9);
-    expect(provider.advanceToTodayIfNeeded(now: tomorrow), isFalse);
+    expect(provider.scheduleActions.advanceToTodayIfNeeded(now: tomorrow), isFalse);
     expect(provider.currentDate, selected);
 
     // 之后每天检查也不会把用户从历史日期拉走
     expect(
-      provider.advanceToTodayIfNeeded(
+      provider.scheduleActions.advanceToTodayIfNeeded(
         now: tomorrow.add(const Duration(days: 2)),
       ),
       isFalse,

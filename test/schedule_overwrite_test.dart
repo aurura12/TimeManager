@@ -497,7 +497,7 @@ void main() {
       '2026-10-01',
     ];
     await provider.backupActions.importBackupJson(jsonEncode(backup));
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {1},
       Category(name: '覆盖前待同步', color: Colors.purple),
       date: DateTime(2026, 9, 6),
@@ -668,7 +668,7 @@ void main() {
         prefs.getString('schedule_overwrite_transaction_journal');
     expect(provider.slots, isEmpty);
 
-    provider.toggleSlot(0);
+    provider.scheduleActions.toggleSlot(0);
     await provider.syncScheduleToGitee();
     await provider.syncAllSchedulesToGitee();
     await provider.pullScheduleFromGitee();
@@ -722,8 +722,8 @@ void main() {
       isTrue,
     );
     expect(provider.getSlotsForDate('2099-01-01'), isNull);
-    provider.toggleSlot(0);
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.toggleSlot(0);
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '初始化前编辑', color: Colors.red),
       date: DateTime(2099, 1, 1),
@@ -794,15 +794,15 @@ void main() {
     expect(provider.slots, isEmpty);
     expect(provider.slotsForDate(DateTime(2099, 2, 1)), isEmpty);
     expect(provider.getSlotsForDate('2099-02-01'), isNull);
-    provider.toggleSlot(0);
+    provider.scheduleActions.toggleSlot(0);
     provider.clearAll();
-    provider.undo();
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.undo();
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '失败后编辑', color: Colors.green),
       date: DateTime(2099, 2, 1),
     );
-    provider.removeEventFromSlot(0, date: DateTime(2099, 2, 1));
+    provider.scheduleActions.removeEventFromSlot(0, date: DateTime(2099, 2, 1));
     provider.addCategory(Category(name: '失败后分类', color: Colors.orange));
     provider.categoryActions.setCategoryExpandState('failed', false);
     provider.targetActions.addTarget(Target(
@@ -1066,7 +1066,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
     final result = await provider.syncModuleForCenter(
@@ -1318,7 +1318,7 @@ void main() {
     expect(listPathsCalls, 0);
     expect(provider.isRemoteViewEnabled, isFalse);
 
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '切换期间编辑', color: Colors.red),
       date: DateTime(2026, 9, 6),
@@ -1399,7 +1399,7 @@ void main() {
       googleCalendarSignedInOverride: true,
     );
     addTearDown(provider.dispose);
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 50));
     final prefs = await SharedPreferences.getInstance();
     final diskBefore = prefs.getString('daily_slots');
@@ -1409,7 +1409,7 @@ void main() {
     final savesAfterOpen = saveCalls;
     final googlePullsAfterOpen = googlePulls;
 
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '远程视图编辑', color: Colors.red),
       date: DateTime(2026, 9, 6),
@@ -1456,7 +1456,7 @@ void main() {
       saveDataOverride: () async => !failSave,
     );
     addTearDown(provider.dispose);
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
     final prefs = await SharedPreferences.getInstance();
     final localDisk = prefs.getString('daily_slots');
@@ -1493,7 +1493,7 @@ void main() {
       initialPreferences: {'daily_slots': _localPreferences['daily_slots']!},
     );
     addTearDown(provider.dispose);
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '覆盖前本地', color: Colors.blue),
       date: DateTime(2026, 9, 6),
@@ -1786,7 +1786,7 @@ void main() {
       initialPreferences: {'daily_slots': _localPreferences['daily_slots']!},
     );
     addTearDown(provider.dispose);
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '覆盖前本地', color: Colors.blue),
       date: DateTime(2026, 9, 6),
@@ -1796,7 +1796,7 @@ void main() {
 
     final overwrite = provider.overwriteAllSchedulesFromGitee();
     await overwriteListed.future;
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '拉取期间编辑', color: Colors.green),
       date: DateTime(2026, 9, 6),
@@ -1834,7 +1834,7 @@ void main() {
     final beforeStorage =
         (await SharedPreferences.getInstance()).getString('daily_slots');
     final original = provider.getSlotsForDate('2026-09-06')![0].label;
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '覆盖前编辑', color: Colors.blue),
       date: DateTime(2026, 9, 6),
@@ -1842,7 +1842,7 @@ void main() {
     expect(provider.getSlotsForDate('2026-09-06')![0].label, '覆盖前编辑');
 
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
-    provider.undo();
+    provider.scheduleActions.undo();
     expect(provider.getSlotsForDate('2026-09-06')![0].label, original);
     expect(provider.pendingGiteeSyncDates, {'2026-01-01', '2026-09-06'});
     expect(provider.pendingGoogleSyncDates, {'2026-09-06', '2026-10-01'});
@@ -1880,7 +1880,7 @@ void main() {
         final giteePendingBeforeEdit = {...provider.pendingGiteeSyncDates};
         final googlePendingBeforeEdit = {...provider.pendingGoogleSyncDates};
 
-        provider.assignCategoryToSlots(
+        provider.scheduleActions.assignCategoryToSlots(
           {0},
           Category(name: '保存期间编辑', color: Colors.orange),
           date: DateTime(2026, 9, 6),
@@ -2121,7 +2121,7 @@ void main() {
     // A committed journal with failed cleanup blocks the ordinary save.  The
     // in-memory edit is allowed for UI continuity, but it must not overwrite
     // the journal's `after` snapshot on disk.
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '清理失败后的编辑', color: Colors.red),
       date: DateTime(2026, 9, 6),
@@ -2235,7 +2235,7 @@ void main() {
     final overwrite = provider.overwriteAllSchedulesFromGitee();
     await removeStarted.future;
     final revisionAtRemove = provider.slotsRevision;
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '清理阶段编辑', color: Colors.purple),
       date: DateTime(2026, 9, 6),
@@ -2278,7 +2278,7 @@ void main() {
     addTearDown(provider.dispose);
 
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '清理失败后不得上传', color: Colors.red),
       date: DateTime(2026, 9, 6),
@@ -2344,7 +2344,7 @@ void main() {
           ListenableProvider<ShellStatusView>.value(value: provider),
           ListenableProvider<TargetStatsQuery>.value(value: provider),
           ListenableProvider<CategorySidebarView>.value(value: provider),
-          InheritedProvider<ScheduleActions>.value(value: provider),
+          InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
@@ -2407,7 +2407,7 @@ void main() {
           ListenableProvider<ShellStatusView>.value(value: provider),
           ListenableProvider<TargetStatsQuery>.value(value: provider),
           ListenableProvider<CategorySidebarView>.value(value: provider),
-          InheritedProvider<ScheduleActions>.value(value: provider),
+          InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
           InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
@@ -2499,7 +2499,7 @@ void main() {
       ),
     );
     addTearDown(provider.dispose);
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
     await provider.syncActions.toggleRemoteScheduleView();
@@ -2535,7 +2535,7 @@ void main() {
       dependencies: remoteViewDeps(onJPull: () => jPulls++),
     );
     addTearDown(provider.dispose);
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
     await provider.syncActions.toggleRemoteScheduleView();
@@ -2555,7 +2555,7 @@ void main() {
       dependencies: remoteViewDeps(onJPull: () => jPulls++, notFound: true),
     );
     addTearDown(provider.dispose);
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
     await provider.syncActions.toggleRemoteScheduleView();
@@ -2579,7 +2579,7 @@ void main() {
       dependencies: remoteViewDeps(onJPull: () => jPulls++),
     );
     addTearDown(provider.dispose);
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
     final prefs = await SharedPreferences.getInstance();
@@ -2603,7 +2603,7 @@ void main() {
       remoteViewCacheMaxDays: 1,
     );
     addTearDown(provider.dispose);
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
     await provider.syncActions.toggleRemoteScheduleView();
@@ -2622,7 +2622,7 @@ void main() {
       ),
     );
     addTearDown(provider.dispose);
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
     await provider.syncActions.toggleRemoteScheduleView();
@@ -2633,7 +2633,7 @@ void main() {
 
     // 向前滚动一天：新窗口 09-04/05/06，三个日期都应重新刷新（不只新进入的一天）。
     pulledDateKeys.clear();
-    provider.goToDate(DateTime(2026, 9, 5));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 5));
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(
         pulledDateKeys.containsAll({'2026-09-04', '2026-09-05', '2026-09-06'}),
@@ -2649,7 +2649,7 @@ void main() {
       dependencies: remoteViewDeps(onJPull: () => jPulls++),
     );
     addTearDown(provider.dispose);
-    provider.goToDate(DateTime(2026, 9, 6));
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
     await provider.syncActions.toggleRemoteScheduleView();

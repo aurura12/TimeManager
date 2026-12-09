@@ -81,11 +81,11 @@ void main() {
     final provider = await providerFor(goal);
     expect(provider.getTargetDayProgress(goal, date, now: now).hasRecords,
         isFalse);
-    provider.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, category,
         subLabel: '阅读', date: date);
     expect(provider.getTargetDayProgress(goal, date, now: now).ratio,
         closeTo(0.4, 1e-8));
-    provider.assignCategoryToSlots({for (var i = 12; i < 30; i++) i}, category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 12; i < 30; i++) i}, category,
         subLabel: '练习', date: date);
     expect(
         provider.getTargetDayProgress(goal, date, now: now).isAchieved, isTrue);
@@ -100,7 +100,7 @@ void main() {
   test('次数按连续块计，周目标日期格只表示记录，周期配额不摊到每天', () async {
     final goal = target(period: '每周', type: TargetType.frequency);
     final provider = await providerFor(goal);
-    provider.assignCategoryToSlots({0, 1, 2, 6}, category, date: date);
+    provider.scheduleActions.assignCategoryToSlots({0, 1, 2, 6}, category, date: date);
     final cycle = provider.getTargetProgress(goal, date: date, now: now);
     expect(cycle.value, 2);
     expect(cycle.ratio, closeTo(2 / 3, 1e-8));
@@ -108,7 +108,7 @@ void main() {
     expect(day.recordOnly, isTrue);
     expect(day.statusLabel, '有记录');
     expect(day.isAchieved, isFalse);
-    provider.assignCategoryToSlots({0}, category, date: DateTime(2026, 10, 5));
+    provider.scheduleActions.assignCategoryToSlots({0}, category, date: DateTime(2026, 10, 5));
     expect(provider.getTargetProgress(goal, date: date, now: now).isAchieved,
         isTrue);
   });
@@ -116,18 +116,18 @@ void main() {
   test('删除记录、撤销和重做立即重算历史面积和达标率', () async {
     final goal = target();
     final provider = await providerFor(goal);
-    provider.assignCategoryToSlots({for (var i = 0; i < 30; i++) i}, category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 30; i++) i}, category,
         date: date);
     expect(
         provider.getTargetDayProgress(goal, date, now: now).isAchieved, isTrue);
-    provider.undo();
+    provider.scheduleActions.undo();
     expect(provider.getTargetDayProgress(goal, date, now: now).hasRecords,
         isFalse);
     expect(
         provider.getTargetAchievementRate(goal, date, DateTime(2026, 10, 7),
             now: now),
         0);
-    provider.redo();
+    provider.scheduleActions.redo();
     expect(provider.getTargetDayProgress(goal, date, now: now).ratio, 1);
     expect(
         provider.getTargetAchievementRate(goal, date, DateTime(2026, 10, 7),
@@ -138,11 +138,11 @@ void main() {
   test('上限与等于的达标率只包含已结束且有记录的周期', () async {
     final goal = target().copyWith(compareType: '少于');
     final provider = await providerFor(goal);
-    provider.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, category,
         date: DateTime(2026, 10, 4));
-    provider.assignCategoryToSlots({for (var i = 0; i < 30; i++) i}, category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 30; i++) i}, category,
         date: DateTime(2026, 10, 5));
-    provider.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, category,
         date: date);
     expect(
         provider.getTargetAchievementRate(
@@ -161,11 +161,11 @@ void main() {
   test('一周内和指定日期范围统计所有区间日期，边界外的记录不参与', () async {
     final goal = target(period: '一周内');
     final provider = await providerFor(goal);
-    provider.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 12; i++) i}, category,
         date: DateTime(2026, 10, 1));
-    provider.assignCategoryToSlots({for (var i = 0; i < 18; i++) i}, category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 18; i++) i}, category,
         date: date);
-    provider.assignCategoryToSlots({for (var i = 0; i < 60; i++) i}, category,
+    provider.scheduleActions.assignCategoryToSlots({for (var i = 0; i < 60; i++) i}, category,
         date: DateTime(2026, 10, 8));
     expect(provider.getTargetProgress(goal, date: date, now: now).value, 5);
     final range = goal.copyWith(period: '2026-10-01~2026-10-06');
@@ -180,7 +180,7 @@ void main() {
   test('时间点取区间内首次记录，之后条件失败显示未达标，编辑清缓存', () async {
     final goal = target(type: TargetType.timePoint).copyWith(compareType: '之后');
     final provider = await providerFor(goal);
-    provider.assignCategoryToSlots({47, 54}, category, date: date);
+    provider.scheduleActions.assignCategoryToSlots({47, 54}, category, date: date);
     final progress = provider.getTargetDayProgress(goal, date, now: now);
     expect(progress.firstMinute, 470);
     expect(progress.statusLabel, '未达标');

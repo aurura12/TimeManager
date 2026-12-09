@@ -304,7 +304,7 @@ void _assembleTimeProvider(TimeProvider self) {
       autoRefreshInFlight: () => self._scheduleAutoRefreshInFlight,
       stopAutoRefreshTimer: self._stopScheduleAutoRefreshTimer,
       ensureAutoRefreshTimer: self._ensureScheduleAutoRefreshTimer,
-      advanceToTodayIfNeeded: () => self.advanceToTodayIfNeeded(),
+      advanceToTodayIfNeeded: () => self._advanceToTodayIfNeeded(),
       refreshHomeWidget: self._refreshHomeWidget,
       refreshSchedulesFromRemote: () async {
         await self.refreshSchedulesFromRemoteInBackground();
@@ -785,7 +785,7 @@ void _assembleTimeProvider(TimeProvider self) {
       hasSelectedScheduleUser: () => self.hasSelectedScheduleUser,
       currentDate: () => self._currentDate,
       dateKeyOf: self._getDateKey,
-      goToDate: self.goToDate,
+      goToDate: self._goToDate,
       onScheduleCommitted: () => self._onScheduleCommitted?.call(),
       bumpPullRevision: () => ++self._schedulePullRevision,
       remoteViewEnabled: () => self._remoteViewEnabled,
@@ -877,6 +877,13 @@ void _assembleTimeProvider(TimeProvider self) {
     days: self._days,
     debounce: self._feishuCalendarDebounce,
     retryDelay: self._feishuRetryDelay,
+  );
+  self._scheduleActions = ScheduleActionsFacade(
+    edit: self._edit,
+    previousDay: self._goToPreviousDay,
+    nextDay: self._goToNextDay,
+    goToDate: self._goToDate,
+    advanceToTodayIfNeeded: self._advanceToTodayIfNeeded,
   );
   self._syncActions = SyncActionsFacade(
     googleCalendarSync: self._googleSync,

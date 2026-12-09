@@ -85,7 +85,7 @@ void main() {
 
   test('归档事件的历史仍按原事件统计，不落进临时', () async {
     final provider = await providerWith([study, exam]);
-    provider.assignCategoryToSlots({0, 1, 2}, exam);
+    provider.scheduleActions.assignCategoryToSlots({0, 1, 2}, exam);
     provider.categoryActions.setCategoryArchived(exam.id, true);
 
     final now = DateTime.now();

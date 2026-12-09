@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/time_slot.dart'; // 确保导入了模型
-import '../models/time_slot_resize.dart';
 import '../models/category.dart';
 import '../models/category_state.dart';
 import '../models/category_labels.dart' as category_labels;
@@ -16,7 +15,6 @@ import '../models/time_point_status.dart';
 import '../models/schedule_template.dart';
 import '../models/schedule_template_state.dart';
 import '../models/search_result.dart';
-import '../models/voice_schedule_draft.dart';
 import '../models/pending_sync_state.dart';
 import '../models/schedule_sync_progress.dart';
 import '../models/sync_center_state.dart';
@@ -68,6 +66,7 @@ import 'schedule_sync_state_checker.dart';
 import 'gitee_schedule_overwrite_coordinator.dart';
 import 'remote_view_cache.dart';
 import 'remote_view_toggle_coordinator.dart';
+import 'schedule_actions_facade.dart';
 import 'sync_actions_facade.dart';
 export '../models/category_mutation_result.dart';
 export '../models/deleted_snapshots.dart';
@@ -348,8 +347,7 @@ class TimeProvider
         SettingsStatusView,
         StatisticsQuery,
         EventHistoryQuery,
-        ShellStatusView,
-        ScheduleActions {
+        ShellStatusView {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -388,6 +386,7 @@ class TimeProvider
   final FeishuCalendarSyncService _feishuSyncService;
   late final FeishuSyncCoordinator _feishu;
   late final SyncActionsFacade _syncActions;
+  late final ScheduleActionsFacade _scheduleActions;
   final bool? _identityModePlatformOverride;
   final bool? _googleCalendarSyncPlatformOverride;
   final bool? _googleCalendarSignedInOverride;
@@ -1244,9 +1243,6 @@ class TimeProvider
   String _getDateKey(DateTime date) => scheduleDateKeyOf(date);
 
   /// 对外暴露的日期 key（与内部撤销栈 / 同步分片使用同一格式），
-  /// 供 UI 在删除后构造按日期撤销的闭包。
-  @override
-  String dateKeyFor(DateTime date) => _edit.dateKeyFor(date);
 
   /// 将日期 key 规范化为 yyyy-MM-dd 格式。
   /// 兼容旧版本不补零的存储格式（如 "2024-7-24" → "2024-07-24"），
@@ -1255,8 +1251,7 @@ class TimeProvider
 
   /// 安全解析 JSON 中的整数，避免 `as int` 对 null/非数字值崩溃
 
-  @override
-  void previousDay() {
+  void _goToPreviousDay() {
     if (!_allowScheduleNavigation()) return;
     _currentDate = _currentDate.subtract(const Duration(days: 1));
     notifyListeners();
@@ -1265,8 +1260,7 @@ class TimeProvider
     _pullOwnScheduleOnDateChange();
   }
 
-  @override
-  void nextDay() {
+  void _goToNextDay() {
     if (!_allowScheduleNavigation()) return;
     _currentDate = _currentDate.add(const Duration(days: 1));
     notifyListeners();
@@ -1275,8 +1269,7 @@ class TimeProvider
     _pullOwnScheduleOnDateChange();
   }
 
-  @override
-  void goToDate(DateTime date) {
+  void _goToDate(DateTime date) {
     if (!_allowScheduleNavigation()) return;
     _currentDate = DateTime(date.year, date.month, date.day);
     notifyListeners();
@@ -1285,8 +1278,7 @@ class TimeProvider
     _pullOwnScheduleOnDateChange();
   }
 
-  @override
-  bool advanceToTodayIfNeeded({DateTime? now}) =>
+  bool _advanceToTodayIfNeeded({DateTime? now}) =>
       _dayBoundary.advanceToTodayIfNeeded(now: now);
 
   void _pullOwnScheduleOnDateChange() =>
@@ -1304,8 +1296,6 @@ class TimeProvider
   Future<bool> refreshSchedulesFromRemoteInBackground() =>
       _autoRefresh.refreshSchedulesFromRemote();
 
-  @override
-  void toggleSlot(int index) => _edit.toggleSlot(index);
 
   void clearAll() => _edit.clearAll();
 
@@ -1315,39 +1305,8 @@ class TimeProvider
   @override
   bool get canRedo => _edit.canRedo;
 
-  /// 该日期自上次清空历史以来被编辑过多少次（含撤销 / 重做）。
-  @override
-  int editVersionOn(String dateKey) => _edit.editVersionOn(dateKey);
-
-  /// 撤销指定日期的最近一次编辑（SnackBar 撤销按钮专用）。
-  @override
-  bool undoLastChangeOnDate(String dateKey, {int? expectedVersion}) =>
-      _edit.undoLastChangeOnDate(dateKey, expectedVersion: expectedVersion);
-
-  @override
-  void undo() => _edit.undo();
-
-  @override
-  void redo() => _edit.redo();
-
-  @override
-  void assignCategoryToSlots(Set<int> indices, Category category,
-          {String? subLabel, DateTime? date}) =>
-      _edit.assignCategoryToSlots(indices, category,
-          subLabel: subLabel, date: date);
-
-  /// 把已记录时间块的起点或终点拖到新的槽位，从而拉长 / 缩短这个块。
-  @override
-  bool resizeTimeBlock(TimeSlotResizeRequest request) =>
-      _edit.resizeTimeBlock(request);
-
-  /// 应用语音解析出的日程草稿。
-  @override
-  VoiceScheduleApplyResult applyVoiceSchedule(
-    VoiceScheduleDraft draft, {
-    VoiceScheduleConflictMode mode = VoiceScheduleConflictMode.fillEmptyOnly,
-  }) =>
-      _edit.applyVoiceSchedule(draft, mode: mode);
+  /// 日程写入面由 [ScheduleActionsFacade] 组合编辑控制器与日期导航。
+  ScheduleActions get scheduleActions => _scheduleActions;
 
 
   // --- 飞书日历同步（单向：时间块 → 飞书） ---
@@ -1535,10 +1494,6 @@ class TimeProvider
 
   // 移除指定时间块的事件
   /// 返回是否真的清掉了一格：只读 / 被阻塞 / 空格位都返回 false，
-  /// 供 UI 判断要不要给删除反馈。
-  @override
-  bool removeEventFromSlot(int index, {DateTime? date}) =>
-      _edit.removeEventFromSlot(index, date: date);
 
 
   // --- Google 日历下拉 ---

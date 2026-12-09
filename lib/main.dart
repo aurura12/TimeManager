@@ -96,7 +96,7 @@ List<TimeBlockReminderDay>? _timeBlockReminderDays(TimeProvider provider) {
       TimeBlockReminderDay(
         date: today.add(Duration(days: offset)),
         slots: provider.getSlotsForDate(
-              provider.dateKeyFor(today.add(Duration(days: offset))),
+              provider.scheduleActions.dateKeyFor(today.add(Duration(days: offset))),
             ) ??
             const [],
       ),
@@ -734,7 +734,7 @@ class _TimeProviderScopeState extends State<_TimeProviderScope> {
         ListenableProvider<StatisticsQuery>.value(value: _provider),
         ListenableProvider<EventHistoryQuery>.value(value: _provider),
         ListenableProvider<ShellStatusView>.value(value: _provider),
-        InheritedProvider<ScheduleActions>.value(value: _provider),
+        InheritedProvider<ScheduleActions>.value(value: _provider.scheduleActions),
         InheritedProvider<CategoryActions>.value(value: _provider.categoryActions),
         InheritedProvider<TemplateActions>.value(value: _provider.templateActions),
         InheritedProvider<TargetActions>.value(value: _provider.targetActions),

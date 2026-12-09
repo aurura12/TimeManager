@@ -86,16 +86,16 @@ void main() {
       subCategories: const [],
     );
 
-    provider.assignCategoryToSlots(const {100}, category, date: dateA);
-    provider.assignCategoryToSlots(const {110}, category, date: dateB);
+    provider.scheduleActions.assignCategoryToSlots(const {100}, category, date: dateA);
+    provider.scheduleActions.assignCategoryToSlots(const {110}, category, date: dateB);
 
     // 删除 A 日的块：即时生效。
-    expect(provider.removeEventFromSlot(100, date: dateA), isTrue);
+    expect(provider.scheduleActions.removeEventFromSlot(100, date: dateA), isTrue);
     expect(provider.slotsForDate(dateA)[100].recorded, isFalse);
     expect(provider.slotsForDate(dateB)[110].recorded, isTrue);
 
     // 提示条撤销：按 A 日定位。
-    expect(provider.undoLastChangeOnDate(provider.dateKeyFor(dateA)), isTrue);
+    expect(provider.scheduleActions.undoLastChangeOnDate(provider.scheduleActions.dateKeyFor(dateA)), isTrue);
     expect(provider.slotsForDate(dateA)[100].recorded, isTrue);
     expect(provider.slotsForDate(dateA)[100].label, '工作');
     // B 日编辑不受影响。
@@ -106,7 +106,7 @@ void main() {
     final provider = await _createProvider();
     addTearDown(provider.dispose);
 
-    expect(provider.undoLastChangeOnDate('2026-01-01'), isFalse);
+    expect(provider.scheduleActions.undoLastChangeOnDate('2026-01-01'), isFalse);
   });
 
   test('删除后又有新编辑时按日期撤销被判失效，不会撤掉新编辑', () async {
@@ -114,7 +114,7 @@ void main() {
     addTearDown(provider.dispose);
 
     final date = provider.currentDate;
-    final dateKey = provider.dateKeyFor(date);
+    final dateKey = provider.scheduleActions.dateKeyFor(date);
     final category = Category(
       id: 'work',
       name: '工作',
@@ -122,15 +122,15 @@ void main() {
       subCategories: const [],
     );
 
-    provider.assignCategoryToSlots(const {100}, category, date: date);
-    expect(provider.removeEventFromSlot(100, date: date), isTrue);
-    final versionAfterDelete = provider.editVersionOn(dateKey);
+    provider.scheduleActions.assignCategoryToSlots(const {100}, category, date: date);
+    expect(provider.scheduleActions.removeEventFromSlot(100, date: date), isTrue);
+    final versionAfterDelete = provider.scheduleActions.editVersionOn(dateKey);
 
     // 6 秒窗口内用户又刷了一格：栈顶已换成那次新编辑。
-    provider.assignCategoryToSlots(const {102}, category, date: date);
+    provider.scheduleActions.assignCategoryToSlots(const {102}, category, date: date);
 
     expect(
-      provider.undoLastChangeOnDate(dateKey, expectedVersion: versionAfterDelete),
+      provider.scheduleActions.undoLastChangeOnDate(dateKey, expectedVersion: versionAfterDelete),
       isFalse,
     );
     // 两次编辑都还在，没有任何一次被误撤。
@@ -139,8 +139,8 @@ void main() {
 
     // 用当前版本撤销，撤的是最后一次编辑（刷的那格），符合「撤销最近一次」。
     expect(
-      provider.undoLastChangeOnDate(dateKey,
-          expectedVersion: provider.editVersionOn(dateKey)),
+      provider.scheduleActions.undoLastChangeOnDate(dateKey,
+          expectedVersion: provider.scheduleActions.editVersionOn(dateKey)),
       isTrue,
     );
     expect(provider.slotsForDate(date)[102].recorded, isFalse);
@@ -159,11 +159,11 @@ void main() {
     );
 
     // 记录 + 删除各入栈一次：两次撤销把栈耗尽，第三次返回 false。
-    provider.assignCategoryToSlots(const {100}, category, date: dateA);
-    expect(provider.removeEventFromSlot(100, date: dateA), isTrue);
-    expect(provider.undoLastChangeOnDate(provider.dateKeyFor(dateA)), isTrue);
-    expect(provider.undoLastChangeOnDate(provider.dateKeyFor(dateA)), isTrue);
-    expect(provider.undoLastChangeOnDate(provider.dateKeyFor(dateA)), isFalse);
+    provider.scheduleActions.assignCategoryToSlots(const {100}, category, date: dateA);
+    expect(provider.scheduleActions.removeEventFromSlot(100, date: dateA), isTrue);
+    expect(provider.scheduleActions.undoLastChangeOnDate(provider.scheduleActions.dateKeyFor(dateA)), isTrue);
+    expect(provider.scheduleActions.undoLastChangeOnDate(provider.scheduleActions.dateKeyFor(dateA)), isTrue);
+    expect(provider.scheduleActions.undoLastChangeOnDate(provider.scheduleActions.dateKeyFor(dateA)), isFalse);
   });
 
   test('模板删除后可撤销恢复，同 id 已存在时拒绝恢复', () async {
@@ -176,7 +176,7 @@ void main() {
       color: Colors.blue,
       subCategories: const [],
     );
-    provider.assignCategoryToSlots(const {100, 101}, category);
+    provider.scheduleActions.assignCategoryToSlots(const {100, 101}, category);
     expect(provider.templateActions.saveTemplateFromCurrentDay('晨间例程'), isTrue);
     final template = provider.templates.single;
     expect(template.name, '晨间例程');
@@ -331,7 +331,7 @@ void main() {
     provider.targetActions.addTarget(target);
 
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       const {0},
       Category(id: categoryId, name: '开会', color: Colors.blue),
       subLabel: '开会',

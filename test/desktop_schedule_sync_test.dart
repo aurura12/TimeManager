@@ -133,7 +133,7 @@ void main() {
     addTearDown(subscription.cancel);
 
     final targetDate = provider.currentDate.subtract(const Duration(days: 1));
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '测试', color: Colors.blue),
       date: targetDate,
@@ -148,14 +148,14 @@ void main() {
     addTearDown(provider.dispose);
 
     final targetDate = provider.currentDate.subtract(const Duration(days: 1));
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       {0},
       Category(name: '测试', color: Colors.blue),
       date: targetDate,
     );
     expect(provider.slotsForDate(targetDate)[0].recorded, isTrue);
 
-    provider.undo();
+    provider.scheduleActions.undo();
 
     expect(provider.slotsForDate(targetDate)[0].recorded, isFalse);
   });
@@ -209,8 +209,8 @@ void main() {
     final previousDate = provider.currentDate.subtract(const Duration(days: 1));
     final nextDate = provider.currentDate.add(const Duration(days: 1));
     final category = Category(name: '测试', color: Colors.blue);
-    provider.assignCategoryToSlots({0}, category, date: previousDate);
-    provider.assignCategoryToSlots({1}, category, date: nextDate);
+    provider.scheduleActions.assignCategoryToSlots({0}, category, date: previousDate);
+    provider.scheduleActions.assignCategoryToSlots({1}, category, date: nextDate);
     await Future<void>.delayed(const Duration(milliseconds: 20));
 
     expect(messages.where((message) => message == '请先选择身份').length, 2);
@@ -224,16 +224,16 @@ void main() {
     final date = provider.currentDate;
     final category = Category(name: '测试', color: Colors.blue);
 
-    provider.assignCategoryToSlots({3}, category);
+    provider.scheduleActions.assignCategoryToSlots({3}, category);
     expect(provider.slotsForDate(date)[3].recorded, isTrue);
     expect(provider.slotsForDate(date)[3].deletedAt, isNull);
 
-    provider.removeEventFromSlot(3);
+    provider.scheduleActions.removeEventFromSlot(3);
     expect(provider.slotsForDate(date)[3].recorded, isFalse);
     expect(provider.slotsForDate(date)[3].deletedAt, isNotNull);
 
     // 重新记录会清除墓碑
-    provider.assignCategoryToSlots({3}, category);
+    provider.scheduleActions.assignCategoryToSlots({3}, category);
     expect(provider.slotsForDate(date)[3].recorded, isTrue);
     expect(provider.slotsForDate(date)[3].deletedAt, isNull);
   });
@@ -270,7 +270,7 @@ void main() {
     provider.addListener(deletionListener);
     addTearDown(() => provider.removeListener(deletionListener));
 
-    provider.removeEventFromSlot(6);
+    provider.scheduleActions.removeEventFromSlot(6);
 
     final deletedSlot = provider.slotsForDate(now)[6];
     expect(deletedSlot.recorded, isFalse);

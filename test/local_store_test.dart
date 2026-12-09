@@ -141,7 +141,7 @@ void main() {
     }
     expect(provider.isInitialLoadFinished, isTrue);
 
-    provider.assignCategoryToSlots(
+    provider.scheduleActions.assignCategoryToSlots(
       const {10},
       Category(id: 'work', name: '工作', color: Colors.blue),
     );

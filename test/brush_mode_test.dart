@@ -265,7 +265,7 @@ void main() {
   testWidgets('子事件改名先校验并保留草稿，只有保存事件才更新历史', (tester) async {
     final provider = await _pumpHome(tester, size: const Size(1600, 900));
     final study = _category(provider, '学习');
-    provider.assignCategoryToSlots({0}, study, subLabel: '阅读');
+    provider.scheduleActions.assignCategoryToSlots({0}, study, subLabel: '阅读');
 
     Future<void> openEditor() async {
       final mouse = await tester.startGesture(
@@ -586,7 +586,7 @@ void main() {
       expect(_labelAt(provider, index), '学习');
     }
 
-    provider.undo();
+    provider.scheduleActions.undo();
     await tester.pump();
 
     for (final index in [54, 55, 60]) {
@@ -700,7 +700,7 @@ void main() {
     await _selectCell(tester, _visiblePoint(geometry, 54));
 
     // 与 MainScreen 回前台时一致，由 Provider 先推进日期。
-    expect(provider.advanceToTodayIfNeeded(now: newDay), isTrue);
+    expect(provider.scheduleActions.advanceToTodayIfNeeded(now: newDay), isTrue);
     await tester.pump();
     await _tapCategory(tester, '学习');
 
@@ -717,7 +717,7 @@ void main() {
 
     final oldDay = provider.currentDate;
     expect(
-      provider.advanceToTodayIfNeeded(
+      provider.scheduleActions.advanceToTodayIfNeeded(
         now: DateTime(oldDay.year, oldDay.month, oldDay.day + 1),
       ),
       isTrue,
