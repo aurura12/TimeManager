@@ -159,7 +159,7 @@ void main() {
     addTearDown(provider.dispose);
 
     expect(provider.hasSelectedScheduleUser, isFalse);
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     await waitUntil(() => provider.targets.isNotEmpty);
 
     expect(provider.targets.single.name, '恢复目标');

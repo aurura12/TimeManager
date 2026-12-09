@@ -104,7 +104,7 @@ Future<TimeProvider> _createProvider({
   while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
-  await provider.setScheduleUser(DiaryKind.g);
+  await provider.identityActions.setScheduleUser(DiaryKind.g);
   await Future<void>.delayed(const Duration(milliseconds: 100));
   return provider;
 }
@@ -322,7 +322,7 @@ void main() {
       final provider = await _createProvider(state: state);
       addTearDown(provider.dispose);
 
-      await provider.setScheduleUser(DiaryKind.j);
+      await provider.identityActions.setScheduleUser(DiaryKind.j);
       // 身份切换完成后仍会异步刷新身份范围数据，等待这次刷新完成。
       await _waitUntil(() => !provider.hasScheduleSyncInFlight);
       expect(provider.scheduleUser, DiaryKind.j);
@@ -343,7 +343,7 @@ void main() {
       final provider = await _createProvider(state: state);
       addTearDown(provider.dispose);
 
-      await provider.setScheduleUser(DiaryKind.j);
+      await provider.identityActions.setScheduleUser(DiaryKind.j);
       state.remoteContents['j/2026-09-06'] =
           '{"updated_at":2000,"slots":[{"i":60,"l":"晶晶日程","ts":3000}]}';
 

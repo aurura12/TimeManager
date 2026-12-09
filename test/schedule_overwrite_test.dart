@@ -184,7 +184,7 @@ Future<TimeProvider> _createProvider({
   while (!provider.isInitialLoadFinished && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
-  await provider.setScheduleUser(DiaryKind.g);
+  await provider.identityActions.setScheduleUser(DiaryKind.g);
   await Future<void>.delayed(const Duration(milliseconds: 200));
   return provider;
 }
@@ -741,7 +741,7 @@ void main() {
         },
       }),
     );
-    final selectUser = provider.setScheduleUser(DiaryKind.j);
+    final selectUser = provider.identityActions.setScheduleUser(DiaryKind.j);
 
     // These calls all happen before the constructor's first async load turn.
     // Temporary render slots must not create a persisted day or allow edits.
@@ -823,7 +823,7 @@ void main() {
         },
       }),
     );
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     await provider.onAppBackgrounded();
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
@@ -946,7 +946,7 @@ void main() {
 
     // Selecting the identity synchronously opens the public pull entry before
     // _init() reaches the corrupt journal failure.
-    final selectUser = provider.setScheduleUser(DiaryKind.g);
+    final selectUser = provider.identityActions.setScheduleUser(DiaryKind.g);
     final pull = provider.pullScheduleFromGitee(
       date: DateTime(2026, 9, 6),
     );
@@ -987,7 +987,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    final selectUser = provider.setScheduleUser(DiaryKind.g);
+    final selectUser = provider.identityActions.setScheduleUser(DiaryKind.g);
     final sync = provider.syncScheduleToGitee(
       dateKey: '2026-09-06',
     );
@@ -1025,7 +1025,7 @@ void main() {
     );
     addTearDown(provider.dispose);
 
-    final selectUser = provider.setScheduleUser(DiaryKind.g);
+    final selectUser = provider.identityActions.setScheduleUser(DiaryKind.g);
     final sync = provider.synchronizeAllPendingCalendars();
     await sync;
     final deadline = DateTime.now().add(const Duration(seconds: 5));
@@ -1152,7 +1152,7 @@ void main() {
     while (!provider.isInitialLoadFinished) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    await provider.setScheduleUser(DiaryKind.g);
+    await provider.identityActions.setScheduleUser(DiaryKind.g);
     await Future<void>.delayed(const Duration(milliseconds: 50));
     addTearDown(provider.dispose);
     gateEnabled = true;
@@ -1326,7 +1326,7 @@ void main() {
     await provider.onAppBackgrounded();
     await provider.syncScheduleToGitee(dateKey: '2026-09-06');
     await provider.pullGoogleCalendarForDate(DateTime(2026, 9, 6));
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(provider.getSlotsForDate('2026-09-06')![0].label, '本地重叠');
     expect(provider.scheduleUser, DiaryKind.g);
     expect(giteeUploads, 0);
@@ -1422,7 +1422,7 @@ void main() {
     await provider.pullGoogleCalendarForDate(DateTime(2026, 9, 6));
     await provider.synchronizeCalendar(delay: false);
     await provider.synchronizeAllPendingCalendars();
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
 
     expect(provider.scheduleUser, DiaryKind.g);
@@ -1503,7 +1503,7 @@ void main() {
 
     final overwrite = provider.overwriteAllSchedulesFromGitee();
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    final attemptedIdentity = provider.setScheduleUser(DiaryKind.j);
+    final attemptedIdentity = provider.identityActions.setScheduleUser(DiaryKind.j);
     await attemptedIdentity;
     expect(provider.scheduleUser, DiaryKind.g);
     gate.complete();
@@ -1574,7 +1574,7 @@ void main() {
       SharedPreferencesStorePlatform.instance = originalStore;
     });
     blockManualWrite = true;
-    final setter = provider.setScheduleUser(DiaryKind.j);
+    final setter = provider.identityActions.setScheduleUser(DiaryKind.j);
     await manualWriteStarted.future;
 
     final overwrite = provider.overwriteAllSchedulesFromGitee();
@@ -1654,7 +1654,7 @@ void main() {
     }
     expect(provider.hasSelectedScheduleUser, isFalse);
 
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
 
     expect(provider.scheduleUser, DiaryKind.g);
     expect(provider.hasSelectedScheduleUser, isFalse);
@@ -1734,7 +1734,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final beforeSlots = prefs.getString('daily_slots');
 
-    await provider.setScheduleUser(DiaryKind.g);
+    await provider.identityActions.setScheduleUser(DiaryKind.g);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     await provider.syncScheduleToGitee(dateKey: '2026-09-06');
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
@@ -1942,7 +1942,7 @@ void main() {
     overwriteStarted = true;
     final overwrite = provider.overwriteAllSchedulesFromGitee();
     await saveStarted.future;
-    final attemptedIdentity = provider.setScheduleUser(DiaryKind.j);
+    final attemptedIdentity = provider.identityActions.setScheduleUser(DiaryKind.j);
     await attemptedIdentity;
     final prefs = await SharedPreferences.getInstance();
     expect(provider.scheduleUser, DiaryKind.g);
@@ -1967,7 +1967,7 @@ void main() {
     provider.addListener(() {
       if (attemptedIdentity) return;
       attemptedIdentity = true;
-      unawaited(provider.setScheduleUser(DiaryKind.j));
+      unawaited(provider.identityActions.setScheduleUser(DiaryKind.j));
     });
 
     expect(await provider.overwriteAllSchedulesFromGitee(), isTrue);
@@ -1992,7 +1992,7 @@ void main() {
       scheduleSnapshotWriteObserver: (key) {
         if (key == 'daily_slots' && !switchedIdentity) {
           switchedIdentity = true;
-          unawaited(provider.setScheduleUser(DiaryKind.j));
+          unawaited(provider.identityActions.setScheduleUser(DiaryKind.j));
         }
       },
     );
@@ -2029,7 +2029,7 @@ void main() {
       scheduleSnapshotJournalPhaseObserver: (phase) {
         if (phase == 'before_remove' && !changedIdentity) {
           changedIdentity = true;
-          unawaited(provider.setScheduleUser(DiaryKind.j));
+          unawaited(provider.identityActions.setScheduleUser(DiaryKind.j));
         }
       },
     );
@@ -2181,7 +2181,7 @@ void main() {
 
     final overwrite = provider.overwriteAllSchedulesFromGitee();
     await removeStarted.future;
-    final attemptedIdentity = provider.setScheduleUser(DiaryKind.j);
+    final attemptedIdentity = provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(provider.scheduleUser, DiaryKind.g);
     releaseRemove.complete();
     await attemptedIdentity;
@@ -2199,7 +2199,7 @@ void main() {
     // snapshot was being cleaned up.  It becomes retryable after the
     // transaction has finished.
     expect(prefs.getString('schedule_user_kind'), 'g');
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(provider.scheduleUser, DiaryKind.j);
     expect(prefs.getString('schedule_user_kind'), 'j');
 
@@ -2349,7 +2349,7 @@ void main() {
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
           InheritedProvider<SyncActions>.value(value: provider),
-          InheritedProvider<IdentityActions>.value(value: provider),
+          InheritedProvider<IdentityActions>.value(value: provider.identityActions),
           InheritedProvider<BackupActions>.value(value: provider.backupActions),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
 
@@ -2412,7 +2412,7 @@ void main() {
           InheritedProvider<TemplateActions>.value(value: provider.templateActions),
           InheritedProvider<TargetActions>.value(value: provider.targetActions),
           InheritedProvider<SyncActions>.value(value: provider),
-          InheritedProvider<IdentityActions>.value(value: provider),
+          InheritedProvider<IdentityActions>.value(value: provider.identityActions),
           InheritedProvider<BackupActions>.value(value: provider.backupActions),
           Provider<TimeProviderSearchSource>.value(value: TimeProviderSearchSource(provider)),
 
@@ -2656,7 +2656,7 @@ void main() {
     expect(provider.remoteViewCacheEntryCount, greaterThan(0));
     await provider.toggleRemoteScheduleView();
 
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(provider.remoteViewCacheEntryCount, 0);
   });
 }

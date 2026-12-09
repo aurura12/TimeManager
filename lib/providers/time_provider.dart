@@ -350,8 +350,7 @@ class TimeProvider
         EventHistoryQuery,
         ShellStatusView,
         ScheduleActions,
-        SyncActions,
-        IdentityActions {
+        SyncActions {
   /// Upper bounds for user-selected backup files and decoded collections.
   /// They are deliberately generous compared with normal exports while
   /// preventing malformed input from consuming unbounded memory/CPU.
@@ -663,8 +662,8 @@ class TimeProvider
   /// keeps its established global preference names for backwards compatibility.
   String _identityDataKey(String baseKey) => _identity.identityDataKey(baseKey);
 
-  @override
-  Future<void> setScheduleUser(DiaryKind kind) => _identity.setScheduleUser(kind);
+  /// 身份写入面已由 [ScheduleIdentityCoordinator] 直接实现契约。
+  IdentityActions get identityActions => _identity;
 
   @override
   Future<void> onAppBackgrounded() => _syncCoordinator.lifecycle.onAppBackgrounded();

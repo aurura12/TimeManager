@@ -158,7 +158,7 @@ Future<_HomeHarness> _pumpHome(
         InheritedProvider<TemplateActions>.value(value: provider.templateActions),
         InheritedProvider<TargetActions>.value(value: provider.targetActions),
         InheritedProvider<SyncActions>.value(value: provider),
-        InheritedProvider<IdentityActions>.value(value: provider),
+        InheritedProvider<IdentityActions>.value(value: provider.identityActions),
         InheritedProvider<BackupActions>.value(value: provider.backupActions),
         Provider<TimeProviderSearchSource>.value(
           value: TimeProviderSearchSource(provider),

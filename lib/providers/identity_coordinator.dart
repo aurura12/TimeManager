@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../contracts/identity_actions.dart';
 import '../models/app_identity.dart';
 import '../models/diary_kind.dart';
 import '../models/google_calendar_user.dart';
@@ -95,7 +96,7 @@ class ScheduleIdentityEffects {
 ///
 /// 只维护身份数据与切换时序；同步队列、落盘、定时器、远程视图等跨关注点动作
 /// 全部经 [ScheduleIdentityEffects] 请求宿主完成。
-class ScheduleIdentityCoordinator {
+class ScheduleIdentityCoordinator implements IdentityActions {
   ScheduleIdentityCoordinator({
     required this.effects,
     this.identityModePlatformOverride,
@@ -177,6 +178,7 @@ class ScheduleIdentityCoordinator {
         !effects.overwriteJournalCleanupPending();
   }
 
+  @override
   Future<void> setScheduleUser(DiaryKind kind) async {
     if (usesMobileFlow) {
       await setMobileManualIdentity(kind);

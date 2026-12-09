@@ -215,7 +215,7 @@ void main() {
         closeTo(1 / 6, 1e-9));
     provider.getStatistics(date, date);
     provider.getEventOccurrenceCounts(date, date);
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(provider.getDailyStatistics(date, date).single.hours,
         closeTo(1 / 3, 1e-9));
     expect(provider.getStatistics(date, date).keys, ['晶晶记录']);

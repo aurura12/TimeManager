@@ -415,7 +415,7 @@ void main() {
     addTearDown(provider.dispose);
 
     await _waitUntil(() => provider.hasScheduleAutoRefreshTimer);
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     await _waitUntil(() => provider.hasScheduleAutoRefreshTimer);
     expect(
       provider.hasScheduleAutoRefreshTimer,
@@ -944,7 +944,7 @@ void main() {
     expect(provider.pendingGiteeSyncDates, contains('2026-09-06'));
 
     // 切到 j 身份
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     state.failPush = false;
     state.clearCounters();
 
@@ -1025,7 +1025,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
     // 切到 j，并在 j 身份下改 09-05（同样推送失败）
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     state.setRemote(
       'j',
       '2026-09-05',
@@ -1087,7 +1087,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
     // 切到 j，再改同一天，同样推送失败
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     provider.toggleSlot(60);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(provider.pendingGiteeSyncDates, contains('2026-09-06'));
@@ -1107,7 +1107,7 @@ void main() {
     );
 
     // 切回 g：这一天仍然要能自动补推
-    await provider.setScheduleUser(DiaryKind.g);
+    await provider.identityActions.setScheduleUser(DiaryKind.g);
     state.clearCounters();
     await provider.refreshSchedulesFromRemoteInBackground();
     await _waitUntil(() => state.pushRequests.contains('g/2026-09-06'));

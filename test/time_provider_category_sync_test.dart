@@ -238,7 +238,7 @@ void main() {
     final provider = await _createProvider(state);
     addTearDown(provider.dispose);
 
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     await _waitUntil(() => state.pullRequests.length >= 2);
 
     expect(state.pullRequests, ['g', 'j']);

@@ -258,7 +258,7 @@ void main() {
     provider.assignCategoryToSlots({49}, _focus);
     provider.undo();
     expect(provider.canRedo, isTrue);
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     expect(provider.canUndo, isFalse);
     expect(provider.canRedo, isFalse);
     provider.redo();
@@ -395,7 +395,7 @@ void main() {
       localSaveDebounce: const Duration(hours: 1),
     );
     provider.assignCategoryToSlots({49}, _focus, subLabel: '乖乖新编辑');
-    await provider.setScheduleUser(DiaryKind.j);
+    await provider.identityActions.setScheduleUser(DiaryKind.j);
     final prefs = await SharedPreferences.getInstance();
     final oldRoot = jsonDecode(prefs.getString('identity_g_daily_slots')!);
     final newRoot = jsonDecode(prefs.getString('identity_j_daily_slots')!);
@@ -422,7 +422,7 @@ void main() {
     final gate = Completer<void>();
     store.slotWriteGate = gate;
     provider.assignCategoryToSlots({49}, _focus, subLabel: '切身份前编辑');
-    final setter = provider.setScheduleUser(DiaryKind.j);
+    final setter = provider.identityActions.setScheduleUser(DiaryKind.j);
     await _waitUntil(() => store.slotWrites.isNotEmpty);
     expect(await provider.overwriteAllSchedulesFromGitee(), isFalse);
     expect(provider.lastScheduleOverwriteFailure, contains('身份切换进行中'));

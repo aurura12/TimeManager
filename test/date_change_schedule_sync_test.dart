@@ -122,7 +122,7 @@ void main() {
     final state = _RemoteState();
     final provider = await _createProvider(state, mobile: false);
     addTearDown(provider.dispose);
-    await provider.setScheduleUser(DiaryKind.g);
+    await provider.identityActions.setScheduleUser(DiaryKind.g);
 
     state.pullRequests.clear();
     state.remoteContents['g/2026-09-06'] =
@@ -147,7 +147,7 @@ void main() {
     final state = _RemoteState();
     final provider = await _createProvider(state, mobile: true);
     addTearDown(provider.dispose);
-    await provider.setScheduleUser(DiaryKind.g);
+    await provider.identityActions.setScheduleUser(DiaryKind.g);
 
     final now = DateTime.now();
     final tomorrow = DateTime(now.year, now.month, now.day + 1, 8, 30);
@@ -175,7 +175,7 @@ void main() {
     final state = _RemoteState();
     final provider = await _createProvider(state, mobile: true);
     addTearDown(provider.dispose);
-    await provider.setScheduleUser(DiaryKind.g);
+    await provider.identityActions.setScheduleUser(DiaryKind.g);
 
     final now = DateTime.now();
     final yesterday = DateTime(now.year, now.month, now.day - 1);
