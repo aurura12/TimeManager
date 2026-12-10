@@ -14,6 +14,7 @@ import '../contracts/statistics_query.dart';
 import '../contracts/sync_actions.dart';
 import '../contracts/sync_status_view.dart';
 import '../contracts/target_actions.dart';
+import '../contracts/target_stats_query.dart';
 import '../contracts/template_actions.dart';
 import '../models/time_block_reminder.dart';
 import '../providers/adapters/sync_center_provider_adapter.dart';
@@ -98,6 +99,7 @@ class _TimeProviderScopeState extends State<TimeProviderScope> {
         ListenableProvider<SyncStatusView>.value(value: _provider.syncStatus),
         ListenableProvider<SettingsStatusView>.value(value: _provider.settingsStatus),
         ListenableProvider<StatisticsQuery>.value(value: _provider.statistics),
+        ListenableProvider<TargetStatsQuery>.value(value: _provider.targetStats),
         ListenableProvider<EventHistoryQuery>.value(value: _provider.eventHistory),
         ListenableProvider<ShellStatusView>.value(value: _provider.shellStatus),
         InheritedProvider<ScheduleActions>.value(value: _provider.scheduleActions),
