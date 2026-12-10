@@ -101,7 +101,24 @@ const List<_ContractCheck> _contractChecks = <_ContractCheck>[
   ('SyncCenterController', _readSyncCenterController),
 ];
 
-// 可空类型必须按注册时的泛型读取，否则精确类型匹配会找不到 Provider。
+/// 页面里用可空泛型读取的类型。
+///
+/// Provider 把作用域类型归一化成 `T?`，所以 `read<T>` 与 `read<T?>` 都能命中；
+/// 这里逐个断言可空读取确实拿得到实例，避免页面静默走「没有这个能力」的分支。
+typedef _OptionalCheck = (String, Object? Function(BuildContext context));
+
+final List<_OptionalCheck> _optionalReadChecks = <_OptionalCheck>[
+  ('DesktopLayoutProvider?', (c) => c.read<DesktopLayoutProvider?>()),
+  ('DesktopShortcutProvider?', (c) => c.read<DesktopShortcutProvider?>()),
+  ('SyncStatusCoordinator?', (c) => c.read<SyncStatusCoordinator?>()),
+  ('SyncCenterController?', (c) => c.read<SyncCenterController?>()),
+  ('WakeUpProvider?', (c) => c.read<WakeUpProvider?>()),
+  ('MenuBarProvider?', (c) => c.read<MenuBarProvider?>()),
+  ('HapticsProvider?', (c) => c.read<HapticsProvider?>()),
+  ('EventLabelStyleProvider?', (c) => c.read<EventLabelStyleProvider?>()),
+  ('NowMarkerProvider?', (c) => c.read<NowMarkerProvider?>()),
+  ('OnThisDayPopupProvider?', (c) => c.read<OnThisDayPopupProvider?>()),
+];
 void _readLogSink(BuildContext c) => c.read<LogSink>();
 void _readAppLogQuery(BuildContext c) => c.read<AppLogQuery>();
 void _readAppIdentityQuery(BuildContext c) => c.read<AppIdentityQuery>();
@@ -187,6 +204,13 @@ void main() {
               for (final check in _contractChecks) {
                 try {
                   check.$2(context);
+                } catch (_) {
+                  missing.add(check.$1);
+                }
+              }
+              for (final check in _optionalReadChecks) {
+                try {
+                  if (check.$2(context) == null) missing.add(check.$1);
                 } catch (_) {
                   missing.add(check.$1);
                 }
