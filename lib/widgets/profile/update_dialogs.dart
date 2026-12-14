@@ -33,18 +33,19 @@ void showUpdateDownloadFailedDialog(
           : '下载失败，你可以先打开发布页手动下载，或稍后重试。');
   showDialog<void>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (dialogContext) => AlertDialog(
       title: const Text('下载失败'),
       content: Text(displayMessage),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.pop(dialogContext),
           child: const Text('取消'),
         ),
         FilledButton(
           onPressed: () async {
-            Navigator.pop(context);
+            Navigator.pop(dialogContext);
             final opened = await openReleasePage();
+            // 弹窗已关闭，只能由外层页面 context 决定是否还能提示。
             if (!opened && context.mounted) {
               showAppSnackBar(context, '无法打开发布页，请稍后重试');
             }
