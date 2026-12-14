@@ -79,12 +79,19 @@ abstract final class TargetValidation {
   }
 
   /// 周期字符串；空值/缺起止日期时报错，带天数的周期校验天数为正。
+  ///
+  /// 「每n天」「n天内」是表单未填天数时的占位形态，不能当作有效周期；
+  /// 「起止日期」同理，是下拉选项名而不是真正的日期区间。
   static String? validatePeriod(String period) {
     final text = period.trim();
-    if (text.isEmpty) return '请选择起止日期';
+    if (text.isEmpty || text == '起止日期') return '请选择起止日期';
 
-    final days = _periodDays(text);
-    if (days != null && days <= 0) return '请输入正整数天数';
+    final dayMatch = RegExp(r'^每(.+)天$').firstMatch(text) ??
+        RegExp(r'^(.*)天内$').firstMatch(text);
+    if (dayMatch != null) {
+      final days = int.tryParse(dayMatch.group(1)!.trim());
+      if (days == null || days <= 0) return '请输入正整数天数';
+    }
 
     if (text.contains('~')) {
       final parts = text.split('~');
@@ -136,13 +143,5 @@ abstract final class TargetValidation {
 
   static bool _isPositiveInteger(int? value) {
     return value != null && value > 0;
-  }
-
-  static int? _periodDays(String period) {
-    final every = RegExp(r'^每(\d+)天$').firstMatch(period);
-    final within = RegExp(r'^(\d+)天内$').firstMatch(period);
-    final match = every ?? within;
-    if (match == null) return null;
-    return int.tryParse(match.group(1)!);
   }
 }

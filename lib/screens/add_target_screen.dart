@@ -162,33 +162,33 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
     });
   }
 
-  String? _validationMessage() {
-    if (_eventName.trim().isEmpty) return '请选择关联事件';
-    if (_selectedType == TargetType.duration) {
-      final message = TargetValidation.validateDurationInput(_durationValue);
-      if (message != null) return message;
-    } else if (_selectedType == TargetType.frequency) {
-      final message = TargetValidation.validateFrequencyInput(_frequencyCount);
-      if (message != null) return message;
-    } else {
-      final timeMessage =
-          TargetValidation.validateTimePointTarget(_targetTime);
-      if (timeMessage != null) return timeMessage;
-      final rangeMessage =
-          TargetValidation.validateTimeRange(_startTime, _endTime);
-      if (rangeMessage != null) return rangeMessage;
-    }
-    if (_selectedType != TargetType.timePoint &&
-        (_periodMode == '每n天' || _periodMode == 'n天内')) {
-      return TargetValidation.validatePeriodDaysInput(_periodDaysValue);
-    }
-    if (_selectedType != TargetType.timePoint &&
-        _periodMode == '起止日期' &&
-        !_selectedPeriod.contains('~')) {
-      return '请选择起止日期';
-    }
-    return null;
+  /// 用当前表单字段拼一份目标草稿；校验与保存共用，避免两套字段解读。
+  Target _buildTarget({required String id, required String categoryId}) {
+    return Target(
+      id: id,
+      name: _eventName,
+      categoryId: categoryId,
+      type: _selectedType,
+      color: _selectedColor,
+      period: _selectedPeriod,
+      compareType: _compareType,
+      durationHours: double.tryParse(_durationValue.trim()) ?? 0,
+      frequencyCount: int.tryParse(_frequencyCount.trim()) ?? 0,
+      targetTime: _targetTime.trim(),
+      startTime: _startTime.trim(),
+      endTime: _endTime.trim(),
+    );
   }
+
+  /// 天数为空时保留「每n天」「n天内」占位形态，交给 [TargetValidation] 判错。
+  ///
+  /// 直接替换空串会退化成合法的「每天」，让空天数悄悄通过校验。
+  String _composeDayPeriod(String mode, String rawDays) {
+    final days = rawDays.trim();
+    return days.isEmpty ? mode : mode.replaceAll('n', days);
+  }
+
+  String? _validationMessage(Target draft) => TargetValidation.validate(draft);
 
   // --- 辅助方法：显示输入弹窗 ---
   String? _validateNumberInput(String title, String value) {
@@ -369,7 +369,17 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
         !(_desktopFormKey.currentState?.validate() ?? false)) {
       return;
     }
-    final validation = _validationMessage();
+    final categoryActions = context.read<CategoryActions>();
+    final targetActions = context.read<TargetActions>();
+    final categoryId = _categoryId.isNotEmpty
+        ? _categoryId
+        : (categoryActions.resolveCategoryIdForLabel(_eventName) ?? '');
+
+    final draft = _buildTarget(
+      id: widget.target?.id ?? '',
+      categoryId: categoryId,
+    );
+    final validation = _validationMessage(draft);
     if (validation != null) {
       if (widget.asDialog) {
         setState(() => _saveError = validation);
@@ -384,24 +394,8 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
       _saveError = null;
     });
 
-    final categoryActions = context.read<CategoryActions>();
-    final targetActions = context.read<TargetActions>();
-    final categoryId = _categoryId.isNotEmpty
-        ? _categoryId
-        : (categoryActions.resolveCategoryIdForLabel(_eventName) ?? '');
-    final newTarget = Target(
+    final newTarget = draft.copyWith(
       id: widget.target?.id ?? TargetValidation.newId(DateTime.now()),
-      name: _eventName,
-      categoryId: categoryId,
-      type: _selectedType,
-      color: _selectedColor,
-      period: _selectedPeriod,
-      compareType: _compareType,
-      durationHours: double.tryParse(_durationValue.trim()) ?? 0,
-      frequencyCount: int.tryParse(_frequencyCount.trim()) ?? 0,
-      targetTime: _targetTime.trim(),
-      startTime: _startTime.trim(),
-      endTime: _endTime.trim(),
     );
 
     if (widget.target != null) {
@@ -690,7 +684,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
                       setState(() {
                         _periodMode = value;
                         _selectedPeriod = value.contains('n')
-                            ? value.replaceAll('n', _periodDaysValue)
+                            ? _composeDayPeriod(value, _periodDaysValue)
                             : value;
                       });
                     },
@@ -711,7 +705,8 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
                   TargetValidation.validatePeriodDaysInput(value),
               onChanged: (value) => setState(() {
                 _periodDaysValue = value.trim();
-                _selectedPeriod = _periodMode.replaceAll('n', _periodDaysValue);
+                _selectedPeriod =
+                    _composeDayPeriod(_periodMode, _periodDaysValue);
               }),
             ),
           ],
@@ -1114,9 +1109,9 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
                     if (p == "每n天" || p == "n天内") {
                       _showInputDialog("天数", _periodDaysValue, (v) {
                         setState(() {
-                          _selectedPeriod = p.replaceAll('n', v);
                           _periodMode = p;
                           _periodDaysValue = v;
+                          _selectedPeriod = _composeDayPeriod(p, v);
                         });
                       }, isNumber: true);
                     } else if (p == "起止日期") {

@@ -301,6 +301,32 @@ void main() {
     expect(provider.targetStats.targetById('duration')!.durationHours, 6);
   }, skip: !isDesktopPlatform);
 
+  testWidgets('桌面清空自定义天数后拒绝保存', (tester) async {
+    final provider = await _provider(tester);
+    await _pump(tester, provider);
+    await tester.tap(find.byTooltip('编辑目标').first);
+    await tester.pumpAndSettle();
+    await _select(tester, 'target_period', '每 N 天');
+    await tester.enterText(
+        find.byKey(const ValueKey('target_period_days')), '');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入正整数天数'), findsOneWidget);
+    expect(provider.targetStats.targetById('duration')!.period, '每周');
+  }, skip: !isDesktopPlatform);
+
+  testWidgets('桌面只选起止日期不选具体日期时拒绝保存', (tester) async {
+    final provider = await _provider(tester);
+    await _pump(tester, provider);
+    await tester.tap(find.byTooltip('编辑目标').first);
+    await tester.pumpAndSettle();
+    await _select(tester, 'target_period', '起止日期');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('请选择起止日期'), findsOneWidget);
+    expect(provider.targetStats.targetById('duration')!.period, '每周');
+  }, skip: !isDesktopPlatform);
+
   testWidgets('新建次数目标保留子事件关联并拒绝小数次数', (tester) async {
     final provider = await _provider(tester);
     await _pump(tester, provider);

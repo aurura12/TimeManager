@@ -83,6 +83,55 @@ void main() {
       expect(TargetValidation.validatePeriod('每9天'), isNull);
       expect(TargetValidation.validatePeriod('2026-01-01~2026-02-01'), isNull);
     });
+
+    test('未填天数或未选日期不能当作有效周期', () {
+      for (final period in const [
+        '起止日期',
+        '每n天',
+        'n天内',
+        '天内',
+        '每-1天',
+        '每0天',
+        '每1.5天',
+      ]) {
+        expect(
+          TargetValidation.validatePeriod(period),
+          period == '起止日期' ? '请选择起止日期' : '请输入正整数天数',
+          reason: period,
+        );
+      }
+    });
+
+    test('残缺的日期区间按未选择处理', () {
+      for (final period in const ['2026-01-01~', '~2026-01-01', 'a~b~c']) {
+        expect(
+          TargetValidation.validatePeriod(period),
+          '请选择起止日期',
+          reason: period,
+        );
+      }
+    });
+
+    test('表单里所有合法周期都通过', () {
+      for (final period in const [
+        '每天',
+        '每周',
+        '每月',
+        '每年',
+        '今天',
+        '本周',
+        '一周内',
+        '本月',
+        '一月内',
+        '今年',
+        '一年内',
+        '每9天',
+        '9天内',
+        '2026-01-01~2026-02-01',
+      ]) {
+        expect(TargetValidation.validatePeriod(period), isNull, reason: period);
+      }
+    });
   });
 
   group('聚合校验', () {
@@ -125,6 +174,34 @@ void main() {
           targetTime: '09:00',
           startTime: '08:00',
           endTime: '10:00',
+        )),
+        isNull,
+      );
+    });
+
+    test('周期错误排在事件名与类型字段之后', () {
+      expect(
+        TargetValidation.validate(_target(name: '  ', period: '每n天')),
+        '请选择关联事件',
+      );
+      expect(
+        TargetValidation.validate(_target(durationHours: 0, period: '每n天')),
+        '请输入大于 0 的时长',
+      );
+      expect(
+        TargetValidation.validate(_target(durationHours: 1, period: '每n天')),
+        '请输入正整数天数',
+      );
+    });
+
+    test('时间点目标忽略周期', () {
+      expect(
+        TargetValidation.validate(_target(
+          type: TargetType.timePoint,
+          targetTime: '09:00',
+          startTime: '08:00',
+          endTime: '10:00',
+          period: '起止日期',
         )),
         isNull,
       );
