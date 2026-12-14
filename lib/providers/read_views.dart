@@ -52,17 +52,18 @@ abstract class _ReadView extends ChangeNotifier {
 class ScheduleQueryView extends _ReadView implements ScheduleQuery {
   ScheduleQueryView(
     super.source, {
-    required this.edit,
+    required ScheduleEditController edit,
     required DateTime Function() currentDate,
     required int Function() slotsRevision,
     required List<Category> Function() categories,
     required String? Function() blockedReason,
-  })  : _currentDate = currentDate,
+  })  : _edit = edit,
+        _currentDate = currentDate,
         _slotsRevision = slotsRevision,
         _categories = categories,
         _blockedReason = blockedReason;
 
-  final ScheduleEditController edit;
+  final ScheduleEditController _edit;
   final DateTime Function() _currentDate;
   final int Function() _slotsRevision;
   final List<Category> Function() _categories;
@@ -75,23 +76,23 @@ class ScheduleQueryView extends _ReadView implements ScheduleQuery {
   DateTime get currentDate => _currentDate();
 
   @override
-  List<TimeSlot> get slots => edit.slots;
+  List<TimeSlot> get slots => _edit.slots;
 
   @override
-  List<TimeSlot> slotsForDate(DateTime date) => edit.slotsForDate(date);
+  List<TimeSlot> slotsForDate(DateTime date) => _edit.slotsForDate(date);
 
   @override
   List<Category> get categories => _categories();
 
   @override
-  bool get canUndo => edit.canUndo;
+  bool get canUndo => _edit.canUndo;
 
   @override
-  bool get canRedo => edit.canRedo;
+  bool get canRedo => _edit.canRedo;
 
   @override
   List<TimeSlot>? getSlotsForDate(String dateKey) =>
-      edit.getSlotsForDate(dateKey);
+      _edit.getSlotsForDate(dateKey);
 
   @override
   String? get scheduleEditBlockedReason => _blockedReason();
@@ -349,8 +350,7 @@ class TargetStatsQueryView extends _ReadView implements TargetStatsQuery {
       stats.getTargetPersistenceDays(target);
 
   @override
-  TargetActivityStats getTargetActivityStats(Target target,
-          {DateTime? now}) =>
+  TargetActivityStats getTargetActivityStats(Target target, {DateTime? now}) =>
       stats.getTargetActivityStats(target, now: now);
 }
 
