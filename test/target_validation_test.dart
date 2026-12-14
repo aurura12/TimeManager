@@ -192,5 +192,34 @@ void main() {
       expect(twice.map((t) => t.id), ['a', 'b']);
       expect(twice.first.durationHours, once.first.durationHours);
     });
+
+    test('合法目标归一化前后业务内容不变', () {
+      final targets = [
+        _target(
+          id: 'duration',
+          type: TargetType.duration,
+          durationHours: 2.5,
+          period: '每3天',
+        ),
+        _target(
+          id: 'frequency',
+          type: TargetType.frequency,
+          frequencyCount: 3,
+          period: '9天内',
+        ),
+        _target(
+          id: 'time-point',
+          type: TargetType.timePoint,
+          targetTime: '09:00',
+          startTime: '08:00',
+          endTime: '10:00',
+          period: '2026-01-01~2026-02-01',
+        ),
+      ];
+
+      for (final target in targets) {
+        expect(TargetValidation.normalize(target).toJson(), target.toJson());
+      }
+    });
   });
 }
