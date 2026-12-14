@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show ChangeNotifier, Listenable;
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, Listenable, VoidCallback;
 
 import '../contracts/category_sidebar_view.dart';
 import '../contracts/event_history_query.dart';
@@ -32,8 +33,18 @@ import 'identity_coordinator.dart';
 /// 视图不持有状态：数据全部来自各域控制器，通知仍由门面的广播转发，
 /// 这样页面依旧只订阅「一个契约 + 一份通知」，但实现不再是门面本身。
 abstract class _ReadView extends ChangeNotifier {
-  _ReadView(Listenable source) {
-    source.addListener(notifyListeners);
+  _ReadView(Listenable source) : _source = source {
+    _listener = notifyListeners;
+    _source.addListener(_listener);
+  }
+
+  final Listenable _source;
+  late final VoidCallback _listener;
+
+  @override
+  void dispose() {
+    _source.removeListener(_listener);
+    super.dispose();
   }
 }
 

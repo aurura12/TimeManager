@@ -954,6 +954,7 @@ class TimeProvider with ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _disposeReadViews();
     _identity.bumpGoogleSyncGeneration();
     _googleSync.cancelDebounce();
     _saveCoordinator.dispose();
@@ -969,6 +970,20 @@ class TimeProvider with ChangeNotifier {
     _target.dispose();
     _clearRemoteViewCache();
     super.dispose();
+  }
+
+  /// 读视图各自在构造时向本门面注册了监听，必须在这里成对解除。
+  ///
+  /// 视图本身不持有状态，释放只是摘掉监听；控制器仍由上面的流程负责。
+  void _disposeReadViews() {
+    _statisticsView.dispose();
+    _targetStatsView.dispose();
+    _eventHistoryView.dispose();
+    _scheduleQueryView.dispose();
+    _categorySidebarView.dispose();
+    _shellStatusView.dispose();
+    _syncStatusView.dispose();
+    _settingsStatusView.dispose();
   }
 
   @override
