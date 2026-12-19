@@ -441,7 +441,8 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
   void _brushStart(DateTime date, int index) {
-    if (!_isBrushMode) return;
+    // 三列各有自己的指针追踪，第二根手指也不能从相邻日期抢走这一笔。
+    if (!_isBrushMode || _isBrushPointerDown) return;
     _isBrushPointerDown = true;
     _brushStrokeDate = date;
     _brushStrokeIndices = <int>{index};
@@ -469,16 +470,16 @@ class HomeScreenState extends State<HomeScreen> {
 
   /// 松手一次性落数据：一次手势 = 一次 assignCategoryToSlots =
   /// 一条撤销记录 = 一次落盘/同步，不会按格子各存一次。
-  void _finishBrushStroke() {
-    if (!_isBrushPointerDown) return;
+  void _finishBrushStroke(DateTime source) {
+    final date = _brushStrokeDate;
+    if (date == null || !_isSameDay(date, source)) return;
 
     final indices = Set<int>.from(_brushStrokeIndices);
-    final date = _brushStrokeDate;
     final subLabel = _brushSubLabel;
 
     setState(_endBrushStroke);
 
-    if (indices.isEmpty || date == null) return;
+    if (indices.isEmpty) return;
     final provider = _ports;
     final category = _findBrushCategory(provider);
     if (category == null) return;
@@ -490,8 +491,9 @@ class HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _cancelBrushStroke() {
-    if (!_isBrushPointerDown) return;
+  void _cancelBrushStroke(DateTime source) {
+    final date = _brushStrokeDate;
+    if (date == null || !_isSameDay(date, source)) return;
     setState(_endBrushStroke);
   }
 
@@ -644,10 +646,10 @@ class HomeScreenState extends State<HomeScreen> {
                                                 brushPreview: _brushPreview,
                                                 onBrushIndexDown: _brushStart,
                                                 onBrushIndexMove: _brushExtend,
-                                                onBrushEnd: (_) =>
-                                                    _finishBrushStroke(),
-                                                onBrushCancel: (_) =>
-                                                    _cancelBrushStroke(),
+                                                onBrushEnd:
+                                                    _finishBrushStroke,
+                                                onBrushCancel:
+                                                    _cancelBrushStroke,
                                                 timeAxisController:
                                                     _scrollController,
                                                 selection: _selectionPreview,
@@ -676,10 +678,10 @@ class HomeScreenState extends State<HomeScreen> {
                                                 brushPreview: _brushPreview,
                                                 onBrushIndexDown: _brushStart,
                                                 onBrushIndexMove: _brushExtend,
-                                                onBrushEnd: (_) =>
-                                                    _finishBrushStroke(),
-                                                onBrushCancel: (_) =>
-                                                    _cancelBrushStroke(),
+                                                onBrushEnd:
+                                                    _finishBrushStroke,
+                                                onBrushCancel:
+                                                    _cancelBrushStroke,
                                                 timeAxisController:
                                                     _scrollController,
                                                 selection: _selectionPreview,
@@ -708,10 +710,10 @@ class HomeScreenState extends State<HomeScreen> {
                                                 brushPreview: _brushPreview,
                                                 onBrushIndexDown: _brushStart,
                                                 onBrushIndexMove: _brushExtend,
-                                                onBrushEnd: (_) =>
-                                                    _finishBrushStroke(),
-                                                onBrushCancel: (_) =>
-                                                    _cancelBrushStroke(),
+                                                onBrushEnd:
+                                                    _finishBrushStroke,
+                                                onBrushCancel:
+                                                    _cancelBrushStroke,
                                                 timeAxisController:
                                                     _scrollController,
                                                 selection: _selectionPreview,
@@ -765,10 +767,12 @@ class HomeScreenState extends State<HomeScreen> {
                                                 _calculateIndex(position))
                                             : null,
                                         onBrushPointerUp: _isBrushMode
-                                            ? _finishBrushStroke
+                                            ? () => _finishBrushStroke(
+                                                currentDate)
                                             : null,
                                         onBrushPointerCancel: _isBrushMode
-                                            ? _cancelBrushStroke
+                                            ? () => _cancelBrushStroke(
+                                                currentDate)
                                             : null,
                                         onTapDown: (position) => _handleSelect(
                                             position, currentDate,

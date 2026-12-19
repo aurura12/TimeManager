@@ -262,6 +262,53 @@ Future<void> _selectCell(WidgetTester tester, Offset point) async {
 }
 
 void main() {
+  testWidgets('刷子只响应主键和起笔指针，撤销后重做按钮立即可用', (tester) async {
+    final provider = await _pumpHome(tester);
+    await _tapCategory(tester, '学习');
+    final geometry = _gridGeometry(tester, provider, _todayColumn);
+    final point = _visiblePoint(geometry, 54);
+    for (final button in [kSecondaryMouseButton, kMiddleMouseButton]) {
+      final mouse = await tester.startGesture(point,
+          kind: PointerDeviceKind.mouse, buttons: button);
+      await mouse.moveTo(_visiblePoint(geometry, 55));
+      await mouse.up();
+      await tester.pump();
+      expect(provider.scheduleQuery.canUndo, isFalse);
+      expect(_labelAt(provider, 54), isNull);
+    }
+    final first = await tester.startGesture(point);
+    final other = await tester.startGesture(_visiblePoint(geometry, 57));
+    await other.up();
+    final previous = _gridGeometry(tester, provider, _prevColumn);
+    final adjacent = await tester.startGesture(_visiblePoint(previous, 55));
+    await adjacent.up();
+    await tester.pump();
+    expect(provider.scheduleQuery.canUndo, isFalse);
+    await first.moveTo(_visiblePoint(geometry, 55));
+    await first.up();
+    await tester.pump();
+    expect(_labelAt(provider, 54), '学习');
+    expect(_labelAt(provider, 55), '学习');
+    expect(_labelAt(provider, 57), isNull);
+    await tester.tap(find.byIcon(Icons.undo));
+    await tester.pump();
+    expect(provider.scheduleQuery.canRedo, isTrue);
+    expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.undo))
+            .onPressed,
+        isNull);
+    expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.redo))
+            .onPressed,
+        isNotNull);
+    await tester.tap(find.byIcon(Icons.redo));
+    await tester.pump();
+    expect(_labelAt(provider, 55), '学习');
+    await _drainPendingSync(tester);
+  });
+
   testWidgets('子事件改名先校验并保留草稿，只有保存事件才更新历史', (tester) async {
     final provider = await _pumpHome(tester, size: const Size(1600, 900));
     final study = _category(provider, '学习');

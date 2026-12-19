@@ -194,6 +194,15 @@ class _GridResizeTarget {
 
 class _TimeGridState extends State<TimeGrid> {
   _ResizeSession? _resize;
+  int? _brushPointer;
+
+  @override
+  void didUpdateWidget(TimeGrid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget._handlesBrushGestures || !widget.brushMode) {
+      _brushPointer = null;
+    }
+  }
 
   /// 鼠标悬停在哪条边上（key 形如 `dateKey:start:index`）
   String? _hoverEdgeKey;
@@ -391,12 +400,27 @@ class _TimeGridState extends State<TimeGrid> {
           // 也不需要每经过一个格子就回调一次 Provider。
           result = Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: (event) =>
-                widget.onBrushPointerDown?.call(event.position),
-            onPointerMove: (event) =>
-                widget.onBrushPointerMove?.call(event.position),
-            onPointerUp: (_) => widget.onBrushPointerUp?.call(),
-            onPointerCancel: (_) => widget.onBrushPointerCancel?.call(),
+            onPointerDown: (event) {
+              if (event.buttons != kPrimaryButton || _brushPointer != null) {
+                return;
+              }
+              _brushPointer = event.pointer;
+              widget.onBrushPointerDown?.call(event.position);
+            },
+            onPointerMove: (event) {
+              if (_brushPointer != event.pointer) return;
+              widget.onBrushPointerMove?.call(event.position);
+            },
+            onPointerUp: (event) {
+              if (_brushPointer != event.pointer) return;
+              _brushPointer = null;
+              widget.onBrushPointerUp?.call();
+            },
+            onPointerCancel: (event) {
+              if (_brushPointer != event.pointer) return;
+              _brushPointer = null;
+              widget.onBrushPointerCancel?.call();
+            },
             child: result,
           );
         }
