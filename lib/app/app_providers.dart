@@ -47,7 +47,7 @@ List<SingleChildWidget> buildRootProviders({
 }) {
   return [
         // 日志出口与日志页的只读查询共用同一个实例。
-        Provider<LogSink>.value(value: appLogService),
+        InheritedProvider<LogSink>.value(value: appLogService),
         ListenableProvider<AppLogQuery>.value(value: appLogService),
         // 日记本地存储无状态，全进程共用一个实例即可。
         Provider<AppIdentityQuery>.value(value: const AppIdentityQueryAdapter()),
@@ -65,7 +65,7 @@ List<SingleChildWidget> buildRootProviders({
         // 日记索引必须全进程共享：日记页、搜索页、那年今日读同一份缓存。
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
         // 应用级共享实例：飞书同步带进度状态，必须全局唯一。
-        Provider<FeishuCalendarSyncService>.value(value: feishuCalendarSync),
+        ListenableProvider<FeishuCalendarSyncService>.value(value: feishuCalendarSync),
         // 所有同步入口（同步中心、日程页、出行页、日记页、打卡、后台自动
         // 同步）共用同一个状态中心，避免各自维护一份状态。
         ChangeNotifierProvider<SyncStatusCoordinator>(
