@@ -502,9 +502,6 @@ class HomeScreenState extends State<HomeScreen> {
     final timeProvider = _ports;
     final currentDate =
         context.select<ScheduleQuery, DateTime>((p) => p.currentDate);
-    // Windows 三列视图：以选中日为中间，左右各一天
-    final prevDate = currentDate.subtract(const Duration(days: 1));
-    final nextDate = currentDate.add(const Duration(days: 1));
     final isRemoteViewEnabled =
         context.select<SyncStatusView, bool>((p) => p.isRemoteViewEnabled);
     final hasDetailedScheduleProgress = context
@@ -557,6 +554,24 @@ class HomeScreenState extends State<HomeScreen> {
               Expanded(
                 child: LayoutBuilder(builder: (context, constraints) {
                   final resizable = isDesktopPlatform && desktopLayout != null;
+                  final threeDays = constraints.maxWidth >=
+                      AppSizes.desktopCalendarMinWidth +
+                          AppSizes.categoryPanelMinWidth +
+                          AppSpacing.sm;
+                  final dates = [
+                    if (threeDays) DateUtils.addDaysToDate(currentDate, -1),
+                    currentDate,
+                    if (threeDays) DateUtils.addDaysToDate(currentDate, 1),
+                  ];
+                  // 缩窗使落笔所在的列离开树时，原指针不再收到 up。
+                  final stroke = _brushStrokeDate;
+                  if (!threeDays &&
+                      stroke != null &&
+                      !_isSameDay(stroke, currentDate)) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _cancelBrushStroke(stroke);
+                    });
+                  }
                   final maxSidebarWidth = (constraints.maxWidth -
                           AppSizes.desktopCalendarMinWidth -
                           AppSpacing.sm)
@@ -608,127 +623,61 @@ class HomeScreenState extends State<HomeScreen> {
                                   value: currentDate,
                                   child: Column(
                                     children: [
-                                      // 三列日期头（插入与网格行相同的分割线占位以保持列宽一致）
                                       Row(
                                         children: [
-                                          Expanded(
-                                              child:
-                                                  DayHeader(date: prevDate)),
-                                          VerticalDivider(
-                                            width: 1,
-                                            thickness: 1,
-                                            color: surfaces.joinDivider,
-                                          ),
-                                          Expanded(
-                                              child: DayHeader(
-                                                  date: currentDate)),
-                                          VerticalDivider(
-                                            width: 1,
-                                            thickness: 1,
-                                            color: surfaces.joinDivider,
-                                          ),
-                                          Expanded(
-                                              child:
-                                                  DayHeader(date: nextDate)),
+                                          for (final date in dates) ...[
+                                            if (date != dates.first)
+                                              Container(
+                                                  width: 1,
+                                                  height: kDayHeaderHeight,
+                                                  color: surfaces.joinDivider),
+                                            Expanded(
+                                                child: DayHeader(date: date)),
+                                          ],
                                         ],
                                       ),
-                                      // 三列网格：昨天 / 今天 / 明天
                                       Expanded(
                                         child: Row(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Expanded(
-                                              child: DayGrid(
-                                                date: prevDate,
-                                                clock: widget.clock,
-                                                brushMode: _isBrushMode,
-                                                brushPreview: _brushPreview,
-                                                onBrushIndexDown: _brushStart,
-                                                onBrushIndexMove: _brushExtend,
-                                                onBrushEnd:
-                                                    _finishBrushStroke,
-                                                onBrushCancel:
-                                                    _cancelBrushStroke,
-                                                timeAxisController:
-                                                    _scrollController,
-                                                selection: _selectionPreview,
-                                                onSelectionChanged:
-                                                    _updateSelection,
-                                                onSelectionCleared:
-                                                    _clearSelection,
-                                                readOnly: isRemoteViewEnabled,
-                                                onResizeTimeBlock:
-                                                    _handleResizeTimeBlock,
-                                                onRemoveSlot: (date, index) =>
-                                                    _removeSlot(index,
-                                                        date: date),
+                                            for (final date in dates) ...[
+                                              if (date != dates.first)
+                                                VerticalDivider(
+                                                    width: 1,
+                                                    thickness: 1,
+                                                    color:
+                                                        surfaces.joinDivider),
+                                              Expanded(
+                                                key: ValueKey(date),
+                                                child: DayGrid(
+                                                  date: date,
+                                                  clock: widget.clock,
+                                                  brushMode: _isBrushMode,
+                                                  brushPreview: _brushPreview,
+                                                  onBrushIndexDown: _brushStart,
+                                                  onBrushIndexMove:
+                                                      _brushExtend,
+                                                  onBrushEnd:
+                                                      _finishBrushStroke,
+                                                  onBrushCancel:
+                                                      _cancelBrushStroke,
+                                                  timeAxisController:
+                                                      _scrollController,
+                                                  selection: _selectionPreview,
+                                                  onSelectionChanged:
+                                                      _updateSelection,
+                                                  onSelectionCleared:
+                                                      _clearSelection,
+                                                  readOnly: isRemoteViewEnabled,
+                                                  onResizeTimeBlock:
+                                                      _handleResizeTimeBlock,
+                                                  onRemoveSlot: (date, index) =>
+                                                      _removeSlot(index,
+                                                          date: date),
+                                                ),
                                               ),
-                                            ),
-                                            VerticalDivider(
-                                              width: 1,
-                                              thickness: 1,
-                                              color: surfaces.joinDivider,
-                                            ),
-                                            Expanded(
-                                              child: DayGrid(
-                                                date: currentDate,
-                                                clock: widget.clock,
-                                                brushMode: _isBrushMode,
-                                                brushPreview: _brushPreview,
-                                                onBrushIndexDown: _brushStart,
-                                                onBrushIndexMove: _brushExtend,
-                                                onBrushEnd:
-                                                    _finishBrushStroke,
-                                                onBrushCancel:
-                                                    _cancelBrushStroke,
-                                                timeAxisController:
-                                                    _scrollController,
-                                                selection: _selectionPreview,
-                                                onSelectionChanged:
-                                                    _updateSelection,
-                                                onSelectionCleared:
-                                                    _clearSelection,
-                                                readOnly: isRemoteViewEnabled,
-                                                onResizeTimeBlock:
-                                                    _handleResizeTimeBlock,
-                                                onRemoveSlot: (date, index) =>
-                                                    _removeSlot(index,
-                                                        date: date),
-                                              ),
-                                            ),
-                                            VerticalDivider(
-                                              width: 1,
-                                              thickness: 1,
-                                              color: surfaces.joinDivider,
-                                            ),
-                                            Expanded(
-                                              child: DayGrid(
-                                                date: nextDate,
-                                                clock: widget.clock,
-                                                brushMode: _isBrushMode,
-                                                brushPreview: _brushPreview,
-                                                onBrushIndexDown: _brushStart,
-                                                onBrushIndexMove: _brushExtend,
-                                                onBrushEnd:
-                                                    _finishBrushStroke,
-                                                onBrushCancel:
-                                                    _cancelBrushStroke,
-                                                timeAxisController:
-                                                    _scrollController,
-                                                selection: _selectionPreview,
-                                                onSelectionChanged:
-                                                    _updateSelection,
-                                                onSelectionCleared:
-                                                    _clearSelection,
-                                                readOnly: isRemoteViewEnabled,
-                                                onResizeTimeBlock:
-                                                    _handleResizeTimeBlock,
-                                                onRemoveSlot: (date, index) =>
-                                                    _removeSlot(index,
-                                                        date: date),
-                                              ),
-                                            ),
+                                            ],
                                           ],
                                         ),
                                       ),

@@ -309,6 +309,35 @@ void main() {
     await _drainPendingSync(tester);
   });
 
+  testWidgets('桌面缩窄时单日显示，恢复三日后选区与滚动保持', (tester) async {
+    final provider = await _pumpHome(tester);
+    final axis = tester
+        .widget<ListView>(find.byKey(const ValueKey('home-time-axis')))
+        .controller!;
+    axis.jumpTo(180);
+    await tester.pump();
+    final geometry = _gridGeometry(tester, provider, _todayColumn);
+    await _selectCell(tester, _visiblePoint(geometry, 56));
+    tester.view.physicalSize = const Size(560, 600);
+    await tester.pump();
+    expect(find.byType(TimeGrid), findsOneWidget);
+    expect(tester.widget<TimeGrid>(find.byType(TimeGrid)).dragStartIndex, 56);
+    expect(axis.offset, 180);
+    final add = find.widgetWithText(OutlinedButton, '添加事件');
+    expect(tester.getSize(add).width, greaterThan(80));
+    expect(find.text('复制昨天'), findsOneWidget);
+    tester.view.physicalSize = const Size(1000, 800);
+    await tester.pump();
+    expect(find.byType(TimeGrid), findsNWidgets(3));
+    expect(axis.offset, 180);
+    expect(
+        tester
+            .widget<TimeGrid>(find.byType(TimeGrid).at(_todayColumn))
+            .dragStartIndex,
+        56);
+    await _drainPendingSync(tester);
+  });
+
   testWidgets('子事件改名先校验并保留草稿，只有保存事件才更新历史', (tester) async {
     final provider = await _pumpHome(tester, size: const Size(1600, 900));
     final study = _category(provider, '学习');
