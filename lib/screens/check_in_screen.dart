@@ -289,9 +289,11 @@ class _CheckInScreenState extends State<CheckInScreen> {
             records,
             height: desktop ? AppSizes.desktopCheckInMapHeight : 220,
           ),
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.sm,
             children: [
               Text(
                 '${_controller.filter.label}的打卡目标',
@@ -302,7 +304,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
               ),
               if (_controller.filter != CheckInViewFilter.all)
                 Text(
-                  '今日 $_controller.todaySelectedCheckedCount/$_controller.selectedGoalCount',
+                  '今日 ${_controller.todaySelectedCheckedCount}/${_controller.selectedGoalCount}',
                   style: AppText.caption.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -645,7 +647,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
                   borderRadius: AppRadius.controlAll,
                 ),
                 child: Text(
-                  '$_controller.archivedCount',
+                  '${_controller.archivedCount}',
                   style: AppText.caption.copyWith(
                     color: AppSemanticColors.onTint(
                         colorScheme.onSurfaceVariant, pageSurface,
