@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/diary_kind.dart';
@@ -28,7 +29,10 @@ class DiaryDraftController extends ChangeNotifier {
   DiaryKind _kind = DiaryKind.g;
   DateTime _date = DateTime.now();
   DateTime? _startedAt;
-  bool _suppressListener = false;
+  // 阅读视图和状态条只订阅正文，移动光标时无需重新构建整篇 Markdown。
+  final _text = ValueNotifier<String>('');
+  ValueListenable<String> get text => _text;
+
   bool _saveFailed = false;
   bool _disposed = false;
   Timer? _saveDebounce;
@@ -97,7 +101,9 @@ class DiaryDraftController extends ChangeNotifier {
   }
 
   void _handleBodyChanged() {
-    if (_suppressListener || _disposed) return;
+    // 选区、光标和输入法的 composing 范围也会触发通知。
+    if (_disposed || body.text == _text.value) return;
+    _text.value = body.text;
     _startedAt ??= DateTime.now();
     unawaited(defaultDiaryLocalStore.markDraftPending(_kind, _date));
     _saveDebounce?.cancel();
@@ -107,9 +113,8 @@ class DiaryDraftController extends ChangeNotifier {
   }
 
   void _replaceTextSilently(String text) {
-    _suppressListener = true;
+    _text.value = text;
     body.text = text;
-    _suppressListener = false;
   }
 
   void _notify() {
@@ -122,6 +127,7 @@ class DiaryDraftController extends ChangeNotifier {
     _disposed = true;
     cancelPendingSave();
     body.removeListener(_handleBodyChanged);
+    _text.dispose();
     body.dispose();
     super.dispose();
   }
