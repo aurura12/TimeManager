@@ -612,7 +612,7 @@ class ProfileScreenState extends State<ProfileScreen>
       child: Column(
         children: [
           Text(
-            "最近一月趋势",
+            '近 30 天趋势（固定范围）',
             style: AppText.body.copyWith(
               fontWeight: FontWeight.bold,
               color: colorScheme.onSurface,
@@ -622,6 +622,7 @@ class ProfileScreenState extends State<ProfileScreen>
           Expanded(
             child: LineChart(
               LineChartData(
+                minY: 0,
                 gridData: const FlGridData(show: false),
                 titlesData: FlTitlesData(
                   show: true,
@@ -640,7 +641,8 @@ class ProfileScreenState extends State<ProfileScreen>
                       getTitlesWidget: (value, meta) {
                         final now = DateTime.now();
                         final index = value.toInt();
-                        final date = now.subtract(Duration(days: 30 - index));
+                        final date =
+                            DateTime(now.year, now.month, now.day - 30 + index);
                         return Padding(
                           padding: const EdgeInsets.only(top: 8.0),
                           child: Text('${date.day}日',
@@ -658,7 +660,7 @@ class ProfileScreenState extends State<ProfileScreen>
                   // 曲线 1: 投入时间 (绿色)
                   LineChartBarData(
                     spots: _generateTimeSpots(daily), // 真实数据点
-                    isCurved: true,
+                    isCurved: false,
                     color: AppSemanticColors.brand,
                     barWidth: 3,
                     dotData: const FlDotData(show: false),
@@ -669,7 +671,7 @@ class ProfileScreenState extends State<ProfileScreen>
                   // 曲线 2: 事件数量 (橙色)
                   LineChartBarData(
                     spots: _generateCountSpots(daily), // 真实数据点
-                    isCurved: true,
+                    isCurved: false,
                     color: AppSemanticColors.warning,
                     barWidth: 3,
                     dotData: const FlDotData(show: false),
@@ -762,11 +764,14 @@ class ProfileScreenState extends State<ProfileScreen>
         // 4. 关键：将 labelPadding 设为极小值，给文字留出最大空间
         labelPadding: const EdgeInsets.symmetric(horizontal: 2),
 
-        tabs: const [
-          Tab(child: Center(child: Text("今天", maxLines: 1))),
-          Tab(child: Center(child: Text("最近一周", maxLines: 1))),
-          Tab(child: Center(child: Text("最近一月", maxLines: 1))),
-          Tab(child: Center(child: Text("总览", maxLines: 1))),
+        tabs: [
+          for (final label in const ['今天', '最近一周', '最近一月', '总览'])
+            Tab(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, maxLines: 1),
+              ),
+            ),
         ],
         onTap: (index) => setState(() {}),
       ),
@@ -811,7 +816,7 @@ class ProfileScreenState extends State<ProfileScreen>
     final colorScheme = Theme.of(context).colorScheme;
     // 不返回 Expanded：窄档在 Row 里用、宽档在 Column 里用，包法由调用方决定。
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: AppSpacing.cardComfortable,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLowest,
         borderRadius: AppRadius.sheetAll,
@@ -819,12 +824,15 @@ class ProfileScreenState extends State<ProfileScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(value,
-              style: AppText.display.copyWith(
-                fontWeight: FontWeight.bold,
-                color: colorScheme.onSurface,
-                letterSpacing: -1,
-              )),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(value,
+                style: AppText.display.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: colorScheme.onSurface,
+                  letterSpacing: -1,
+                )),
+          ),
           const SizedBox(height: 4),
           Row(
             children: [
@@ -833,12 +841,14 @@ class ProfileScreenState extends State<ProfileScreen>
                   height: 8,
                   decoration:
                       BoxDecoration(color: color, shape: BoxShape.circle)),
-              const SizedBox(width: 6),
-              Text(label,
-                  style: AppText.caption.copyWith(
-                    fontWeight: FontWeight.w500,
-                    color: colorScheme.onSurfaceVariant,
-                  )),
+              const SizedBox(width: AppSpacing.xs),
+              Flexible(
+                child: Text(label,
+                    style: AppText.caption.copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: colorScheme.onSurfaceVariant,
+                    )),
+              ),
             ],
           ),
         ],
