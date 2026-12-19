@@ -295,8 +295,8 @@ void main() {
   testWidgets('曲线容纳凌晨和深夜记录，切换身份后清空旧曲线', (tester) async {
     await prepare(tester);
     await mount(tester);
-    expect(chartData(tester).lineBarsData, isEmpty);
-    expect(find.text('记录后即可查看起床趋势'), findsOneWidget);
+    expect(find.byKey(const ValueKey('wake-up-chart')), findsNothing);
+    expect(find.byKey(const ValueKey('wake-up-today')), findsOneWidget);
 
     await provider.record(DateTime(2026, 10, 3, 23, 59),
         expectedKind: DiaryKind.j);
@@ -313,12 +313,13 @@ void main() {
     AppIdentityService.adoptManualKind(DiaryKind.g);
     await provider.reload();
     await tester.pumpAndSettle();
-    expect(chartData(tester).lineBarsData, isEmpty);
-    expect(find.text('记录后即可查看起床趋势'), findsOneWidget);
+    expect(find.byKey(const ValueKey('wake-up-chart')), findsNothing);
+    expect(find.byKey(const ValueKey('wake-up-today')), findsOneWidget);
   });
 
   testWidgets('宽屏曲线在记录右侧，缩窄后放到记录下方', (tester) async {
     await prepare(tester);
+    await provider.record(DateTime(2026, 10, 4, 7), expectedKind: DiaryKind.j);
     tester.view.physicalSize = const Size(1100, 700);
     await mount(tester);
     final details = find.byKey(const ValueKey('wake-up-today'));

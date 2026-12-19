@@ -121,9 +121,11 @@ class _WakeUpCardState extends State<WakeUpCard> with WidgetsBindingObserver {
                       .scale(AppText.caption.fontSize!) /
                   AppText.caption.fontSize!;
               final details = _todayDetails(context, provider, now, today);
+              final records = provider.recentRecords(now);
+              if (records.isEmpty) return details;
               final chart = WakeUpChart(
                 today: now,
-                records: provider.recentRecords(now),
+                records: records,
               );
               if (constraints.maxWidth >=
                   AppSizes.desktopTargetRowBreakpoint * textScale) {
