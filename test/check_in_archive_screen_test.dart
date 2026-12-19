@@ -11,6 +11,8 @@ import 'package:time_manager/models/check_in_document.dart';
 import 'package:time_manager/models/check_in_goal.dart';
 import 'package:time_manager/models/known_google_users.dart';
 import 'package:time_manager/screens/check_in_archive_screen.dart';
+import 'package:time_manager/screens/check_in_screen.dart';
+import 'package:time_manager/widgets/check_in_map_preview.dart';
 
 import 'support/contracts.dart';
 import 'package:time_manager/services/app_identity_service.dart';
@@ -75,6 +77,27 @@ void main() {
     if (await documentsDirectory.exists()) {
       await documentsDirectory.delete(recursive: true);
     }
+  });
+
+  testWidgets('单人筛选显示今日和归档数字，无定位时保留地图入口并收起预览', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      withTestPorts(const MaterialApp(home: CheckInScreen())),
+    );
+    for (var i = 0; i < 40 && find.text('晶晶').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.text('晶晶'));
+    await tester.pump();
+    expect(find.text('今日 0/0'), findsOneWidget);
+    expect(find.text('已归档的目标'), findsOneWidget);
+    expect(find.text('1'), findsWidgets);
+    expect(find.text('查看全部'), findsOneWidget);
+    expect(find.byType(CheckInMapPreview), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('恢复归档目标不再弹确认，点了就生效', (tester) async {

@@ -769,23 +769,25 @@ class _CheckInScreenState extends State<CheckInScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        CheckInMapPreview(
-          records: records,
-          height: height,
-          onTap: () async {
-            await Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => CheckInMapScreen(
-                  goals: _controller.goals,
-                  initialFilter: _controller.filter,
+        if (records.any((record) => record.hasLocation)) ...[
+          const SizedBox(height: AppSpacing.sm),
+          CheckInMapPreview(
+            records: records,
+            height: height,
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => CheckInMapScreen(
+                    goals: _controller.goals,
+                    initialFilter: _controller.filter,
+                  ),
                 ),
-              ),
-            );
-            _controller.refresh();
-          },
-        ),
+              );
+              _controller.refresh();
+            },
+          ),
+        ],
       ],
     );
   }
