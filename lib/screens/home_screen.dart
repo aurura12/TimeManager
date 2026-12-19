@@ -525,21 +525,24 @@ class HomeScreenState extends State<HomeScreen> {
           onTapDate: _showDatePicker,
         ),
         actions: [
-          HomeAppBarActions(
-            remoteViewEnabled: isRemoteViewEnabled,
-            canUndo: timeProvider.query.canUndo,
-            canRedo: timeProvider.query.canRedo,
-            remoteSyncStream: timeProvider.sync.scheduleGiteeSyncStream,
-            onSearch: _openGlobalSearch,
-            onUndo: timeProvider.schedule.undo,
-            onRedo: timeProvider.schedule.redo,
-            onToggleRemoteView: () {
-              // 对方日程是只读的，刷子留在上面只会变成"拖了没反应"
-              _leaveBrushAndClearSelection();
-              timeProvider.syncActions.toggleRemoteScheduleView();
-            },
-            onKeyboardHelp: _showKeyboardShortcutHelp,
-            onOpenSyncCenter: _openSyncCenter,
+          Selector<ScheduleQuery, ({bool undo, bool redo})>(
+            selector: (_, query) => (undo: query.canUndo, redo: query.canRedo),
+            builder: (_, history, __) => HomeAppBarActions(
+              remoteViewEnabled: isRemoteViewEnabled,
+              canUndo: history.undo,
+              canRedo: history.redo,
+              remoteSyncStream: timeProvider.sync.scheduleGiteeSyncStream,
+              onSearch: _openGlobalSearch,
+              onUndo: timeProvider.schedule.undo,
+              onRedo: timeProvider.schedule.redo,
+              onToggleRemoteView: () {
+                // 对方日程是只读的，刷子留在上面只会变成"拖了没反应"
+                _leaveBrushAndClearSelection();
+                timeProvider.syncActions.toggleRemoteScheduleView();
+              },
+              onKeyboardHelp: _showKeyboardShortcutHelp,
+              onOpenSyncCenter: _openSyncCenter,
+            ),
           ),
         ],
       ),
