@@ -66,6 +66,31 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('高键盘下收起筛选，仍能浏览结果、展开和重置条件', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 340);
+    addTearDown(tester.view.reset);
+    await pumpSearch(tester);
+    expect(find.text('筛选'), findsOneWidget);
+    expect(find.byType(FilterChip), findsNothing);
+    await tester.enterText(find.byType(TextField), '西湖');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('杭州西湖')).dy, lessThan(300));
+    await tester.tap(find.text('筛选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, '时间记录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收起'));
+    await tester.pumpAndSettle();
+    expect(find.text('杭州西湖'), findsNothing);
+    await tester.tap(find.byTooltip('清除筛选'));
+    await tester.pumpAndSettle();
+    expect(find.text('杭州西湖'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('显示最近搜索，输入后显示模块、日期和摘要', (tester) async {
     await pumpSearch(tester);
 

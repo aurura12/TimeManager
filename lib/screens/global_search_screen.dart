@@ -12,6 +12,7 @@ import '../services/unified_search_service.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import '../utils/keyboard_dismiss.dart';
 import '../widgets/day_change_boundary.dart';
 import '../widgets/desktop_shortcut_host.dart';
 import 'event_detail_screen.dart';
@@ -67,6 +68,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   late final UnifiedSearchService _searchService;
   int _searchRevision = 0;
   bool _loading = true;
+  bool _expandFilters = false;
 
   @override
   void initState() {
@@ -74,8 +76,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
     _contentType = widget.initialContentType;
     _searchService = widget.searchService ??
         UnifiedSearchService(
-          localSource:
-              context.read<TimeProviderSearchSource>(),
+          localSource: context.read<TimeProviderSearchSource>(),
         );
     _controller.addListener(_onQueryChanged);
     unawaited(_prepare());
@@ -379,6 +380,10 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
           controller: _controller,
           focusNode: _searchFocus,
           autofocus: true,
+          onTapOutside: dismissKeyboardOnTapOutside,
+          onTap: () {
+            if (_expandFilters) setState(() => _expandFilters = false);
+          },
           textInputAction: TextInputAction.search,
           onSubmitted: (_) => unawaited(_rememberCurrentSearch()),
           style: AppText.body.copyWith(color: colorScheme.onSurface),
@@ -401,34 +406,98 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
           ),
         ),
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildFilterBar(colorScheme),
-          if (_query.trim().isNotEmpty && !_loading)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.xs,
-                AppSpacing.lg,
-                AppSpacing.sm,
+      body: LayoutBuilder(builder: (context, bounds) {
+        final compact = bounds.maxHeight < AppSizes.minTapTarget * 7 ||
+            View.of(context).viewInsets.bottom > 0;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (compact) _filterSummary(colorScheme),
+            if (!compact || _expandFilters)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: bounds.maxHeight * 0.55),
+                child: SingleChildScrollView(
+                    primary: false, child: _buildFilterBar(colorScheme)),
               ),
-              child: Text(
-                '共 ${_results.length} 条结果',
-                style: AppText.caption.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+            if (!compact && _query.trim().isNotEmpty && !_loading)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.xs,
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                ),
+                child: Text(
+                  '共 ${_results.length} 条结果',
+                  style: AppText.caption.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
+            Expanded(
+              child: _loading
+                  ? _buildLoading(colorScheme)
+                  : _query.trim().isEmpty
+                      ? _buildRecentSearches(colorScheme, surfaces)
+                      : _results.isEmpty
+                          ? _buildEmpty(colorScheme)
+                          : _buildResults(colorScheme, surfaces),
             ),
-          Expanded(
-            child: _loading
-                ? _buildLoading(colorScheme)
-                : _query.trim().isEmpty
-                    ? _buildRecentSearches(colorScheme, surfaces)
-                    : _results.isEmpty
-                        ? _buildEmpty(colorScheme)
-                        : _buildResults(colorScheme, surfaces),
+          ],
+        );
+      }),
+    );
+  }
+
+  void _resetFilters() {
+    setState(() {
+      _dateRange = _SearchDateRange.all;
+      _contentType = GlobalSearchContentType.all;
+      _identity = GlobalSearchIdentityFilter.all;
+      _customStart = null;
+      _customEnd = null;
+    });
+    unawaited(_runSearch());
+  }
+
+  Widget _filterSummary(ColorScheme scheme) {
+    final filtered = _dateRange != _SearchDateRange.all ||
+        _contentType != GlobalSearchContentType.all ||
+        _identity != GlobalSearchIdentityFilter.all;
+    final summary = [
+      if (_contentType != GlobalSearchContentType.all) _contentType.label,
+      if (_identity != GlobalSearchIdentityFilter.all) _identity.label,
+      if (_dateRange != _SearchDateRange.all) _dateRangeLabel(),
+      if (!filtered) '全部内容',
+      if (!_loading && _query.trim().isNotEmpty) '${_results.length} 条',
+    ].join(' · ');
+    return Padding(
+      padding: AppSpacing.chip,
+      child: Row(
+        children: [
+          TextButton.icon(
+            icon: const Icon(Icons.tune),
+            label: Text(_expandFilters ? '收起' : '筛选'),
+            onPressed: () {
+              _searchFocus.unfocus();
+              setState(() => _expandFilters = !_expandFilters);
+            },
           ),
+          Expanded(
+            child: Tooltip(
+              message: summary,
+              child: Text(summary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      AppText.caption.copyWith(color: scheme.onSurfaceVariant)),
+            ),
+          ),
+          if (filtered)
+            IconButton(
+                tooltip: '清除筛选',
+                icon: const Icon(Icons.clear),
+                onPressed: _resetFilters),
         ],
       ),
     );
@@ -477,7 +546,12 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                 (_SearchDateRange.week, '近 7 天'),
                 (_SearchDateRange.month, '近 30 天'),
                 (_SearchDateRange.year, '近一年'),
-                (_SearchDateRange.custom, _dateRangeLabel()),
+                (
+                  _SearchDateRange.custom,
+                  _dateRange == _SearchDateRange.custom
+                      ? _dateRangeLabel()
+                      : '自定义日期'
+                ),
               ])
                 _filterChip(
                   label: entry.$2,
@@ -546,21 +620,23 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
 
   Widget _buildLoading(ColorScheme colorScheme) {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(
-            width: AppSizes.iconButton,
-            height: AppSizes.iconButton,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            _loadError ?? '正在搜索本地数据…',
-            style: AppText.body.copyWith(color: colorScheme.onSurfaceVariant),
-            textAlign: TextAlign.center,
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: AppSizes.iconButton,
+              height: AppSizes.iconButton,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              _loadError ?? '正在搜索本地数据…',
+              style: AppText.body.copyWith(color: colorScheme.onSurfaceVariant),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -637,7 +713,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
     String? secondary,
   }) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -720,7 +796,9 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: AppSpacing.sm,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
                                 result.moduleLabel,
@@ -729,7 +807,6 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                                 ),
                               ),
                               if (result.identityLabel != null) ...[
-                                const SizedBox(width: AppSpacing.sm),
                                 Text(
                                   result.identityLabel!,
                                   style: AppText.caption.copyWith(
@@ -737,7 +814,6 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
                                   ),
                                 ),
                               ],
-                              const Spacer(),
                               Text(
                                 _dateText(result.date),
                                 style: AppText.caption.copyWith(
