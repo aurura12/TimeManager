@@ -5,6 +5,7 @@ import '../../models/event_label_style.dart';
 import '../../theme/app_semantic_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
+import '../../utils/platform_features.dart';
 import '../event_label_text.dart';
 import 'expand_button.dart';
 
@@ -62,7 +63,8 @@ class CategorySidebarItem extends StatelessWidget {
     final subBrushOutline = AppSemanticColors.readableOn(
         Theme.of(context).colorScheme.primary, subBg);
 
-    return Column(
+    final desktop = isDesktopPlatform;
+    final tile = Column(
       children: [
         // 事件项 - 使用 Row 将展开按钮和事件分开
         Container(
@@ -71,10 +73,22 @@ class CategorySidebarItem extends StatelessWidget {
             children: [
               // 展开按钮 - 使用 Listener 处理原始点击，避免与 Slidable/Reorderable 手势冲突
               // 通过记录 down 位置过滤拖动操作，只有 down/up 位置接近才视为点击
-              if (!isTemporary)
+              if (!isTemporary && cat.subCategories.isNotEmpty)
                 ExpandButton(
                   isExpanded: expanded,
                   onTap: () => onToggleExpanded?.call(),
+                )
+              else if (!isTemporary && !desktop)
+                // 没有子事件时直接编辑，不再为每项单独占一行。
+                SizedBox(
+                  width: AppSizes.segmented,
+                  height: AppSizes.button,
+                  child: IconButton(
+                    tooltip: '编辑事件',
+                    onPressed: onEdit,
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.edit_outlined, size: AppSpacing.lg),
+                  ),
                 ),
               // 事件主体 - 可点击分配分类（无时间选择时改为进入刷子模式）
               Expanded(
@@ -83,10 +97,16 @@ class CategorySidebarItem extends StatelessWidget {
                   onTap: onTap,
                   onSecondaryTapDown: onSecondaryTapDown == null
                       ? null
-                      : (details) => onSecondaryTapDown!(details.globalPosition),
+                      : (details) =>
+                          onSecondaryTapDown!(details.globalPosition),
                   child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                    constraints: desktop
+                        ? null
+                        : const BoxConstraints(minHeight: AppSizes.button),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                      vertical: AppSpacing.sm,
+                    ),
                     decoration: BoxDecoration(
                       // 分类色保持不变，激活只加外框和勾选图标
                       color: cat.color,
@@ -126,7 +146,7 @@ class CategorySidebarItem extends StatelessWidget {
           ),
         ),
         // 展开后显示子事件
-        if (expanded && !isTemporary)
+        if (expanded && !isTemporary && cat.subCategories.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(left: 8.0, right: 4.0),
             child: Column(
@@ -137,6 +157,9 @@ class CategorySidebarItem extends StatelessWidget {
                   return InkWell(
                     onTap: () => onSubCategoryTap(subCat),
                     child: Container(
+                      constraints: desktop
+                          ? null
+                          : const BoxConstraints(minHeight: AppSizes.button),
                       margin: const EdgeInsets.symmetric(vertical: 2),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 4, vertical: 6),
@@ -174,37 +197,89 @@ class CategorySidebarItem extends StatelessWidget {
                     ),
                   );
                 }),
-                GestureDetector(
-                  onTap: onEdit,
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 2),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: editBg,
-                      borderRadius: AppRadius.gridAll,
-                      border: Border.all(
-                        color: AppSemanticColors.onColorMuted(editBg),
-                        width: 1,
+                if (!desktop)
+                  GestureDetector(
+                    onTap: onEdit,
+                    child: Container(
+                      constraints:
+                          const BoxConstraints(minHeight: AppSizes.button),
+                      margin: const EdgeInsets.symmetric(vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: editBg,
+                        borderRadius: AppRadius.gridAll,
+                        border: Border.all(
+                          color: AppSemanticColors.onColorMuted(editBg),
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.edit, color: onEditBg, size: 14),
+                          const SizedBox(width: 4),
+                          Text('编辑',
+                              style: AppText.badge.copyWith(
+                                  fontWeight: FontWeight.normal,
+                                  color: onEditBg)),
+                        ],
                       ),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.edit, color: onEditBg, size: 14),
-                        const SizedBox(width: 4),
-                        Text('编辑',
-                            style: AppText.badge.copyWith(
-                                fontWeight: FontWeight.normal,
-                                color: onEditBg)),
-                      ],
-                    ),
                   ),
-                ),
               ],
             ),
           ),
       ],
+    );
+    if (!desktop || isTemporary) return tile;
+    return _DesktopEventTile(onEdit: onEdit, child: tile);
+  }
+}
+
+/// 保留固定的编辑热区，悬停或键盘聚焦时显示，不挤动同一排的其它事件。
+class _DesktopEventTile extends StatefulWidget {
+  const _DesktopEventTile({required this.onEdit, required this.child});
+
+  final VoidCallback onEdit;
+  final Widget child;
+
+  @override
+  State<_DesktopEventTile> createState() => _DesktopEventTileState();
+}
+
+class _DesktopEventTileState extends State<_DesktopEventTile> {
+  bool _hover = false;
+  bool _focus = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Focus(
+        canRequestFocus: false,
+        onFocusChange: (value) => setState(() => _focus = value),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: widget.child),
+            SizedBox(
+              width: AppSpacing.xl,
+              height: AppSizes.segmented,
+              child: IconButton(
+                tooltip: '编辑事件',
+                onPressed: widget.onEdit,
+                padding: EdgeInsets.zero,
+                icon: Opacity(
+                  opacity: _hover || _focus ? 1 : 0,
+                  child: const Icon(Icons.edit_outlined, size: AppSpacing.lg),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

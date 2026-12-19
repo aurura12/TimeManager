@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/schedule_template.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import '../utils/platform_features.dart';
 
 class TemplateBar extends StatelessWidget {
   final List<ScheduleTemplate> templates;
@@ -24,7 +25,8 @@ class TemplateBar extends StatelessWidget {
     this.headerOverride,
   });
 
-  static const double _chipHeight = AppSizes.chip;
+  static double get _chipHeight =>
+      isDesktopPlatform ? AppSizes.chip : AppSizes.button;
   static const double _chipGap = AppSpacing.xs;
   static const double _maxListHeight = 126;
 
@@ -40,7 +42,8 @@ class TemplateBar extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(6, 8, 2, 6),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xs, vertical: AppSpacing.sm),
       decoration: BoxDecoration(
         // HomeScreen 的整条侧栏已铺 surfaces.sidebar；避免在模板栏区域
         // 重复叠加半透明底色，造成照片透出程度与分类栏不一致。
@@ -73,14 +76,17 @@ class TemplateBar extends StatelessWidget {
                           size: 16,
                           color: colorScheme.primary,
                         ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '语音添加',
-                          style: AppText.badge.copyWith(
-                            color: colorScheme.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Flexible(
+                            child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '语音添加',
+                                  style: AppText.caption.copyWith(
+                                    color: colorScheme.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ))),
                       ],
                     ),
                   ),
@@ -93,7 +99,7 @@ class TemplateBar extends StatelessWidget {
             height: templates.isEmpty ? _chipHeight : listHeight,
             child: templates.isEmpty
                 ? _TemplateChip(
-                    name: '昨天',
+                    name: '复制昨天',
                     onTap: onCopyYesterdayTap,
                   )
                 : ListView.separated(
@@ -104,7 +110,7 @@ class TemplateBar extends StatelessWidget {
                     itemBuilder: (context, index) {
                       if (index == 0) {
                         return _TemplateChip(
-                          name: '昨天',
+                          name: '复制昨天',
                           onTap: onCopyYesterdayTap,
                         );
                       }
@@ -145,15 +151,18 @@ class TemplateBar extends StatelessWidget {
   Widget _buildDefaultHeader(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          '模板',
-          style: AppText.body.copyWith(
-            color: colorScheme.onSurface,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const Spacer(),
+        Flexible(
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '模板',
+                  style: AppText.body.copyWith(
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ))),
         IconButton(
           onPressed: onManageTap,
           icon: const Icon(Icons.settings, size: 22),
@@ -188,13 +197,13 @@ class _TemplateChip extends StatelessWidget {
           borderRadius: AppRadius.badgeAll,
           child: Container(
             height: TemplateBar._chipHeight,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: AppSpacing.chip,
             alignment: Alignment.center,
             child: Text(
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.badge.copyWith(
+              style: AppText.caption.copyWith(
                 color: colorScheme.onPrimaryContainer,
               ),
             ),

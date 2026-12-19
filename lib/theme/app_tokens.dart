@@ -267,6 +267,14 @@ abstract final class AppSizes {
   static const double categoryPanelMinWidth = 100;
   static const double categoryPanelMaxWidth = 600;
   static const double desktopCategoryPanelDefaultWidth = 240;
+  static const double phoneCategoryPanelMaxWidth = 120;
+
+  /// 手机竖屏扣掉时间轴后，六个时间格与事件栏按 6:3 分配。
+  /// 使用 Flutter 实际可用宽度，兼容同一台设备不同的系统显示大小。
+  static double phoneCategoryPanelWidth(double width) =>
+      ((width - gridTimeAxis) / 3)
+          .clamp(categoryPanelMinWidth, phoneCategoryPanelMaxWidth)
+          .toDouble();
 
   /// 标准字号下，含内边距与列间距的事件栏在 208 / 312 宽时分成两 / 三列。
   static const double desktopCategoryTileMinWidth = 96;

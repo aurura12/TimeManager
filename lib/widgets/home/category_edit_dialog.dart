@@ -206,6 +206,8 @@ void showCategoryEditDialog(
           content: SizedBox(
             width: MediaQuery.of(context).size.width * 0.8,
             child: SingleChildScrollView(
+              // 聚焦后标签浮到输入框上沿，给放大字号留出空间，避免被滚动区裁切。
+              padding: const EdgeInsets.only(top: AppSpacing.md),
               keyboardDismissBehavior:
                   ScrollViewKeyboardDismissBehavior.onDrag,
               child: Column(

@@ -566,7 +566,10 @@ class HomeScreenState extends State<HomeScreen> {
                           .clamp(
                               AppSizes.categoryPanelMinWidth, maxSidebarWidth)
                           .toDouble()
-                      : AppSizes.categoryPanelMinWidth;
+                      : isDesktopPlatform
+                          ? AppSizes.categoryPanelMinWidth
+                          : AppSizes.phoneCategoryPanelWidth(
+                              constraints.maxWidth);
                   return Row(
                     children: [
                       Expanded(

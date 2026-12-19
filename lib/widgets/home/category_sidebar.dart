@@ -107,89 +107,122 @@ class _CategorySidebarState extends State<CategorySidebar> {
     final actions = widget.actions;
     final activeCategories = provider.activeCategories;
 
-    return Container(
+    return ColoredBox(
       color: surfaces.sidebar,
-      child: Column(
-        children: [
-          TemplateBar(
-            templates: provider.templates,
-            // 刷子模式替换掉「模板 + 设置」标题行，语音/昨天/模板都不受影响
-            headerOverride: widget.brushMode
-                ? BrushModeCard(
-                    label: widget.brushLabel,
-                    onExit: actions.onExitBrush,
-                  )
-                : null,
-            onTemplateTap: actions.onTemplateTap,
-            onManageTap: actions.onManageTemplates,
-            onCopyYesterdayTap: actions.onCopyYesterday,
-            onVoiceTap: Platform.isAndroid ? actions.onVoiceInput : null,
-          ),
-          Expanded(
-            child: isDesktopPlatform
-                ? _buildDesktopCategoryGrid(activeCategories)
-                : ReorderableListView.builder(
-                    scrollController: _categoryScrollController,
-                    // 1. 核心排序逻辑
-                    itemCount: activeCategories.length,
-                    onReorderItem: (oldIndex, newIndex) {
-                      provider.reorderCategories(oldIndex, newIndex);
-                    },
+      child: LayoutBuilder(
+          builder: (context, bounds) => Column(
+                children: [
+                  _templateArea(
+                      bounds,
+                      TemplateBar(
+                        templates: provider.templates,
+                        headerOverride: widget.brushMode
+                            ? BrushModeCard(
+                                label: widget.brushLabel,
+                                onExit: actions.onExitBrush,
+                              )
+                            : null,
+                        onTemplateTap: actions.onTemplateTap,
+                        onManageTap: actions.onManageTemplates,
+                        onCopyYesterdayTap: actions.onCopyYesterday,
+                        onVoiceTap:
+                            Platform.isAndroid ? actions.onVoiceInput : null,
+                      )),
+                  Expanded(
+                    child: isDesktopPlatform
+                        ? _buildDesktopCategoryGrid(activeCategories)
+                        : ReorderableListView.builder(
+                            scrollController: _categoryScrollController,
+                            // 1. 核心排序逻辑
+                            itemCount: activeCategories.length,
+                            onReorderItem: (oldIndex, newIndex) {
+                              provider.reorderCategories(oldIndex, newIndex);
+                            },
 
-                    // 2. 补齐底部添加按钮与已归档入口
-                    footer: Column(
-                      children: [
-                        _buildAddCategoryButton(),
-                        _buildArchivedEntry(),
-                      ],
-                    ),
+                            // 2. 补齐底部添加按钮与已归档入口
+                            footer: Column(
+                              children: [
+                                _buildAddCategoryButton(),
+                                _buildArchivedEntry(),
+                              ],
+                            ),
 
-                    // 3. 列表项构建
-                    itemBuilder: (context, index) {
-                      final category = activeCategories[index];
-                      return ListItemEntrance(
-                        // ReorderableListView 要求直接子节点带 key。
-                        key: ValueKey('category-entry-${category.id}'),
-                        playing: widget.enteringCategoryId == category.id,
-                        onEnd: () =>
-                            actions.onEnteringAnimationDone(category.id),
-                        child: _buildSlidableCategory(index, category),
-                      );
-                    },
+                            // 3. 列表项构建
+                            itemBuilder: (context, index) {
+                              final category = activeCategories[index];
+                              return ListItemEntrance(
+                                // ReorderableListView 要求直接子节点带 key。
+                                key: ValueKey('category-entry-${category.id}'),
+                                playing:
+                                    widget.enteringCategoryId == category.id,
+                                onEnd: () => actions
+                                    .onEnteringAnimationDone(category.id),
+                                child: _buildSlidableCategory(index, category),
+                              );
+                            },
+                          ),
                   ),
-          ),
-        ],
-      ),
+                ],
+              )),
     );
   }
 
-  Widget _buildAddCategoryButton({bool showLabel = false}) {
+  // 小窗或键盘挤压侧栏时，模板区可滚动，事件列表仍能使用。
+  Widget _templateArea(BoxConstraints bounds, Widget child) {
+    if (bounds.maxHeight >= AppSizes.minTapTarget * 9) return child;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: bounds.maxHeight * 0.6),
+      child: SingleChildScrollView(primary: false, child: child),
+    );
+  }
+
+  Widget _buildAddCategoryButton() {
     final surfaces = AppSurfaces.of(context);
     return Padding(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      child: Tooltip(
-        message: '添加事件',
-        child: OutlinedButton(
-          onPressed: widget.actions.onAddCategory,
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-            backgroundColor: surfaces.card,
-            side: BorderSide(color: surfaces.border),
-            shape: const RoundedRectangleBorder(
-                borderRadius: AppRadius.controlAll),
-          ),
-          child: showLabel
-              ? const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.add, size: AppSpacing.xl),
-                    SizedBox(width: AppSpacing.sm),
-                    Text('添加事件'),
-                  ],
-                )
-              : const Icon(Icons.add, size: AppSpacing.xl),
-        ),
+      padding: EdgeInsets.symmetric(
+        horizontal: isDesktopPlatform ? 0 : AppSpacing.xs,
+        vertical: AppSpacing.sm,
       ),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final textWidth =
+            MediaQuery.textScalerOf(context).scale(AppText.caption.fontSize!) *
+                4;
+        const iconAndPadding =
+            AppSpacing.block + AppSpacing.xs + 2 * AppSpacing.sm;
+        final full = constraints.maxWidth >= textWidth + iconAndPadding;
+        return Tooltip(
+          message: '添加事件',
+          child: SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: widget.actions.onAddCategory,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, AppSizes.button),
+                tapTargetSize: MaterialTapTargetSize.padded,
+                padding: AppSpacing.chip,
+                backgroundColor: surfaces.card,
+                side: BorderSide(color: surfaces.border),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppRadius.badgeAll,
+                ),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.add, size: AppSpacing.block),
+                    const SizedBox(width: AppSpacing.xs),
+                    Text(full ? '添加事件' : '添加',
+                        style: AppText.caption
+                            .copyWith(fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }),
     );
   }
 
@@ -239,9 +272,7 @@ class _CategorySidebarState extends State<CategorySidebar> {
           width: available,
           child: Column(
             children: [
-              _buildAddCategoryButton(
-                  showLabel:
-                      available >= AppSizes.desktopCategoryPanelDefaultWidth),
+              _buildAddCategoryButton(),
               _buildArchivedEntry(
                   showLabel:
                       available >= AppSizes.desktopCategoryPanelDefaultWidth),

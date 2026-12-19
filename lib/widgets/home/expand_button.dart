@@ -1,4 +1,8 @@
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:material_ui/material_ui.dart';
+
+import '../../theme/app_tokens.dart';
+import '../../utils/platform_features.dart';
 
 /// 展开/折叠按钮，通过记录按下位置过滤拖动手势。
 class ExpandButton extends StatefulWidget {
@@ -22,7 +26,9 @@ class _ExpandButtonState extends State<ExpandButton> {
   Widget build(BuildContext context) {
     return Listener(
       behavior: HitTestBehavior.opaque,
-      onPointerDown: (event) => _downPosition = event.position,
+      onPointerDown: (event) => _downPosition =
+          event.buttons == kPrimaryButton ? event.position : null,
+      onPointerCancel: (_) => _downPosition = null,
       onPointerUp: (event) {
         if (_downPosition != null) {
           final distance = (event.position - _downPosition!).distance;
@@ -32,12 +38,13 @@ class _ExpandButtonState extends State<ExpandButton> {
         }
         _downPosition = null;
       },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      child: SizedBox(
+        width: isDesktopPlatform ? AppSpacing.xl : AppSizes.segmented,
+        height: isDesktopPlatform ? AppSizes.segmented : AppSizes.button,
         child: Icon(
           widget.isExpanded ? Icons.expand_less : Icons.expand_more,
           color: Theme.of(context).colorScheme.onSurfaceVariant,
-          size: 16,
+          size: AppSpacing.lg,
         ),
       ),
     );
