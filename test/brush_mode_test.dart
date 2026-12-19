@@ -309,6 +309,25 @@ void main() {
     await _drainPendingSync(tester);
   });
 
+  testWidgets('合并时间块只标记点中的一格，取消选区不修改原事件', (tester) async {
+    final provider = await _pumpHome(tester);
+    provider.scheduleActions.assignCategoryToSlots(
+        {54, 55, 56, 57, 58, 59}, _category(provider, '工作'));
+    await tester.pump();
+    final geometry = _gridGeometry(tester, provider, _todayColumn);
+    await _selectCell(tester, _visiblePoint(geometry, 56));
+    expect(find.textContaining('09:20-09:30'), findsOneWidget);
+    final marked = find.byKey(const ValueKey('slot-mark-56'));
+    expect(tester.getSize(marked).width, closeTo(geometry.columnWidth, 1));
+    expect(find.byKey(const ValueKey('slot-mark-55')), findsNothing);
+    expect(find.byKey(const ValueKey('slot-mark-57')), findsNothing);
+    await tester.tap(find.byTooltip('取消选择'));
+    await tester.pump();
+    expect(marked, findsNothing);
+    expect(_labelAt(provider, 56), '工作');
+    await _drainPendingSync(tester);
+  });
+
   testWidgets('桌面缩窄时单日显示，恢复三日后选区与滚动保持', (tester) async {
     final provider = await _pumpHome(tester);
     final axis = tester

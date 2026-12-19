@@ -42,6 +42,7 @@ import '../utils/app_snack_bar.dart';
 import '../utils/haptics.dart';
 import '../utils/keyboard_dismiss.dart';
 import '../utils/local_day_range.dart';
+import '../utils/menu_bar_summary.dart';
 import '../utils/timeline_geometry.dart';
 
 
@@ -551,6 +552,7 @@ class HomeScreenState extends State<HomeScreen> {
         children: [
           Column(
             children: [
+              if (!isDesktopPlatform) _selectionBar(currentDate, mobile: true),
               Expanded(
                 child: LayoutBuilder(builder: (context, constraints) {
                   final resizable = isDesktopPlatform && desktopLayout != null;
@@ -632,7 +634,8 @@ class HomeScreenState extends State<HomeScreen> {
                                                   height: kDayHeaderHeight,
                                                   color: surfaces.joinDivider),
                                             Expanded(
-                                                child: DayHeader(date: date)),
+                                                child: _selectionBar(date,
+                                                    singleDay: !threeDays)),
                                           ],
                                         ],
                                       ),
@@ -1232,6 +1235,75 @@ class HomeScreenState extends State<HomeScreen> {
 
   void _showKeyboardShortcutHelp() {
     if (mounted) DesktopShortcutSettingsScreen.open(context);
+  }
+
+  Widget _selectionBar(DateTime date,
+      {bool mobile = false, bool singleDay = false}) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: mobile ? AppSizes.button : kDayHeaderHeight,
+      child: ValueListenableBuilder<SlotSelection>(
+        valueListenable: _selectionPreview,
+        builder: (context, selection, _) {
+          final day = selection.date;
+          final a = selection.start;
+          final b = selection.end;
+          if (day == null ||
+              a == null ||
+              b == null ||
+              (!singleDay && !_isSameDay(day, date))) {
+            if (!mobile) return DayHeader(date: date);
+            return Row(
+              children: [
+                SizedBox(
+                  width: AppSizes.gridTimeAxis,
+                  child: Icon(Icons.swap_vert,
+                      color: scheme.primary, size: AppSpacing.block),
+                ),
+                Expanded(
+                  child: Text(
+                    _isBrushMode
+                        ? '上下滑动左侧时间轴 · 拖动网格涂写'
+                        : '上下滑动左侧时间轴 · 拖选时间后点事件',
+                    style: AppText.caption
+                        .copyWith(color: scheme.onSurfaceVariant),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            );
+          }
+          final start = (a < b ? a : b) * 10;
+          final end = ((a > b ? a : b) + 1) * 10;
+          final prefix = mobile ? '' : '${day.month}/${day.day}  ';
+          return ColoredBox(
+            color: context.wallpaperFill(scheme.primaryContainer),
+            child: Row(
+              children: [
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '$prefix${formatMenuBarRange(start, end)} · ${formatMenuBarDuration(end - start)}',
+                      style: AppText.caption
+                          .copyWith(color: scheme.onPrimaryContainer),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '取消选择',
+                  onPressed: _clearSelection,
+                  icon: const Icon(Icons.close, size: AppSpacing.block),
+                  color: scheme.onPrimaryContainer,
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _clearSelection() {

@@ -491,6 +491,7 @@ class _TimeGridState extends State<TimeGrid> {
           behavior: HitTestBehavior.opaque,
           // 触控板双指滑动交给外层滚时间轴，不能在这里变成拖选。
           supportedDevices: _selectionDevices,
+          dragStartBehavior: DragStartBehavior.down,
           onTapDown: (details) {
             if (_resize != null) return;
             if (_suppressTapOnce) {
@@ -593,12 +594,14 @@ class _TimeGridState extends State<TimeGrid> {
                   )) {
                 span++;
               }
-              var highlighted = false;
-              var preview = false;
-              for (var k = 0; k < span; k++) {
-                if (_isHighlighted(hour * 6 + minute + k)) highlighted = true;
-                if (_isBrushPreview(hour * 6 + minute + k)) preview = true;
-              }
+              // 保留整段的布局、标签和两端把手，只在真实覆盖的格子上叠加选区。
+              final marked = widget.dragStartIndex == null &&
+                      widget.brushPreviewIndices.isEmpty
+                  ? const <bool>[]
+                  : <bool>[
+                      for (var k = 0; k < span; k++)
+                        _isHighlighted(index + k) || _isBrushPreview(index + k),
+                    ];
 
               final startMinutes = hour * 60 + minute * 10;
               final categoryName = slot.categoryId == null
@@ -608,9 +611,8 @@ class _TimeGridState extends State<TimeGrid> {
                   ? '${_clockOf(startMinutes)}–${_clockOf(startMinutes + span * 10)}'
                   : '${_clockOf(startMinutes)}–${_clockOf(startMinutes + span * 10)}'
                       ' · $categoryName';
-              final labelColor = highlighted
-                  ? colorScheme.onSurface
-                  : AppSemanticColors.onColor(slot.color!, over: surfaces.page);
+              final labelColor =
+                  AppSemanticColors.onColor(slot.color!, over: surfaces.page);
 
               final blockRange = findTimeBlockRange(daySlots, index);
               final resizingThisBlock = session != null &&
@@ -657,26 +659,52 @@ class _TimeGridState extends State<TimeGrid> {
                   right: _shouldBridgeRight(daySlots, index + span - 1) ? 0 : 1,
                 ),
                 decoration: BoxDecoration(
-                  // 刷子预览不改已有事件的颜色，只在外圈加一道主色描边
-                  color: highlighted ? highlightColor : slot.color!,
-                  border: preview
-                      ? Border.all(color: brushPreviewBorder, width: 2)
-                      : null,
-                  borderRadius: _computeSegmentBorderRadius(
-                      daySlots, hour, minute, span, highlighted),
+                  color: slot.color!,
+                  border: blockActive ? Border.all(color: labelColor) : null,
+                  borderRadius:
+                      _computeSegmentBorderRadius(daySlots, hour, minute, span),
                 ),
-                // 极端字体放大时两行也放不下，裁掉而不是盖到相邻块
                 clipBehavior: Clip.hardEdge,
-                child: Center(
-                  child: EventLabelText(
-                    text: label,
-                    maxLines: labelStyle.maxLines,
-                    // 气泡补上时间段和分类：长按看到的信息比"两行"更多
-                    detail: detail,
-                    // 刷子模式下整列由外层 Listener 接管指针
-                    enableTooltip: !widget.brushMode,
-                    style: AppText.gridLabel.copyWith(color: labelColor),
-                  ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (marked.contains(true))
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var k = 0; k < marked.length; k++)
+                            Expanded(
+                              child: marked[k]
+                                  ? DecoratedBox(
+                                      key: ValueKey('slot-mark-${index + k}'),
+                                      decoration: BoxDecoration(
+                                        color: AppSemanticColors.onColor(
+                                                labelColor)
+                                            .withValues(alpha: 0.28),
+                                        border: Border(
+                                          top: BorderSide(
+                                              color: labelColor, width: 2),
+                                          bottom: BorderSide(
+                                              color: labelColor, width: 2),
+                                        ),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                        ],
+                      ),
+                    Center(
+                      child: EventLabelText(
+                        text: label,
+                        maxLines: labelStyle.maxLines,
+                        // 气泡补上时间段和分类：长按看到的信息比"两行"更多
+                        detail: detail,
+                        // 刷子模式下整列由外层 Listener 接管指针
+                        enableTooltip: !widget.brushMode,
+                        style: AppText.gridLabel.copyWith(color: labelColor),
+                      ),
+                    ),
+                  ],
                 ),
               );
 
@@ -795,9 +823,8 @@ class _TimeGridState extends State<TimeGrid> {
   bool _shouldBridgeRight(List<TimeSlot> daySlots, int index) =>
       index % 6 != 5 && canJoinTimeSlots(daySlots[index], daySlots[index + 1]);
 
-  BorderRadius _computeSegmentBorderRadius(List<TimeSlot> daySlots, int hour,
-      int startMinute, int span, bool isHighlighted) {
-    if (isHighlighted) return AppRadius.gridAll;
+  BorderRadius _computeSegmentBorderRadius(
+      List<TimeSlot> daySlots, int hour, int startMinute, int span) {
     final startIndex = hour * 6 + startMinute;
     final endIndex = startIndex + span - 1;
     final leftRounded = startIndex % 6 == 0 ||
