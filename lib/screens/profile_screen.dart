@@ -162,7 +162,7 @@ class ProfileScreenState extends State<ProfileScreen>
           // 该徽章只反映 Google 日历同步，桌面端本就关闭 Google 同步，不再展示。
           if (!isDesktopPlatform)
             CalendarSyncStatusBadge(
-              onNotLoggedIn: () => Scaffold.of(context).openDrawer(),
+              onNotLoggedIn: openSettings,
               onOpenSyncCenter: () => Navigator.of(context).push<void>(
                 MaterialPageRoute<void>(
                   builder: (_) => const SyncCenterScreen(
