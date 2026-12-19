@@ -471,7 +471,8 @@ void main() {
         of: find.byType(AlertDialog), matching: find.text('确定')));
     await tester.pumpAndSettle();
     expect(find.text('运动超过6小时'), findsOneWidget);
-    await tester.tap(find.text('确定'));
+    expect(find.byType(BackButton), findsOneWidget);
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(provider.targetStats.targetById('duration')!.period, '每9天');
     expect(provider.targetStats.targetById('duration')!.durationHours, 6);

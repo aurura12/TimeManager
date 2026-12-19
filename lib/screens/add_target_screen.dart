@@ -532,6 +532,22 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
     );
   }
 
+  Widget _typeField() => DropdownButtonFormField<TargetType>(
+        key: const ValueKey('target_type'),
+        initialValue: _selectedType,
+        decoration: const InputDecoration(labelText: '目标类型'),
+        isExpanded: true,
+        items: [
+          for (final type in TargetType.values)
+            DropdownMenuItem(value: type, child: Text(_getTypeName(type))),
+        ],
+        onChanged: _isSaving
+            ? null
+            : (value) {
+                if (value != null) _changeType(value);
+              },
+      );
+
   Widget _buildDesktopFields() {
     final scheme = Theme.of(context).colorScheme;
     final provider = context.read<CategorySidebarView>();
@@ -548,21 +564,7 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
       events[selectedEvent] = '$_eventName（原关联事件）';
     }
 
-    final type = DropdownButtonFormField<TargetType>(
-      key: const ValueKey('target_type'),
-      initialValue: _selectedType,
-      decoration: const InputDecoration(labelText: '目标类型'),
-      isExpanded: true,
-      items: [
-        for (final type in TargetType.values)
-          DropdownMenuItem(value: type, child: Text(_getTypeName(type))),
-      ],
-      onChanged: _isSaving
-          ? null
-          : (value) {
-              if (value != null) _changeType(value);
-            },
-    );
+    final type = _typeField();
     final comparison = DropdownButtonFormField<String>(
       key: const ValueKey('target_comparison'),
       initialValue: _compareType,
@@ -829,48 +831,17 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
   @override
   Widget build(BuildContext context) {
     if (widget.asDialog) return _buildDesktopEditor();
-    final colorScheme = Theme.of(context).colorScheme;
-    Color activeColor = _selectedColor;
+    final activeColor = _selectedColor;
 
     return Scaffold(
       appBar: AppBar(
-        leadingWidth: 80,
-        leading: TextButton(
-          onPressed: _isSaving ? null : _saveTarget,
-          style: TextButton.styleFrom(
-            foregroundColor: colorScheme.onSurface,
-          ),
-          child: Text("确定", style: AppText.sectionTitle.copyWith(fontWeight: FontWeight.normal)),
-        ),
-        title: Text(widget.target != null ? "编辑计划" : "制定计划"),
+        leading: BackButton(onPressed: _closeEditor),
+        title: Text(widget.target != null ? '编辑目标' : '新建目标'),
         centerTitle: true,
         actions: [
-          PopupMenuButton<TargetType>(
-            initialValue: _selectedType,
-            onSelected: (TargetType type) {
-              _changeType(type);
-            },
-            child: Row(
-              children: [
-                Text(_getTypeName(_selectedType),
-                    style: TextStyle(
-                      color: colorScheme.onSurface,
-                    )),
-                Icon(
-                  Icons.arrow_drop_down,
-                  color: colorScheme.onSurface,
-                ),
-                const SizedBox(width: 10),
-              ],
-            ),
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                  value: TargetType.duration, child: Text("时长目标")),
-              const PopupMenuItem(
-                  value: TargetType.timePoint, child: Text("时间点目标")),
-              const PopupMenuItem(
-                  value: TargetType.frequency, child: Text("次数目标")),
-            ],
+          TextButton(
+            onPressed: _isSaving ? null : _saveTarget,
+            child: const Text('保存'),
           ),
         ],
       ),
@@ -881,24 +852,16 @@ class _AddTargetScreenState extends State<AddTargetScreen> {
           children: [
             // 1. 预览卡片
             _buildPreviewCard(activeColor),
-            // 2. 颜色选择器
+            Padding(padding: AppSpacing.page, child: _typeField()),
+            const SizedBox(height: AppSpacing.lg),
             _buildColorPicker(),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                "点击下方按钮制定计划",
-                style: AppText.caption.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
             // 3. 周期选择
             if (_selectedType != TargetType.timePoint) ...[
-              _buildSectionTitle("周期:"),
+              _buildSectionTitle('周期'),
               _buildPeriodGrid(),
             ],
             const SizedBox(height: 20),
-            _buildSectionTitle("计划内容:"),
+            _buildSectionTitle('目标内容'),
             // 4. 表单内容
             _buildTargetContentForm(),
           ],

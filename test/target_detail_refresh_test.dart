@@ -253,7 +253,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.text('确定'));
+    await tester.tap(find.text('保存'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 

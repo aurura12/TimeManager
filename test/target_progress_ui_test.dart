@@ -380,10 +380,10 @@ void main() {
         additionalTargets: [frequency, point]);
     provider.scheduleActions.assignCategoryToSlots(
         {for (var i = 48; i < 60; i++) i, 72, 78}, _category);
-    await tester.pumpWidget(withContracts(provider, 
-            MaterialApp(theme: AppTheme.light(), home: const TargetScreen())));
+    await tester.pumpWidget(withContracts(provider,
+        MaterialApp(theme: AppTheme.light(), home: const TargetScreen())));
     await tester.pumpAndSettle();
-    expect(find.text(desktop ? '目标' : '我的计划'), findsOneWidget);
+    expect(find.text('目标'), findsOneWidget);
     expect(find.text('2.33 / 5 小时'), findsOneWidget);
     expect(find.text('3 / 3 次'), findsOneWidget);
     expect(find.text('今日准时'), findsOneWidget);

@@ -71,7 +71,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
         platform == TargetPlatform.windows || platform == TargetPlatform.macOS;
     return Scaffold(
       appBar: AppBar(
-        title: Text(desktop ? '目标' : '我的计划'),
+        title: const Text('目标'),
         centerTitle: !desktop,
         // 如果是在底部导航栏的主页，通常不需要 leading 返回键，如有需要可自行开启
         actions: [
@@ -105,7 +105,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
                 Padding(
                   padding: const EdgeInsets.all(AppSpacing.xl),
                   child: Text(
-                    "暂无计划，点击右上角添加",
+                    "暂无目标，点击右上角添加",
                     textAlign: TextAlign.center,
                     style: AppText.body
                         .copyWith(color: colorScheme.onSurfaceVariant),
