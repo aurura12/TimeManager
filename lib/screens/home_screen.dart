@@ -517,7 +517,9 @@ class HomeScreenState extends State<HomeScreen> {
         titleSpacing: AppSpacing.sm,
         // 仅 Windows：切换日期的按钮居中；安卓保持默认左对齐
         centerTitle: isDesktopPlatform,
-        actionsPadding: const EdgeInsets.only(right: AppSpacing.lg),
+        actionsPadding: EdgeInsets.only(
+          right: isDesktopPlatform ? AppSpacing.lg : AppSpacing.xs,
+        ),
         title: HomeAppBarDateNav(
           date: currentDate,
           onPreviousDay: _goToPreviousDay,

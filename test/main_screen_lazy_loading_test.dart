@@ -418,7 +418,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsNothing);
     await shortcut(tester, LogicalKeyboardKey.digit1);
-    await tester.tap(find.byTooltip('键盘快捷键'));
+    // 360 宽时工具收进菜单，日期与同步入口保留在顶栏。
+    await tester.tap(find.byTooltip('记录工具'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('键盘快捷键'));
     await tester.pumpAndSettle();
     expect(find.byType(DesktopShortcutSettingsScreen), findsOneWidget);
   }, skip: !isDesktopPlatform);

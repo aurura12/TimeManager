@@ -65,20 +65,22 @@ class HomeAppBarDateNav extends StatelessWidget {
         Flexible(
           child: GestureDetector(
             onTap: onTapDate,
-            child: Platform.isWindows
-                ? WindowsDateNavLabel(
-                    text: dateLabel,
-                    underlineColor: colorScheme.onSurfaceVariant,
-                  )
-                : Text(
-                    dateLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      decoration: TextDecoration.underline,
-                      decorationColor: colorScheme.onSurfaceVariant,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Platform.isWindows
+                  ? WindowsDateNavLabel(
+                      text: dateLabel,
+                      underlineColor: colorScheme.onSurfaceVariant,
+                    )
+                  : Text(
+                      dateLabel,
+                      maxLines: 1,
+                      style: TextStyle(
+                        decoration: TextDecoration.underline,
+                        decorationColor: colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
+            ),
           ),
         ),
         _iconButton(
@@ -134,18 +136,41 @@ class HomeAppBarActions extends StatelessWidget {
   }
 
   List<Widget> _buildButtons(BuildContext context) {
-    // 临时打开隐藏页时多了返回键；窄窗口把工具收进菜单，为日期导航留出空间。
-    if (ModalRoute.of(context)?.impliesAppBarDismissal == true &&
-        MediaQuery.sizeOf(context).width < AppSizes.dialogMaxWidth) {
+    final width = MediaQuery.sizeOf(context).width;
+    final hasBackButton =
+        ModalRoute.of(context)?.impliesAppBarDismissal == true;
+    // 手机常用宽度下直接保留查看对方日程的入口。窄屏或放大字体后再折叠。
+    final largeText =
+        MediaQuery.textScalerOf(context).scale(AppText.pageTitle.fontSize!) >
+            AppText.pageTitle.fontSize!;
+    final compact = width < AppSizes.minTapTarget * 8 ||
+        (width < AppSizes.dialogMaxWidth && (isDesktopPlatform || largeText)) ||
+        (hasBackButton && width < AppSizes.desktopCalendarMinWidth);
+    final sync = SyncStatusButton(
+      modules: const [
+        SyncModule.schedule,
+        SyncModule.categories,
+        SyncModule.googleCalendar,
+      ],
+      onPressed: onOpenSyncCenter,
+    );
+    if (compact) {
+      final directUndo = !hasBackButton && width >= AppSizes.minTapTarget * 7;
       return [
         _iconButton(
           icon: Icons.search,
           tooltip: '搜索记录',
           onPressed: onSearch,
         ),
+        if (directUndo)
+          _iconButton(
+            icon: Icons.undo,
+            tooltip: '撤销',
+            onPressed: canUndo ? onUndo : null,
+          ),
         PopupMenuButton<_ToolbarAction>(
           tooltip: '记录工具',
-          icon: const Icon(Icons.more_vert),
+          icon: Icon(remoteViewEnabled ? Icons.people : Icons.more_vert),
           onSelected: (action) {
             switch (action) {
               case _ToolbarAction.keyboardHelp:
@@ -164,12 +189,13 @@ class HomeAppBarActions extends StatelessWidget {
                 value: _ToolbarAction.keyboardHelp,
                 child: Text('键盘快捷键'),
               ),
-            PopupMenuItem(
-              value: _ToolbarAction.undo,
-              enabled: canUndo,
-              child: Text('撤销'),
-            ),
-            if (isDesktopPlatform)
+            if (!directUndo)
+              PopupMenuItem(
+                value: _ToolbarAction.undo,
+                enabled: canUndo,
+                child: const Text('撤销'),
+              ),
+            if (isDesktopPlatform || canRedo)
               PopupMenuItem(
                 value: _ToolbarAction.redo,
                 enabled: canRedo,
@@ -181,6 +207,7 @@ class HomeAppBarActions extends StatelessWidget {
             ),
           ],
         ),
+        sync,
       ];
     }
     return [
@@ -250,15 +277,7 @@ class HomeAppBarActions extends StatelessWidget {
         ),
         onPressed: onToggleRemoteView,
       ),
-      // 记录页不再提供同步动作：异常才出现红点，点击进同步中心。
-      SyncStatusButton(
-        modules: const [
-          SyncModule.schedule,
-          SyncModule.categories,
-          SyncModule.googleCalendar,
-        ],
-        onPressed: onOpenSyncCenter,
-      ),
+      sync,
     ];
   }
 }
