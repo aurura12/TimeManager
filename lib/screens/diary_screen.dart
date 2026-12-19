@@ -41,6 +41,8 @@ import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/day_change_boundary.dart';
+import '../widgets/diary_markdown.dart';
+import '../utils/platform_features.dart';
 import '../widgets/desktop_shortcut_host.dart';
 import '../widgets/motion_transitions.dart';
 
@@ -71,6 +73,8 @@ class DiaryScreen extends StatefulWidget {
   State<DiaryScreen> createState() => _DiaryScreenState();
 }
 
+enum _DiaryMode { edit, preview, split }
+
 class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   late final DiaryLocalStorage _store = context.read<DiaryLocalStorage>();
   late final DiarySearchIndex _search = context.read<DiarySearchIndex>();
@@ -96,6 +100,14 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
 
   /// 编辑框区域：滑动切日要避开它，否则会抢走文字选择。
   final GlobalKey _editorAreaKey = GlobalKey();
+  final _editorFocus = FocusNode(debugLabel: '日记正文');
+  _DiaryMode _mode = _DiaryMode.edit;
+
+  void _setMode(_DiaryMode mode) {
+    if (mode == _DiaryMode.preview) _editorFocus.unfocus();
+    setState(() => _mode = mode);
+  }
+
   int? _swipePointer;
   Offset? _swipeStart;
   Duration? _swipeStartStamp;
@@ -262,6 +274,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     _identitySubscription.cancel();
     _autoPush.dispose();
     _ctx.dispose();
+    _editorFocus.dispose();
     _draft.dispose();
     super.dispose();
   }
@@ -383,7 +396,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         TextSelection.collapsed(offset: offset + insertStr.length + 1);
   }
 
-  Future<void> _switchContext({
+  Future<bool> _switchContext({
     DiaryKind? kind,
     DateTime? date,
   }) async {
@@ -391,6 +404,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     if (!switched) {
       _showMessage('本地保存失败，暂时无法切换日记，请检查存储空间');
     }
+    return switched;
   }
 
   void _onDateSelected(DateTime date) async {
@@ -439,10 +453,13 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     );
 
     if (result != null && mounted) {
-      await _switchContext(
+      final switched = await _switchContext(
         kind: result.kind == 'g' ? DiaryKind.g : DiaryKind.j,
         date: result.date,
       );
+      if (mounted && switched && !_isReadOnlyContext) {
+        _setMode(_DiaryMode.preview);
+      }
     }
   }
 
@@ -856,50 +873,283 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildDiaryStatus(ColorScheme colorScheme) {
-    final status = _diaryStatus;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        // 背景启用时跟随「界面不透明度」
-        color: context.wallpaperFill(colorScheme.surfaceContainerHigh),
-        borderRadius: AppRadius.controlAll,
-      ),
-      child: Row(
-        children: [
-          Icon(
-            status.icon,
-            size: 18,
-            color: status.isError ? colorScheme.error : colorScheme.primary,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  status.text,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+  Widget _buildDiaryStatus({required bool compact, required _DiaryMode mode}) {
+    final scheme = Theme.of(context).colorScheme;
+    // 控制器的监听先于此 builder 更新置脏状态，只刷新状态行。
+    return ValueListenableBuilder<String>(
+      valueListenable: _draft.text,
+      builder: (context, value, _) {
+        final status = _diaryStatus;
+        final readOnly = _isReadOnlyContext;
+        final title = readOnly && !_processing
+            ? '${_kindDisplayName(_kind)}的日记 · 只读'
+            : status.text;
+        final color = status.isError ? scheme.error : scheme.onSurfaceVariant;
+        final compactLabel =
+            '${_kindDisplayName(_kind)} · ${DateFormat('M月d日').format(_selectedDate)}';
+        return Row(
+          children: [
+            Icon(status.icon, color: color, size: AppSpacing.lg),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Tooltip(
+                message: status.detail,
+                child: Text(
+                  compact && !status.isError && !readOnly
+                      ? '$compactLabel · $title'
+                      : title,
+                  style: AppText.caption.copyWith(color: color),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  status.detail,
-                  style: AppText.caption.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+              ),
+            ),
+            if (_currentConflict != null)
+              TextButton(
+                onPressed: _processing ? null : _openConflictResolution,
+                child: const Text('处理冲突'),
+              ),
+            if (compact && !readOnly) ...[
+              TextButton(
+                onPressed: () => _setMode(mode == _DiaryMode.preview
+                    ? _DiaryMode.edit
+                    : _DiaryMode.preview),
+                child: Text(mode == _DiaryMode.preview ? '编辑' : '预览'),
+              ),
+              if (_editorFocus.hasFocus)
+                IconButton(
+                  tooltip: '收起键盘',
+                  icon: const Icon(Icons.keyboard_hide_outlined),
+                  onPressed: _editorFocus.unfocus,
                 ),
-                if (_currentConflict != null)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: _processing ? null : _openConflictResolution,
-                      child: const Text('处理冲突'),
-                    ),
-                  ),
-              ],
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _dateControls() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: desktopShortcutTooltip(
+              context, '前一天', DesktopShortcutActionType.previousDay),
+          onPressed: _dateNavigationEnabled ? _goToPreviousDay : null,
+          icon: const Icon(Icons.chevron_left),
+        ),
+        Flexible(
+          child: OutlinedButton.icon(
+            onPressed: _processing ? null : _showCalendarPicker,
+            icon:
+                const Icon(Icons.calendar_today_outlined, size: AppSpacing.lg),
+            label: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(DateFormat('yyyy年M月d日').format(_selectedDate)),
             ),
           ),
+        ),
+        IconButton(
+          tooltip: desktopShortcutTooltip(
+              context, '后一天', DesktopShortcutActionType.nextDay),
+          onPressed: _dateNavigationEnabled ? _goToNextDay : null,
+          icon: const Icon(Icons.chevron_right),
+        ),
+      ],
+    );
+  }
+
+  Widget _toolbar(_DiaryMode mode, bool canSplit) {
+    final identity = SegmentedButton<DiaryKind>(
+      showSelectedIcon: false,
+      segments: const [
+        ButtonSegment(value: DiaryKind.g, label: Text('乖乖')),
+        ButtonSegment(value: DiaryKind.j, label: Text('晶晶')),
+      ],
+      selected: {_kind},
+      onSelectionChanged: _processing || _shortcutDateChanging
+          ? null
+          : (selection) => unawaited(_changeKind(selection.first)),
+    );
+    final modes = SegmentedButton<_DiaryMode>(
+      showSelectedIcon: false,
+      segments: [
+        const ButtonSegment(value: _DiaryMode.edit, label: Text('编辑')),
+        const ButtonSegment(value: _DiaryMode.preview, label: Text('预览')),
+        if (canSplit)
+          const ButtonSegment(value: _DiaryMode.split, label: Text('分栏')),
+      ],
+      selected: {mode},
+      onSelectionChanged: (selection) => _setMode(selection.first),
+    );
+    return LayoutBuilder(builder: (context, constraints) {
+      final scale =
+          MediaQuery.textScalerOf(context).scale(AppText.body.fontSize!) /
+              AppText.body.fontSize!;
+      if (constraints.maxWidth >= AppSizes.desktopFormMaxWidth * scale) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [identity, _dateControls(), if (!_isReadOnlyContext) modes],
+        );
+      }
+      return Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                  child: FittedBox(fit: BoxFit.scaleDown, child: identity)),
+              if (!_isReadOnlyContext) ...[
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: modes)),
+              ],
+            ],
+          ),
+          _dateControls(),
         ],
+      );
+    });
+  }
+
+  Widget _editor() {
+    final disabled = _shortcutDateChanging || _processing;
+    return Stack(
+      children: [
+        TextField(
+          controller: _draft.body,
+          focusNode: _editorFocus,
+          maxLines: null,
+          expands: true,
+          onTapOutside: dismissKeyboardOnTapOutside,
+          readOnly: disabled,
+          textAlignVertical: TextAlignVertical.top,
+          decoration: const InputDecoration(
+            hintText: '写下今天发生的事…',
+            contentPadding: EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.lg,
+              AppSizes.button,
+              AppSpacing.md,
+            ),
+            border: OutlineInputBorder(borderRadius: AppRadius.controlAll),
+          ),
+        ),
+        Positioned(
+          top: 0,
+          right: 0,
+          child: IconButton(
+            tooltip: '插入当前时间',
+            onPressed: disabled ? null : _insertCurrentTime,
+            icon: const Icon(Icons.access_time, size: AppSpacing.block),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _preview() {
+    final surfaces = AppSurfaces.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: surfaces.card,
+        borderRadius: AppRadius.controlAll,
+        border: Border.all(color: surfaces.border),
+      ),
+      child: SingleChildScrollView(
+        key: PageStorageKey((_kind, _selectedDate)),
+        primary: false,
+        padding: AppSpacing.cardComfortable,
+        child: ValueListenableBuilder<String>(
+          valueListenable: _draft.text,
+          builder: (context, value, _) => value.trim().isEmpty
+              ? Text('这一天还没有日记',
+                  style: AppText.body.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant))
+              : DiaryMarkdown(value),
+        ),
+      ),
+    );
+  }
+
+  Widget _workspace(BuildContext context, BoxConstraints bounds) {
+    final canSplit =
+        isDesktopPlatform && bounds.maxWidth >= AppSizes.diarySplitBreakpoint;
+    final mode = _isReadOnlyContext
+        ? _DiaryMode.preview
+        : !canSplit && _mode == _DiaryMode.split
+            ? _DiaryMode.edit
+            : _mode;
+    final split = mode == _DiaryMode.split;
+    final preview = mode == _DiaryMode.preview;
+    // 外层 Scaffold 可能已消费 MediaQuery.viewInsets。仅软键盘弹出时隐藏导航，
+    // 桌面矮窗与手机横屏仍能翻日和切换身份。
+    final compact = View.of(context).viewInsets.bottom > 0;
+    final shortWindow = bounds.maxHeight < AppSizes.minTapTarget * 6;
+    final padding = compact ? AppSpacing.sm : AppSpacing.lg;
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: AppSizes.diaryColumnMaxWidth * (split ? 2 : 1),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+              horizontal: padding, vertical: compact ? 0 : AppSpacing.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!compact)
+                if (shortWindow)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: AppSizes.desktopFormMaxWidth *
+                          MediaQuery.textScalerOf(context)
+                              .scale(AppText.body.fontSize!) /
+                          AppText.body.fontSize!,
+                      child: _toolbar(mode, canSplit),
+                    ),
+                  )
+                else
+                  _toolbar(mode, canSplit),
+              Padding(
+                padding:
+                    EdgeInsets.symmetric(vertical: compact ? 0 : AppSpacing.sm),
+                child: _buildDiaryStatus(compact: compact, mode: mode),
+              ),
+              Expanded(
+                child: ValueChangeTransition(
+                  value: (_kind, _selectedDate),
+                  child: Row(
+                    key: _editorAreaKey,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            // 只切换可见性，让未保存的输入、选区和编辑器滚动位置保留在原处。
+                            if (!_isReadOnlyContext)
+                              Offstage(
+                                offstage: preview,
+                                child: ExcludeFocus(
+                                    excluding: preview, child: _editor()),
+                              ),
+                            if (preview) _preview(),
+                          ],
+                        ),
+                      ),
+                      if (split) ...[
+                        const SizedBox(width: AppSpacing.lg),
+                        Expanded(child: _preview()),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1009,153 +1259,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       ),
       body: Column(
         children: [
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      SegmentedButton<DiaryKind>(
-                        segments: const [
-                          ButtonSegment(
-                            value: DiaryKind.g,
-                            label: Text('乖乖'),
-                          ),
-                          ButtonSegment(
-                            value: DiaryKind.j,
-                            label: Text('晶晶'),
-                          ),
-                        ],
-                        selected: {_kind},
-                        onSelectionChanged: _processing || _shortcutDateChanging
-                            ? null
-                            : (selection) {
-                                if (selection.isNotEmpty) {
-                                  unawaited(_changeKind(selection.first));
-                                }
-                              },
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: desktopShortcutTooltip(context, '前一天',
-                                DesktopShortcutActionType.previousDay),
-                            onPressed: _dateNavigationEnabled
-                                ? _goToPreviousDay
-                                : null,
-                            icon: const Icon(Icons.chevron_left),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _processing ? null : _showCalendarPicker,
-                            icon: const Icon(Icons.calendar_today_outlined,
-                                size: 16),
-                            label: Text(
-                              DateFormat('yyyy年M月d日').format(_selectedDate),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: desktopShortcutTooltip(context, '后一天',
-                                DesktopShortcutActionType.nextDay),
-                            onPressed:
-                                _dateNavigationEnabled ? _goToNextDay : null,
-                            icon: const Icon(Icons.chevron_right),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  // Windows 只读提示：查看对方日记分区时不可同步
-                  if (_isReadOnlyContext) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: colorScheme.secondaryContainer,
-                        borderRadius: AppRadius.controlAll,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.visibility_outlined,
-                              size: 16,
-                              color: AppSemanticColors.readableOn(
-                                  AppSemanticColors.warning,
-                                  colorScheme.secondaryContainer)),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '正在查看${_kindDisplayName(_kind)}的日记分区（只读，不可提交到远端）',
-                              style: AppText.caption.copyWith(
-                                color: colorScheme.onSecondaryContainer,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  _buildDiaryStatus(colorScheme),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    // 切日 / 切分区时只淡入，编辑器本身（controller、GlobalKey）
-                    // 不动，草稿与光标位置都不受影响。
-                    child: ValueChangeTransition(
-                      value: (_kind, _selectedDate),
-                      child: Stack(
-                        key: _editorAreaKey,
-                        children: [
-                          TextField(
-                            controller: _draft.body,
-                            maxLines: null,
-                            expands: true,
-                            onTapOutside: dismissKeyboardOnTapOutside,
-                            readOnly: _isReadOnlyContext ||
-                                _shortcutDateChanging ||
-                                _processing,
-                            textAlignVertical: TextAlignVertical.top,
-                            decoration: InputDecoration(
-                              hintText:
-                                  _isReadOnlyContext ? '当前分区仅供查看' : '写下今天发生的事…',
-                              contentPadding: const EdgeInsets.only(
-                                top: 16,
-                                left: 12,
-                                right: 44,
-                                bottom: 12,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: AppRadius.controlAll,
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            top: 0,
-                            right: 0,
-                            child: IconButton(
-                              tooltip: '插入当前时间',
-                              onPressed: _isReadOnlyContext ||
-                                      _shortcutDateChanging ||
-                                      _processing
-                                  ? null
-                                  : _insertCurrentTime,
-                              icon: const Icon(Icons.access_time, size: 20),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          Expanded(child: LayoutBuilder(builder: _workspace)),
           ValueListenableBuilder<double>(
             valueListenable: _search.progress,
             builder: (context, value, child) {

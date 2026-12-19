@@ -10,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:time_manager/models/diary_kind.dart';
 import 'package:time_manager/screens/diary_screen.dart';
+import 'package:time_manager/utils/platform_features.dart';
+import 'package:time_manager/widgets/diary_markdown.dart';
 
 import 'support/contracts.dart';
 import 'package:time_manager/services/app_identity_service.dart';
@@ -78,6 +80,104 @@ Future<void> _pumpDiary(WidgetTester tester) async {
 void main() {
   setUp(AppIdentityService.resetForTesting);
   tearDown(AppIdentityService.resetForTesting);
+
+  testWidgets('手机预览保留草稿和选区，高键盘下仍有多行编辑空间', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pumpDiary(tester);
+    const md = '## 晚上\n\n**读书** 和散步';
+    expect(find.text('今天还没有内容'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), md);
+    final controller =
+        tester.widget<TextField>(find.byType(TextField)).controller!;
+    const selection = TextSelection(baseOffset: 3, extentOffset: 5);
+    controller.selection = selection;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 340);
+    await tester.pump();
+    expect(find.textContaining('还没有内容'), findsNothing);
+    expect(tester.getSize(find.byType(TextField)).height, greaterThan(120));
+    await tester.tap(find.text('预览'));
+    await tester.pump();
+    expect(find.byType(DiaryMarkdown), findsOneWidget);
+    expect(find.text('晚上', findRichText: true), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    tester.view.resetViewInsets();
+    await tester.pump();
+    await tester.tap(find.text('编辑'));
+    await tester.pump();
+    expect(controller.text, md);
+    expect(controller.selection, selection);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // 分辨率为两款标准版的竖屏尺寸。DPR 是一种模拟显示设置，不能从像素数推导。
+  for (final (phone, size, ratio) in const [
+    ('小米 13', Size(1080, 2400), 2.75),
+    ('荣耀 200', Size(1200, 2664), 3.0),
+  ]) {
+    testWidgets('$phone 只读日记渲染、选字和切回本人均不产生对方的待上传标记', (tester) async {
+      tester.view.devicePixelRatio = ratio;
+      tester.view.physicalSize = size;
+      tester.view.padding =
+          FakeViewPadding(top: 32 * ratio, bottom: 24 * ratio);
+      addTearDown(tester.view.reset);
+      _installPluginMocks();
+      SharedPreferences.setMockInitialValues({
+        AppIdentityService.modeKey: 'manual',
+        AppIdentityService.legacyScheduleUserKey: 'j',
+      });
+      final day = DateTime(2026, 12, 19);
+      const body = '## 散步\n\n今晚的 **月亮**';
+      await defaultDiaryLocalStore.saveDraftBody(DiaryKind.g, day, body);
+      await tester.pumpWidget(withTestPorts(MaterialApp(
+        theme: AppTheme.light(),
+        home: DiaryScreen(initialKind: DiaryKind.g, initialDate: day),
+      )));
+      await _pumpUntil(tester, find.byType(DiaryMarkdown));
+      expect(find.byType(TextField), findsNothing);
+      expect(find.textContaining('只读'), findsOneWidget);
+      expect(find.text('散步', findRichText: true), findsOneWidget);
+      await tester.longPress(find.text('散步', findRichText: true));
+      await tester.pump();
+      await tester.tap(find.text('晶晶'));
+      await _pumpUntil(tester, find.byType(TextField));
+      expect(find.byType(TextField), findsOneWidget);
+      expect(await defaultDiaryLocalStore.isDraftPending(DiaryKind.g, day),
+          isFalse);
+      expect(
+          await defaultDiaryLocalStore.loadDraftBody(DiaryKind.g, day), body);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('宽窗分栏实时预览，缩窄后仍保留草稿，恢复宽度回到分栏', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.reset);
+    await _pumpDiary(tester);
+    await tester.tap(find.text('分栏'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '## 散步');
+    await tester.pump();
+    expect(find.text('散步', findRichText: true), findsOneWidget);
+    expect(tester.getTopLeft(find.byType(DiaryMarkdown)).dx,
+        greaterThan(tester.getTopRight(find.byType(TextField)).dx));
+    tester.view.physicalSize = const Size(560, 600);
+    await tester.pump();
+    expect(find.byType(DiaryMarkdown), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '## 散步');
+    tester.view.physicalSize = const Size(1200, 800);
+    await tester.pump();
+    expect(find.byType(DiaryMarkdown), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: !isDesktopPlatform);
 
   testWidgets('日期按钮两侧的前一天/后一天按钮可切换日记日期', (tester) async {
     final today = DateTime.now();

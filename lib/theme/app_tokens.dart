@@ -184,6 +184,11 @@ abstract final class AppSizes {
   /// 桌面列表与编辑表单的内容宽度，避免控件铺满宽窗口。
   static const double desktopContentMaxWidth = 1080;
   static const double desktopFormMaxWidth = 640;
+
+  /// 日记单栏的阅读宽度和左右对照所需的最小窗口宽度。
+  static const double diaryColumnMaxWidth = 760;
+  static const double diarySplitBreakpoint = 880;
+  static const double diaryQuoteBorder = 3;
   static const double desktopTargetRowBreakpoint = 720;
   static const double desktopTargetProgressWidth = 240;
 

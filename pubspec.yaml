@@ -25,6 +25,7 @@ dependencies:
   reorderables: ^0.6.0
   fl_chart: ^1.2.0 # 强大的图表库
   intl: ^0.20.2
+  markdown: ^7.3.0
   crypto: ^3.0.7
   http: ^1.6.0
   image_picker: ^1.1.2

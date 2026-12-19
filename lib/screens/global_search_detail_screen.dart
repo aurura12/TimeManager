@@ -4,6 +4,7 @@ import '../models/global_search_result.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import '../widgets/diary_markdown.dart';
 
 /// 本地搜索结果的只读详情页。
 ///
@@ -25,110 +26,121 @@ class GlobalSearchDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final surfaces = AppSurfaces.of(context);
-    final details = result.details?.trim();
+    final diary = result.type == GlobalSearchContentType.diary;
+    final details = diary ? result.details : result.details?.trim();
 
     return Scaffold(
       appBar: AppBar(
         title: Text(result.moduleLabel),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        children: [
-          Container(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+              maxWidth: diary ? AppSizes.diaryColumnMaxWidth : double.infinity),
+          child: ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
-            decoration: BoxDecoration(
-              color: surfaces.card,
-              borderRadius: AppRadius.cardAll,
-              border: Border.all(color: surfaces.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                decoration: BoxDecoration(
+                  color: surfaces.card,
+                  borderRadius: AppRadius.cardAll,
+                  border: Border.all(color: surfaces.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: AppSpacing.xs,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppSemanticColors.tint(
-                          colorScheme.primary,
-                          surfaces.card,
-                        ),
-                        borderRadius: AppRadius.badgeAll,
-                      ),
-                      child: Text(
-                        result.moduleLabel,
-                        style: AppText.badge.copyWith(
-                          color: AppSemanticColors.readableOn(
-                            colorScheme.primary,
-                            surfaces.card,
-                            minRatio: 3,
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: AppSpacing.sm,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: AppSpacing.xs,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppSemanticColors.tint(
+                              colorScheme.primary,
+                              surfaces.card,
+                            ),
+                            borderRadius: AppRadius.badgeAll,
+                          ),
+                          child: Text(
+                            result.moduleLabel,
+                            style: AppText.badge.copyWith(
+                              color: AppSemanticColors.readableOn(
+                                colorScheme.primary,
+                                surfaces.card,
+                                minRatio: 3,
+                              ),
+                            ),
                           ),
                         ),
+                        if (result.identityLabel != null) ...[
+                          Text(
+                            result.identityLabel!,
+                            style: AppText.caption.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        if (result.date != null)
+                          Text(
+                            _formatDate(result.date!),
+                            style: AppText.caption.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      result.title,
+                      style: AppText.sectionTitle.copyWith(
+                        color: colorScheme.onSurface,
                       ),
                     ),
-                    if (result.identityLabel != null) ...[
-                      const SizedBox(width: AppSpacing.sm),
+                    if (!diary || details == null || details.isEmpty) ...[
+                      const SizedBox(height: AppSpacing.sm),
                       Text(
-                        result.identityLabel!,
-                        style: AppText.caption.copyWith(
+                        result.summary,
+                        style: AppText.body.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
-                    const Spacer(),
-                    if (result.date != null)
-                      Text(
-                        _formatDate(result.date!),
-                        style: AppText.caption.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.md),
+              ),
+              if (details != null && details.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.lg),
                 Text(
-                  result.title,
+                  '本地详情',
                   style: AppText.sectionTitle.copyWith(
                     color: colorScheme.onSurface,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
-                Text(
-                  result.summary,
-                  style: AppText.body.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  decoration: BoxDecoration(
+                    color: surfaces.subtle,
+                    borderRadius: AppRadius.controlAll,
                   ),
+                  child: diary
+                      ? DiaryMarkdown(details)
+                      : SelectableText(
+                          details,
+                          style: AppText.body.copyWith(
+                            color: colorScheme.onSurface,
+                          ),
+                        ),
                 ),
               ],
-            ),
+            ],
           ),
-          if (details != null && details.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              '本地详情',
-              style: AppText.sectionTitle.copyWith(
-                color: colorScheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: BoxDecoration(
-                color: surfaces.subtle,
-                borderRadius: AppRadius.controlAll,
-              ),
-              child: SelectableText(
-                details,
-                style: AppText.body.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }

@@ -6,6 +6,7 @@ import '../models/category.dart';
 import '../models/check_in_document.dart';
 import '../models/check_in_goal.dart';
 import '../models/diary_kind.dart';
+import '../utils/diary_markdown.dart';
 import '../models/global_search_result.dart';
 import '../models/known_google_users.dart';
 import '../models/target.dart';
@@ -508,7 +509,9 @@ class UnifiedSearchService {
           summary: result.snippet,
           details: content == null
               ? result.snippet
-              : _limitText(content, _maxDiaryDraftLength),
+              : _limitText(
+                  stripDiaryFrontMatter(content.replaceAll('\r\n', '\n')),
+                  _maxDiaryDraftLength),
           identityKind: DiaryKindX.fromCode(result.kind),
         ),
       );

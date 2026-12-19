@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/on_this_day_entry.dart';
-
 import '../theme/app_tokens.dart';
+import '../utils/diary_markdown.dart';
+import 'diary_markdown.dart';
+
 /// 统一的时长格式化（中文，如 "1小时30分钟" / "45分钟"）
 String formatOnThisDayDuration(int minutes) {
   if (minutes >= 60) {
@@ -186,15 +188,19 @@ class _DiaryRowState extends State<_DiaryRow> {
   static const int _summaryChars = 80;
   bool _expanded = false;
 
-  bool get _truncated => widget.content.length > _summaryChars;
+  bool get _truncated => widget.content.characters.length > _summaryChars;
 
-  String get _displayText {
-    final c = widget.content;
-    if (!widget.expandable) {
-      return _truncated ? '${c.substring(0, _summaryChars)}…' : c;
-    }
-    if (!_truncated || _expanded) return c;
-    return '${c.substring(0, _summaryChars)}…';
+  String get _summary {
+    final text = diaryPlainText(widget.content).characters;
+    return text.length > _summaryChars
+        ? '${text.take(_summaryChars)}…'
+        : text.toString();
+  }
+
+  @override
+  void didUpdateWidget(_DiaryRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.content != widget.content) _expanded = false;
   }
 
   void _toggle() => setState(() => _expanded = !_expanded);
@@ -225,39 +231,32 @@ class _DiaryRowState extends State<_DiaryRow> {
           const SizedBox(width: 8),
           Expanded(
             child: InkWell(
-              onTap: widget.expandable && _truncated ? _toggle : null,
+              onTap: widget.expandable && _truncated && !_expanded
+                  ? _toggle
+                  : null,
               borderRadius: AppRadius.gridAll,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '"$_displayText"',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                    if (_truncated && widget.expandable)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Row(
-                          children: [
-                            Text(
-                              _expanded ? '收起' : '查看全文',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colorScheme.primary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Icon(
-                              _expanded ? Icons.expand_less : Icons.expand_more,
-                              size: 14,
-                              color: colorScheme.primary,
-                            ),
-                          ],
+                    if (widget.expandable && (!_truncated || _expanded))
+                      DiaryMarkdown(widget.content)
+                    else
+                      Text(
+                        _summary,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
                         ),
+                      ),
+                    if (_truncated && widget.expandable)
+                      TextButton.icon(
+                        onPressed: _toggle,
+                        icon: Icon(
+                          _expanded ? Icons.expand_less : Icons.expand_more,
+                          size: AppSpacing.lg,
+                        ),
+                        label: Text(_expanded ? '收起' : '查看全文'),
                       ),
                   ],
                 ),
