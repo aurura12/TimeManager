@@ -64,7 +64,7 @@ class CategorySidebarItem extends StatelessWidget {
         Theme.of(context).colorScheme.primary, subBg);
 
     final desktop = isDesktopPlatform;
-    final tile = Column(
+    return Column(
       children: [
         // 事件项 - 使用 Row 将展开按钮和事件分开
         Container(
@@ -231,55 +231,6 @@ class CategorySidebarItem extends StatelessWidget {
             ),
           ),
       ],
-    );
-    if (!desktop || isTemporary) return tile;
-    return _DesktopEventTile(onEdit: onEdit, child: tile);
-  }
-}
-
-/// 保留固定的编辑热区，悬停或键盘聚焦时显示，不挤动同一排的其它事件。
-class _DesktopEventTile extends StatefulWidget {
-  const _DesktopEventTile({required this.onEdit, required this.child});
-
-  final VoidCallback onEdit;
-  final Widget child;
-
-  @override
-  State<_DesktopEventTile> createState() => _DesktopEventTileState();
-}
-
-class _DesktopEventTileState extends State<_DesktopEventTile> {
-  bool _hover = false;
-  bool _focus = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: Focus(
-        canRequestFocus: false,
-        onFocusChange: (value) => setState(() => _focus = value),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: widget.child),
-            SizedBox(
-              width: AppSpacing.xl,
-              height: AppSizes.segmented,
-              child: IconButton(
-                tooltip: '编辑事件',
-                onPressed: widget.onEdit,
-                padding: EdgeInsets.zero,
-                icon: Opacity(
-                  opacity: _hover || _focus ? 1 : 0,
-                  child: const Icon(Icons.edit_outlined, size: AppSpacing.lg),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

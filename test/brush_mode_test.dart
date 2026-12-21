@@ -452,10 +452,15 @@ void main() {
     await tester.pump();
     expect(_labelAt(provider, 54), '阅读');
     expect(_categoryIdAt(provider, 54), _category(provider, '学习').id);
-    final mouse = await tester.startGesture(
-        tester.getCenter(_categoryItem('工作')),
-        kind: PointerDeviceKind.mouse,
-        buttons: kSecondaryMouseButton);
+    final eventCenter = tester.getCenter(_categoryItem('工作'));
+    final hover = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await hover.addPointer(location: eventCenter);
+    await tester.pump();
+    expect(find.byTooltip('编辑事件'), findsNothing);
+    await hover.removePointer();
+
+    final mouse = await tester.startGesture(eventCenter,
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
     await mouse.up();
     await tester.pumpAndSettle();
     expect(find.text('编辑事件'), findsOneWidget);
