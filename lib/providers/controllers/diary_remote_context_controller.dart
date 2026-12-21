@@ -9,6 +9,7 @@ import '../../models/sync_center_state.dart';
 import '../../services/diary_local_store.dart';
 import '../../services/diary_search_service.dart';
 import '../../utils/diary_markdown.dart';
+import '../../utils/diary_remote_path_utils.dart';
 import '../controllers/diary_auto_push_scheduler.dart';
 import '../controllers/diary_draft_controller.dart';
 import '../controllers/diary_remote_index.dart';
@@ -82,21 +83,14 @@ class DiaryRemoteContextController {
     }
     if (paths.isEmpty) return null;
 
-    final matched = paths
-        .where((p) => _matchesKindAndDate(p, kind(), date()))
-        .toList();
-    if (matched.isEmpty) return null;
-    final pinned = index.contextPathOverrides[contextKey()];
-    if (pinned != null && matched.contains(pinned)) {
-      index.lastContextPathAmbiguous = false;
-      return pinned;
-    }
-    if (matched.length > 1) {
-      index.lastContextPathAmbiguous = true;
-      return null;
-    }
-    index.lastContextPathAmbiguous = false;
-    return matched.first;
+    final resolved = resolveDiaryRemotePath(
+      paths: paths,
+      kind: kind(),
+      date: date(),
+      pinnedPath: index.contextPathOverrides[contextKey()],
+    );
+    index.lastContextPathAmbiguous = resolved.ambiguous;
+    return resolved.path;
   }
 
   /// 拉取当前上下文的远端内容并决定是覆盖编辑器还是记一条冲突。
@@ -121,8 +115,7 @@ class DiaryRemoteContextController {
     }
 
     // 直接从远端拉取，避免陈旧搜索缓存覆盖新内容
-    final result =
-        await index.source.pull(token: token, path: remotePath);
+    final result = await index.source.pull(token: token, path: remotePath);
     if (!result.success) return;
     if (!isCurrent(requestId)) return;
 
@@ -233,13 +226,6 @@ class DiaryRemoteContextController {
     } catch (_) {
       return DateTime.tryParse(dateLine);
     }
-  }
-
-  bool _matchesKindAndDate(String path, DiaryKind k, DateTime d) {
-    final fileName = path.split('/').last;
-    if (!fileName.toLowerCase().endsWith('.md')) return false;
-    if (!fileName.startsWith(k == DiaryKind.g ? 'G' : 'J')) return false;
-    return fileName.contains(DateFormat('yyyy年M月d日').format(d));
   }
 
   void dispose() {

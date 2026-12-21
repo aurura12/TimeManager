@@ -14,6 +14,7 @@ import '../providers/controllers/diary_draft_controller.dart';
 import '../providers/controllers/diary_remote_context_controller.dart';
 import '../providers/controllers/diary_remote_index.dart';
 import '../providers/controllers/diary_file_tree_controller.dart';
+import '../providers/controllers/diary_peer_preview_controller.dart';
 import '../providers/controllers/diary_session_controller.dart';
 import '../contracts/diary_local_storage.dart';
 import '../contracts/diary_search_index.dart';
@@ -41,6 +42,8 @@ import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/day_change_boundary.dart';
+import '../widgets/diary/diary_dual_panes.dart';
+import '../widgets/diary/diary_peer_pane.dart';
 import '../widgets/diary_markdown.dart';
 import '../utils/platform_features.dart';
 import '../widgets/desktop_shortcut_host.dart';
@@ -78,8 +81,7 @@ enum _DiaryMode { edit, preview, split }
 class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   late final DiaryLocalStorage _store = context.read<DiaryLocalStorage>();
   late final DiarySearchIndex _search = context.read<DiarySearchIndex>();
-  late final AppIdentityQuery _identity =
-      context.read<AppIdentityQuery>();
+  late final AppIdentityQuery _identity = context.read<AppIdentityQuery>();
   final DiaryDraftController _draft = DiaryDraftController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -102,6 +104,10 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   final GlobalKey _editorAreaKey = GlobalKey();
   final _editorFocus = FocusNode(debugLabel: '日记正文');
   _DiaryMode _mode = _DiaryMode.edit;
+
+  /// 桌面宽窗下是否打开「并排看」。只存在页面内存里，默认关。
+  bool _dualView = false;
+  bool _dualViewChanging = false;
 
   void _setMode(_DiaryMode mode) {
     if (mode == _DiaryMode.preview) _editorFocus.unfocus();
@@ -202,6 +208,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   final Set<String> _expandedRemoteFolders = {};
 
   late final DiaryRemoteContextController _ctx;
+  late final DiaryPeerPreviewController _peerPreview;
 
   /// 冲突处理页打开期间不再触发自动上传与重复入口。
   bool _conflictResolving = false;
@@ -242,6 +249,19 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         if (mounted) setState(() {});
       },
     );
+    _peerPreview = DiaryPeerPreviewController(
+      loadToken: () async => _remote.token,
+      loadDraft: _store.loadDraftBody,
+      isPending: _store.isDraftPending,
+      loadPaths: ({required forceRefresh}) =>
+          _remote.fetchSilently(forceRefresh: forceRefresh),
+      pull: (path) => _remote.source.pull(
+        token: (_remote.token ?? '').trim(),
+        path: path,
+      ),
+      pinnedPath: (kind, date) =>
+          _remote.contextPathOverrides[_contextKey(kind, date)],
+    )..addListener(_handlePeerPreviewChanged);
     _session = DiarySessionController(
       saveDraft: _draft.saveNow,
       flushAutoPush: () => unawaited(_autoPush.flush()),
@@ -260,6 +280,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     _identitySubscription = _identity.changes.listen((_) {
       if (!mounted) return;
       setState(() => _selectedIdentityKind = _identity.personKind);
+      if (_dualView) unawaited(_followCurrentIdentity());
     });
     _loadInitial();
   }
@@ -273,6 +294,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     unawaited(_draft.saveNow().then((_) => _autoPush.flush()));
     _identitySubscription.cancel();
     _autoPush.dispose();
+    _peerPreview
+      ..removeListener(_handlePeerPreviewChanged)
+      ..dispose();
     _ctx.dispose();
     _editorFocus.dispose();
     _draft.dispose();
@@ -297,9 +321,8 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     await _identity.load();
     final identityKind = _identity.personKind;
     _selectedIdentityKind = identityKind;
-    final kind = widget.initialKind ??
-        identityKind ??
-        await _store.loadPreferredKind();
+    final kind =
+        widget.initialKind ?? identityKind ?? await _store.loadPreferredKind();
     final initialDate = widget.initialDate;
     _remote.token = token;
     _session.reset(kind: kind, date: initialDate);
@@ -403,8 +426,61 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     final switched = await _session.switchTo(kind: kind, date: date);
     if (!switched) {
       _showMessage('本地保存失败，暂时无法切换日记，请检查存储空间');
+      return false;
     }
-    return switched;
+    if (_dualView) _syncPeerPreview();
+    return true;
+  }
+
+  DiaryKind _otherKind(DiaryKind kind) =>
+      kind == DiaryKind.g ? DiaryKind.j : DiaryKind.g;
+
+  void _handlePeerPreviewChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// 让只读栏跟上当前编辑的日期与另一人；并排关掉时什么都不做。
+  void _syncPeerPreview() {
+    if (!_dualView) return;
+    _peerPreview.show(_otherKind(_kind), _selectedDate);
+  }
+
+  /// 并排期间应用身份在别处变了：空闲时把编辑器切到新身份，旧身份自动变成只读栏。
+  Future<void> _followCurrentIdentity() async {
+    if (_loading || _processing || _shortcutDateChanging) return;
+    final identity = _selectedIdentityKind;
+    if (identity == null || identity == _kind) return;
+    await _switchContext(kind: identity);
+  }
+
+  Future<void> _toggleDualView(bool enabled) async {
+    if (_dualViewChanging || _processing || _shortcutDateChanging || _loading) {
+      return;
+    }
+    if (!enabled) {
+      _peerPreview.hide();
+      setState(() => _dualView = false);
+      return;
+    }
+    setState(() => _dualViewChanging = true);
+    try {
+      // 当前身份必须落在编辑器所在的那一栏；正在看对方分区时先切回自己。
+      final editable = _selectedIdentityKind;
+      if (editable != null && editable != _kind) {
+        final switched = await _switchContext(kind: editable);
+        if (!switched || !mounted) return;
+      }
+      setState(() {
+        _dualView = true;
+        _dualViewChanging = false;
+        if (_mode == _DiaryMode.split) _mode = _DiaryMode.edit;
+      });
+      _syncPeerPreview();
+    } finally {
+      if (mounted && _dualViewChanging) {
+        setState(() => _dualViewChanging = false);
+      }
+    }
   }
 
   void _onDateSelected(DateTime date) async {
@@ -490,8 +566,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
 
   Future<void> _loadRemoteFileToEditor(String path) async {
     // 直接从远程仓库拉取，避免陈旧搜索缓存覆盖新内容
-    final result =
-        await _tree.pullFile(token: _remote.token!, path: path);
+    final result = await _tree.pullFile(token: _remote.token!, path: path);
     if (!mounted) return;
     if (!result.success) {
       _showMessage(result.error ?? '加载远程文件失败');
@@ -831,7 +906,8 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       _ctx.removeConflict(contextKey);
       _autoPush.setDirty(false);
       _showMessage('已用本地内容覆盖远端');
-      _autoPush.report(const SyncOperationResult.success(message: '已用本地内容覆盖远端'));
+      _autoPush
+          .report(const SyncOperationResult.success(message: '已用本地内容覆盖远端'));
       // 服务只返回结果，不含新 sha：刷新一次拿回基线，避免下一轮又报冲突。
       unawaited(_ctx.refresh(forcePathRefresh: true));
     } else {
@@ -960,18 +1036,28 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _toolbar(_DiaryMode mode, bool canSplit) {
-    final identity = SegmentedButton<DiaryKind>(
-      showSelectedIcon: false,
-      segments: const [
-        ButtonSegment(value: DiaryKind.g, label: Text('乖乖')),
-        ButtonSegment(value: DiaryKind.j, label: Text('晶晶')),
-      ],
-      selected: {_kind},
-      onSelectionChanged: _processing || _shortcutDateChanging
-          ? null
-          : (selection) => unawaited(_changeKind(selection.first)),
-    );
+  Widget _toolbar(
+    _DiaryMode mode, {
+    required bool canSplit,
+    required bool canDual,
+    required bool dualActive,
+  }) {
+    final busy = _processing || _shortcutDateChanging || _dualViewChanging;
+    final colorScheme = Theme.of(context).colorScheme;
+    // 并排时两个人都已经显示，不再需要单独切换查看对象。
+    final identity = dualActive
+        ? const SizedBox.shrink()
+        : SegmentedButton<DiaryKind>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: DiaryKind.g, label: Text('乖乖')),
+              ButtonSegment(value: DiaryKind.j, label: Text('晶晶')),
+            ],
+            selected: {_kind},
+            onSelectionChanged: busy
+                ? null
+                : (selection) => unawaited(_changeKind(selection.first)),
+          );
     final modes = SegmentedButton<_DiaryMode>(
       showSelectedIcon: false,
       segments: [
@@ -983,6 +1069,28 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       selected: {mode},
       onSelectionChanged: (selection) => _setMode(selection.first),
     );
+    // 用图标开关省出工具栏宽度；悬停提示说明它只影响桌面宽窗。
+    final dualToggle = IconButton(
+      tooltip: '并排看',
+      isSelected: dualActive,
+      onPressed: busy ? null : () => unawaited(_toggleDualView(!dualActive)),
+      icon: const Icon(Icons.view_column_outlined),
+      selectedIcon: const Icon(Icons.view_column),
+      style: IconButton.styleFrom(
+        foregroundColor: dualActive ? colorScheme.onPrimaryContainer : null,
+        backgroundColor: dualActive ? colorScheme.primaryContainer : null,
+      ),
+    );
+    final tools = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (canDual) dualToggle,
+        if (canDual && !_isReadOnlyContext)
+          const SizedBox(width: AppSpacing.sm),
+        if (!_isReadOnlyContext) modes,
+      ],
+    );
+    final showTools = canDual || !_isReadOnlyContext;
     return LayoutBuilder(builder: (context, constraints) {
       final scale =
           MediaQuery.textScalerOf(context).scale(AppText.body.fontSize!) /
@@ -990,7 +1098,11 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       if (constraints.maxWidth >= AppSizes.desktopFormMaxWidth * scale) {
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [identity, _dateControls(), if (!_isReadOnlyContext) modes],
+          children: [
+            if (!dualActive) identity else const SizedBox.shrink(),
+            _dateControls(),
+            if (showTools) tools else const SizedBox.shrink(),
+          ],
         );
       }
       return Column(
@@ -998,11 +1110,14 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Flexible(
-                  child: FittedBox(fit: BoxFit.scaleDown, child: identity)),
-              if (!_isReadOnlyContext) ...[
-                const SizedBox(width: AppSpacing.sm),
-                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: modes)),
+              if (dualActive)
+                const Spacer()
+              else
+                Flexible(
+                    child: FittedBox(fit: BoxFit.scaleDown, child: identity)),
+              if (showTools) ...[
+                if (!dualActive) const SizedBox(width: AppSpacing.sm),
+                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: tools)),
               ],
             ],
           ),
@@ -1073,13 +1188,12 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   }
 
   Widget _workspace(BuildContext context, BoxConstraints bounds) {
-    final canSplit =
+    final desktopWide =
         isDesktopPlatform && bounds.maxWidth >= AppSizes.diarySplitBreakpoint;
-    final mode = _isReadOnlyContext
-        ? _DiaryMode.preview
-        : !canSplit && _mode == _DiaryMode.split
-            ? _DiaryMode.edit
-            : _mode;
+    final dualActive = desktopWide && _dualView;
+    final canSplit = desktopWide && !dualActive;
+    var mode = _isReadOnlyContext ? _DiaryMode.preview : _mode;
+    if (mode == _DiaryMode.split && !canSplit) mode = _DiaryMode.edit;
     final split = mode == _DiaryMode.split;
     final preview = mode == _DiaryMode.preview;
     // 外层 Scaffold 可能已消费 MediaQuery.viewInsets。仅软键盘弹出时隐藏导航，
@@ -1087,10 +1201,17 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
     final compact = View.of(context).viewInsets.bottom > 0;
     final shortWindow = bounds.maxHeight < AppSizes.minTapTarget * 6;
     final padding = compact ? AppSpacing.sm : AppSpacing.lg;
+    Widget toolbar() => _toolbar(
+          mode,
+          canSplit: canSplit,
+          canDual: desktopWide,
+          dualActive: dualActive,
+        );
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: AppSizes.diaryColumnMaxWidth * (split ? 2 : 1),
+          maxWidth:
+              AppSizes.diaryColumnMaxWidth * (split || dualActive ? 2 : 1),
         ),
         child: Padding(
           padding: EdgeInsets.symmetric(
@@ -1107,11 +1228,11 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
                           MediaQuery.textScalerOf(context)
                               .scale(AppText.body.fontSize!) /
                           AppText.body.fontSize!,
-                      child: _toolbar(mode, canSplit),
+                      child: toolbar(),
                     ),
                   )
                 else
-                  _toolbar(mode, canSplit),
+                  toolbar(),
               Padding(
                 padding:
                     EdgeInsets.symmetric(vertical: compact ? 0 : AppSpacing.sm),
@@ -1120,35 +1241,60 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
               Expanded(
                 child: ValueChangeTransition(
                   value: (_kind, _selectedDate),
-                  child: Row(
-                    key: _editorAreaKey,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            // 只切换可见性，让未保存的输入、选区和编辑器滚动位置保留在原处。
-                            if (!_isReadOnlyContext)
-                              Offstage(
-                                offstage: preview,
-                                child: ExcludeFocus(
-                                    excluding: preview, child: _editor()),
-                              ),
-                            if (preview) _preview(),
-                          ],
-                        ),
-                      ),
-                      if (split) ...[
-                        const SizedBox(width: AppSpacing.lg),
-                        Expanded(child: _preview()),
-                      ],
-                    ],
+                  child: _editorArea(
+                    preview: preview,
+                    split: split,
+                    dualActive: dualActive,
                   ),
                 ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _editorArea({
+    required bool preview,
+    required bool split,
+    required bool dualActive,
+  }) {
+    final activePane = Stack(
+      fit: StackFit.expand,
+      children: [
+        // 只切换可见性，让未保存的输入、选区和编辑器滚动位置保留在原处。
+        if (!_isReadOnlyContext)
+          Offstage(
+            offstage: preview,
+            child: ExcludeFocus(excluding: preview, child: _editor()),
+          ),
+        if (preview) _preview(),
+      ],
+    );
+    if (!dualActive) {
+      return Row(
+        key: _editorAreaKey,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: activePane),
+          if (split) ...[
+            const SizedBox(width: AppSpacing.lg),
+            Expanded(child: _preview()),
+          ],
+        ],
+      );
+    }
+    return KeyedSubtree(
+      key: _editorAreaKey,
+      child: DiaryDualPanes(
+        activeKind: _kind,
+        activeEditable: !_isReadOnlyContext,
+        activeChild: activePane,
+        peerChild: DiaryPeerPane(
+          snapshot: _peerPreview.snapshot,
+          onRefresh: _peerPreview.refresh,
+          scrollKey: PageStorageKey(('peer', _otherKind(_kind), _selectedDate)),
         ),
       ),
     );

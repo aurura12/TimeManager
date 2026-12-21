@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:time_manager/models/diary_kind.dart';
 import 'package:time_manager/utils/diary_remote_path_utils.dart';
 
 void main() {
@@ -34,6 +35,40 @@ void main() {
       'J🕊️2026年9月2日.md',
       'J🕊️日记.md',
     ]);
+  });
+
+  test('按身份和日期筛选路径，同一天多篇时只认明确选过的那篇', () {
+    const paths = [
+      'diary/G🛹2026年9月2日.md',
+      'archive/G🛹2026年9月2日 晚.md',
+      'diary/J🕊️2026年9月2日.md',
+      'diary/G🛹2026年9月3日.md',
+    ];
+
+    final onlyOne = resolveDiaryRemotePath(
+      paths: const ['diary/G🛹2026年9月2日.md', 'diary/J🕊️2026年9月2日.md'],
+      kind: DiaryKind.g,
+      date: DateTime(2026, 9, 2),
+    );
+    expect(onlyOne.path, 'diary/G🛹2026年9月2日.md');
+    expect(onlyOne.ambiguous, isFalse);
+
+    final ambiguous = resolveDiaryRemotePath(
+      paths: paths,
+      kind: DiaryKind.g,
+      date: DateTime(2026, 9, 2),
+    );
+    expect(ambiguous.path, isNull);
+    expect(ambiguous.ambiguous, isTrue);
+
+    final pinned = resolveDiaryRemotePath(
+      paths: paths,
+      kind: DiaryKind.g,
+      date: DateTime(2026, 9, 2),
+      pinnedPath: 'archive/G🛹2026年9月2日 晚.md',
+    );
+    expect(pinned.path, 'archive/G🛹2026年9月2日 晚.md');
+    expect(pinned.ambiguous, isFalse);
   });
 
   test('支持嵌套目录，并拒绝会被 DateTime 自动归一化的非法日期', () {
