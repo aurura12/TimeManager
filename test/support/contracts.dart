@@ -3,6 +3,7 @@ export 'package:time_manager/contracts/backup_actions.dart';
 export 'package:time_manager/contracts/category_actions.dart';
 export 'package:time_manager/contracts/category_sidebar_view.dart';
 export 'package:time_manager/contracts/diary_local_storage.dart';
+export 'package:time_manager/contracts/diary_reading_preferences.dart';
 export 'package:time_manager/contracts/check_in_reminder_port.dart';
 export 'package:time_manager/contracts/diary_reminder_port.dart';
 export 'package:time_manager/contracts/diary_remote_source.dart';

@@ -13,6 +13,7 @@ import 'package:time_manager/contracts/category_actions.dart';
 import 'package:time_manager/contracts/category_sidebar_view.dart';
 import 'package:time_manager/contracts/check_in_reminder_port.dart';
 import 'package:time_manager/contracts/diary_local_storage.dart';
+import 'package:time_manager/contracts/diary_reading_preferences.dart';
 import 'package:time_manager/contracts/diary_reminder_port.dart';
 import 'package:time_manager/contracts/diary_search_index.dart';
 import 'package:time_manager/contracts/event_history_query.dart';
@@ -67,6 +68,7 @@ const List<_ContractCheck> _contractChecks = <_ContractCheck>[
   ('TimeBlockReminderPort', _readTimeBlockReminderPort),
   ('CheckInReminderPort', _readCheckInReminderPort),
   ('DiaryLocalStorage', _readDiaryLocalStorage),
+  ('DiaryReadingPreferences', _readDiaryReadingPreferences),
   ('DiarySearchIndex', _readDiarySearchIndex),
   ('FeishuCalendarSyncService', _readFeishuCalendarSyncService),
   ('SyncStatusCoordinator', _readSyncStatusCoordinator),
@@ -131,6 +133,8 @@ void _readTimeBlockReminderPort(BuildContext c) =>
     c.read<TimeBlockReminderPort>();
 void _readCheckInReminderPort(BuildContext c) => c.read<CheckInReminderPort>();
 void _readDiaryLocalStorage(BuildContext c) => c.read<DiaryLocalStorage>();
+void _readDiaryReadingPreferences(BuildContext c) =>
+    c.read<DiaryReadingPreferences>();
 void _readDiarySearchIndex(BuildContext c) => c.read<DiarySearchIndex>();
 void _readFeishuCalendarSyncService(BuildContext c) =>
     c.read<FeishuCalendarSyncService>();

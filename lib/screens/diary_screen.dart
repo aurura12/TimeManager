@@ -16,7 +16,9 @@ import '../providers/controllers/diary_remote_index.dart';
 import '../providers/controllers/diary_file_tree_controller.dart';
 import '../providers/controllers/diary_peer_preview_controller.dart';
 import '../providers/controllers/diary_session_controller.dart';
+import '../providers/controllers/diary_zoom_controller.dart';
 import '../contracts/diary_local_storage.dart';
+import '../contracts/diary_reading_preferences.dart';
 import '../contracts/diary_search_index.dart';
 import '../services/diary_sync_service.dart';
 import '../contracts/app_identity_query.dart';
@@ -44,6 +46,7 @@ import '../theme/app_tokens.dart';
 import '../widgets/day_change_boundary.dart';
 import '../widgets/diary/diary_dual_panes.dart';
 import '../widgets/diary/diary_peer_pane.dart';
+import '../widgets/diary/diary_zoom_view.dart';
 import '../widgets/diary_markdown.dart';
 import '../utils/platform_features.dart';
 import '../widgets/desktop_shortcut_host.dart';
@@ -83,6 +86,10 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
   late final DiarySearchIndex _search = context.read<DiarySearchIndex>();
   late final AppIdentityQuery _identity = context.read<AppIdentityQuery>();
   final DiaryDraftController _draft = DiaryDraftController();
+  late final DiaryReadingPreferences _readingPreferences =
+      context.read<DiaryReadingPreferences>();
+  late final DiaryZoomController _readingZoom =
+      DiaryZoomController(preferences: _readingPreferences);
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   late final DiarySessionController _session;
@@ -299,6 +306,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
       ..dispose();
     _ctx.dispose();
     _editorFocus.dispose();
+    _readingZoom.dispose();
     _draft.dispose();
     super.dispose();
   }
@@ -318,6 +326,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
 
   Future<void> _loadInitial() async {
     final token = await _store.loadToken();
+    await _readingZoom.load();
     await _identity.load();
     final identityKind = _identity.personKind;
     _selectedIdentityKind = identityKind;
@@ -1175,9 +1184,9 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         borderRadius: AppRadius.controlAll,
         border: Border.all(color: surfaces.border),
       ),
-      child: SingleChildScrollView(
-        key: PageStorageKey((_kind, _selectedDate)),
-        primary: false,
+      child: DiaryZoomView(
+        controller: _readingZoom,
+        scrollKey: PageStorageKey((_kind, _selectedDate)),
         padding: AppSpacing.cardComfortable,
         child: ValueListenableBuilder<String>(
           valueListenable: _draft.text,
@@ -1298,6 +1307,7 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         peerChild: DiaryPeerPane(
           snapshot: _peerPreview.snapshot,
           onRefresh: _peerPreview.refresh,
+          zoomController: _readingZoom,
           scrollKey: PageStorageKey(('peer', _otherKind(_kind), _selectedDate)),
         ),
       ),

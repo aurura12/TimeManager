@@ -23,6 +23,7 @@ import 'package:time_manager/services/schedule_sync_dependencies.dart';
 import 'package:time_manager/services/app_identity_query_adapter.dart';
 import 'package:time_manager/services/check_in_reminder_adapter.dart';
 import 'package:time_manager/services/diary_local_store.dart';
+import 'package:time_manager/services/diary_reading_preferences_store.dart';
 import 'package:time_manager/services/diary_reminder_adapter.dart';
 import 'package:time_manager/services/diary_search_service.dart';
 import 'package:time_manager/services/feishu_credential_adapter.dart';
@@ -2364,6 +2365,9 @@ void main() {
           Provider<TimeBlockReminderPort>.value(value: const TimeBlockReminderAdapter()),
           Provider<CheckInReminderPort>.value(value: const CheckInReminderAdapter()),
           Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+          Provider<DiaryReadingPreferences>.value(
+            value: defaultDiaryReadingPreferences,
+          ),
           Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),
@@ -2427,6 +2431,9 @@ void main() {
           Provider<TimeBlockReminderPort>.value(value: const TimeBlockReminderAdapter()),
           Provider<CheckInReminderPort>.value(value: const CheckInReminderAdapter()),
           Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+          Provider<DiaryReadingPreferences>.value(
+            value: defaultDiaryReadingPreferences,
+          ),
           Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
           ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
           ChangeNotifierProvider(create: (_) => BackgroundImageProvider()),

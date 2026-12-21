@@ -8,9 +8,11 @@ import 'package:time_manager/contracts/feishu_credentials.dart';
 import 'package:time_manager/contracts/google_account.dart';
 import 'package:time_manager/contracts/update_gateway.dart';
 import 'package:time_manager/contracts/diary_local_storage.dart';
+import 'package:time_manager/contracts/diary_reading_preferences.dart';
 import 'package:time_manager/contracts/diary_search_index.dart';
 import 'package:time_manager/contracts/log_sink.dart';
 import 'package:time_manager/services/diary_local_store.dart';
+import 'package:time_manager/services/diary_reading_preferences_store.dart';
 import 'package:time_manager/services/app_identity_query_adapter.dart';
 import 'package:time_manager/services/check_in_reminder_adapter.dart';
 import 'package:time_manager/services/diary_reminder_adapter.dart';
@@ -39,6 +41,9 @@ Widget withTestPorts(Widget child) => MultiProvider(
         ),
         ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+        Provider<DiaryReadingPreferences>.value(
+          value: defaultDiaryReadingPreferences,
+        ),
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
       ],
       child: child,

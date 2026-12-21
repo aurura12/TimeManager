@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../providers/controllers/diary_peer_preview_controller.dart';
+import '../../providers/controllers/diary_zoom_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
 import '../diary_markdown.dart';
+import 'diary_zoom_view.dart';
 
 /// 只读栏的内容区：只负责把快照画出来，不读写任何日记状态。
 class DiaryPeerPane extends StatelessWidget {
@@ -11,11 +13,13 @@ class DiaryPeerPane extends StatelessWidget {
     super.key,
     required this.snapshot,
     required this.onRefresh,
+    required this.zoomController,
     this.scrollKey,
   });
 
   final DiaryPeerPreviewSnapshot snapshot;
   final VoidCallback onRefresh;
+  final DiaryZoomController zoomController;
   final Key? scrollKey;
 
   @override
@@ -81,9 +85,9 @@ class DiaryPeerPane extends StatelessWidget {
         ),
         const Divider(height: 1),
         Expanded(
-          child: SingleChildScrollView(
-            key: scrollKey,
-            primary: false,
+          child: DiaryZoomView(
+            controller: zoomController,
+            scrollKey: scrollKey,
             padding: AppSpacing.cardComfortable,
             child: snapshot.hasContent
                 ? DiaryMarkdown(snapshot.body)

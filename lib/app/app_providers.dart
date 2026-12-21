@@ -19,11 +19,13 @@ import '../contracts/time_block_reminder_port.dart';
 import '../contracts/feishu_credentials.dart';
 import '../contracts/google_account.dart';
 import '../contracts/diary_local_storage.dart';
+import '../contracts/diary_reading_preferences.dart';
 import '../contracts/diary_search_index.dart';
 import '../contracts/log_sink.dart';
 import '../contracts/update_gateway.dart';
 import '../providers/wake_up_provider.dart';
 import '../services/diary_local_store.dart';
+import '../services/diary_reading_preferences_store.dart';
 import '../services/app_identity_query_adapter.dart';
 import '../services/check_in_reminder_adapter.dart';
 import '../services/diary_reminder_adapter.dart';
@@ -62,6 +64,9 @@ List<SingleChildWidget> buildRootProviders({
           value: const CheckInReminderAdapter(),
         ),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+        Provider<DiaryReadingPreferences>.value(
+          value: defaultDiaryReadingPreferences,
+        ),
         // 日记索引必须全进程共享：日记页、搜索页、那年今日读同一份缓存。
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
         // 应用级共享实例：飞书同步带进度状态，必须全局唯一。

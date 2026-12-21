@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:time_manager/services/diary_local_store.dart';
+import 'package:time_manager/services/diary_reading_preferences_store.dart';
 import 'package:time_manager/services/diary_search_service.dart';
 
 import 'package:time_manager/services/app_identity_query_adapter.dart';
@@ -121,6 +122,9 @@ void main() {
           ),
             ListenableProvider<AppLogQuery>.value(value: FakeAppLogQuery()),
             Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+            Provider<DiaryReadingPreferences>.value(
+              value: defaultDiaryReadingPreferences,
+            ),
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
             ListenableProvider<ScheduleQuery>(create: (c) => c.read<TimeProvider>().scheduleQuery),
             ListenableProvider<SyncStatusView>(create: (c) => c.read<TimeProvider>().syncStatus),

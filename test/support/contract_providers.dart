@@ -13,6 +13,7 @@ import 'package:time_manager/contracts/feishu_credentials.dart';
 import 'package:time_manager/contracts/google_account.dart';
 import 'package:time_manager/contracts/update_gateway.dart';
 import 'package:time_manager/contracts/diary_local_storage.dart';
+import 'package:time_manager/contracts/diary_reading_preferences.dart';
 import 'package:time_manager/contracts/diary_search_index.dart';
 import 'package:time_manager/contracts/log_sink.dart';
 import 'package:time_manager/contracts/schedule_actions.dart';
@@ -28,6 +29,7 @@ import 'package:time_manager/contracts/template_actions.dart';
 import 'package:time_manager/providers/adapters/time_provider_search_source.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/services/diary_local_store.dart';
+import 'package:time_manager/services/diary_reading_preferences_store.dart';
 import 'package:time_manager/services/app_identity_query_adapter.dart';
 import 'package:time_manager/services/check_in_reminder_adapter.dart';
 import 'package:time_manager/services/diary_reminder_adapter.dart';
@@ -63,6 +65,9 @@ Widget contractsFor(
           value: const CheckInReminderAdapter(),
         ),
         Provider<DiaryLocalStorage>.value(value: defaultDiaryLocalStore),
+        Provider<DiaryReadingPreferences>.value(
+          value: defaultDiaryReadingPreferences,
+        ),
         Provider<DiarySearchIndex>.value(value: defaultDiarySearchService),
         ListenableProvider<AppLogQuery>.value(value: appLogQuery ?? FakeAppLogQuery()),
         ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
