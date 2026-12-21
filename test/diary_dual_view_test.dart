@@ -8,6 +8,8 @@ import 'package:time_manager/screens/diary_screen.dart';
 import 'package:time_manager/services/app_identity_service.dart';
 import 'package:time_manager/services/diary_local_store.dart';
 import 'package:time_manager/theme/app_theme.dart';
+import 'package:time_manager/theme/app_tokens.dart';
+import 'package:time_manager/widgets/diary_markdown.dart';
 import 'package:time_manager/utils/platform_features.dart';
 
 import 'support/contracts.dart';
@@ -122,6 +124,20 @@ void main() {
     final peerX = _centerX(tester, find.text('晶晶的日记', findRichText: true));
     expect(editorX, lessThan(600));
     expect(peerX, greaterThan(600));
+
+    // 编辑框和只读预览的正文字号必须一致，不能一边 16 一边 14。
+    final editorText = tester.widget<EditableText>(find.descendant(
+      of: find.byType(TextField),
+      matching: find.byType(EditableText),
+    ));
+    final previewText = tester.widget<Text>(find
+        .descendant(
+          of: find.byType(DiaryMarkdown),
+          matching: find.byType(Text),
+        )
+        .first);
+    expect(editorText.style.fontSize, previewText.style!.fontSize);
+    expect(editorText.style.fontSize, AppText.body.fontSize);
 
     await tester.pumpWidget(const SizedBox.shrink());
   }, skip: !isDesktopPlatform);

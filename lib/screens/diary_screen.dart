@@ -1134,6 +1134,10 @@ class _DiaryScreenState extends State<DiaryScreen> with WidgetsBindingObserver {
         TextField(
           controller: _draft.body,
           focusNode: _editorFocus,
+          // 和只读预览共用正文字号；不显式指定会落到主题默认的 16，跟预览对不上。
+          style: AppText.body.copyWith(
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
           maxLines: null,
           expands: true,
           onTapOutside: dismissKeyboardOnTapOutside,
