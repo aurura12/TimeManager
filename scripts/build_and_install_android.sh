@@ -61,7 +61,9 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 case "$TARGET_PLATFORM" in
-  android-arm|android-arm64|android-x64) ;;
+  android-arm) APK_FILE="app-armeabi-v7a-release.apk" ;;
+  android-arm64) APK_FILE="app-arm64-v8a-release.apk" ;;
+  android-x64) APK_FILE="app-x86_64-release.apk" ;;
   *) die "不支持的目标架构：${TARGET_PLATFORM}（可选 android-arm / android-arm64 / android-x64）" ;;
 esac
 
@@ -155,9 +157,11 @@ select_device
 
 log "构建 release APK（${TARGET_PLATFORM}）"
 cd "$REPO_ROOT"
-flutter build apk --release --target-platform "$TARGET_PLATFORM"
+# 与 scripts/build_android.sh 保持一致：--split-per-abi 会给 APK 的 versionCode
+# 加上 ABI 偏移（arm64 为 2000+构建号），通用包直接装会被判成降级。
+flutter build apk --release --target-platform "$TARGET_PLATFORM" --split-per-abi
 
-APK_PATH="$REPO_ROOT/build/app/outputs/flutter-apk/app-release.apk"
+APK_PATH="$REPO_ROOT/build/app/outputs/flutter-apk/$APK_FILE"
 [[ -f "$APK_PATH" ]] || die "构建产物不存在：${APK_PATH}"
 
 log "安装到设备 ${DEVICE_SERIAL}"
