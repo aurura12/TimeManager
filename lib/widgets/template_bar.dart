@@ -25,8 +25,8 @@ class TemplateBar extends StatelessWidget {
     this.headerOverride,
   });
 
-  static double get _chipHeight =>
-      isDesktopPlatform ? AppSizes.chip : AppSizes.button;
+  /// 模板 chip / 复制昨天 / 语音与添加模板统一用紧凑高度，手机端也不再按大按钮排。
+  static const double _chipHeight = AppSizes.chip;
   static const double _chipGap = AppSpacing.xs;
   static const double _maxListHeight = 126;
 
@@ -42,8 +42,10 @@ class TemplateBar extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.xs, vertical: AppSpacing.sm),
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpacing.xs,
+        vertical: isDesktopPlatform ? AppSpacing.sm : AppSpacing.xs,
+      ),
       decoration: BoxDecoration(
         // HomeScreen 的整条侧栏已铺 surfaces.sidebar；避免在模板栏区域
         // 重复叠加半透明底色，造成照片透出程度与分类栏不一致。
@@ -94,7 +96,7 @@ class TemplateBar extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 4),
+          const SizedBox(height: _chipGap),
           SizedBox(
             height: templates.isEmpty ? _chipHeight : listHeight,
             child: templates.isEmpty
@@ -165,10 +167,13 @@ class TemplateBar extends StatelessWidget {
                 ))),
         IconButton(
           onPressed: onManageTap,
-          icon: const Icon(Icons.settings, size: 22),
+          icon: Icon(Icons.settings, size: isDesktopPlatform ? 22 : 20),
           color: colorScheme.onSurfaceVariant,
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          constraints: BoxConstraints(
+            minWidth: isDesktopPlatform ? 36 : 30,
+            minHeight: isDesktopPlatform ? 36 : 30,
+          ),
           tooltip: '管理模板',
         ),
       ],
