@@ -1253,26 +1253,7 @@ class HomeScreenState extends State<HomeScreen> {
               b == null ||
               (!singleDay && !_isSameDay(day, date))) {
             if (!mobile) return DayHeader(date: date);
-            return Row(
-              children: [
-                SizedBox(
-                  width: AppSizes.gridTimeAxis,
-                  child: Icon(Icons.swap_vert,
-                      color: scheme.primary, size: AppSpacing.block),
-                ),
-                Expanded(
-                  child: Text(
-                    _isBrushMode
-                        ? '上下滑动左侧时间轴 · 拖动网格涂写'
-                        : '上下滑动左侧时间轴 · 拖选时间后点事件',
-                    style: AppText.caption
-                        .copyWith(color: scheme.onSurfaceVariant),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            );
+            return const SizedBox.shrink();
           }
           final start = (a < b ? a : b) * 10;
           final end = ((a > b ? a : b) + 1) * 10;
