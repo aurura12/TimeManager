@@ -552,7 +552,6 @@ class HomeScreenState extends State<HomeScreen> {
         children: [
           Column(
             children: [
-              if (!isDesktopPlatform) _selectionBar(currentDate, mobile: true),
               Expanded(
                 child: LayoutBuilder(builder: (context, constraints) {
                   final resizable = isDesktopPlatform && desktopLayout != null;
@@ -837,6 +836,13 @@ class HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
+          if (!isDesktopPlatform)
+            Positioned(
+              top: AppSpacing.sm,
+              left: AppSpacing.sm,
+              right: AppSpacing.sm,
+              child: _mobileSelectionBar(currentDate),
+            ),
           if (_isDatePickerVisible) ...[
             Positioned.fill(
               child: GestureDetector(
@@ -1237,11 +1243,10 @@ class HomeScreenState extends State<HomeScreen> {
     if (mounted) DesktopShortcutSettingsScreen.open(context);
   }
 
-  Widget _selectionBar(DateTime date,
-      {bool mobile = false, bool singleDay = false}) {
+  Widget _selectionBar(DateTime date, {bool singleDay = false}) {
     final scheme = Theme.of(context).colorScheme;
     return SizedBox(
-      height: mobile ? AppSizes.button : kDayHeaderHeight,
+      height: kDayHeaderHeight,
       child: ValueListenableBuilder<SlotSelection>(
         valueListenable: _selectionPreview,
         builder: (context, selection, _) {
@@ -1252,12 +1257,11 @@ class HomeScreenState extends State<HomeScreen> {
               a == null ||
               b == null ||
               (!singleDay && !_isSameDay(day, date))) {
-            if (!mobile) return DayHeader(date: date);
-            return const SizedBox.shrink();
+            return DayHeader(date: date);
           }
           final start = (a < b ? a : b) * 10;
           final end = ((a > b ? a : b) + 1) * 10;
-          final prefix = mobile ? '' : '${day.month}/${day.day}  ';
+          final prefix = '${day.month}/${day.day}  ';
           return ColoredBox(
             color: context.wallpaperFill(scheme.primaryContainer),
             child: Row(
@@ -1284,6 +1288,56 @@ class HomeScreenState extends State<HomeScreen> {
           );
         },
       ),
+    );
+  }
+
+  /// 手机端选中时间段后的浮动信息条：不占布局高度，避免空闲时留白，
+  /// 也避免拖选过程中网格因插入一行而位移导致落点偏格。
+  Widget _mobileSelectionBar(DateTime date) {
+    return ValueListenableBuilder<SlotSelection>(
+      valueListenable: _selectionPreview,
+      builder: (context, selection, _) {
+        final day = selection.date;
+        final a = selection.start;
+        final b = selection.end;
+        if (day == null || a == null || b == null || !_isSameDay(day, date)) {
+          return const SizedBox.shrink();
+        }
+        final scheme = Theme.of(context).colorScheme;
+        final start = (a < b ? a : b) * 10;
+        final end = ((a > b ? a : b) + 1) * 10;
+        return Material(
+          color: context.wallpaperFill(scheme.primaryContainer),
+          borderRadius: AppRadius.cardAll,
+          clipBehavior: Clip.antiAlias,
+          elevation: 2,
+          child: SizedBox(
+            height: AppSizes.button,
+            child: Row(
+              children: [
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${formatMenuBarRange(start, end)} · ${formatMenuBarDuration(end - start)}',
+                      style: AppText.caption
+                          .copyWith(color: scheme.onPrimaryContainer),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '取消选择',
+                  onPressed: _clearSelection,
+                  icon: const Icon(Icons.close, size: AppSpacing.block),
+                  color: scheme.onPrimaryContainer,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

@@ -39,8 +39,8 @@ class _ExpandButtonState extends State<ExpandButton> {
         _downPosition = null;
       },
       child: SizedBox(
-        width: isDesktopPlatform ? AppSpacing.xl : AppSizes.segmented,
-        height: isDesktopPlatform ? AppSizes.segmented : AppSizes.button,
+        width: isDesktopPlatform ? AppSpacing.xl : AppSizes.chip,
+        height: isDesktopPlatform ? AppSizes.segmented : AppSizes.phoneEventRow,
         child: Icon(
           widget.isExpanded ? Icons.expand_less : Icons.expand_more,
           color: Theme.of(context).colorScheme.onSurfaceVariant,

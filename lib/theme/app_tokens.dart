@@ -92,6 +92,10 @@ abstract final class AppSizes {
   /// 普通按钮高度
   static const double button = 44;
 
+  /// 手机端事件栏：事件行 / 子事件行高度（比通用按钮矮一些，一屏能看更多事件）
+  static const double phoneEventRow = 36;
+  static const double phoneSubEventRow = 30;
+
   /// 输入框高度
   static const double input = 48;
 

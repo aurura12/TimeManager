@@ -68,7 +68,7 @@ class CategorySidebarItem extends StatelessWidget {
       children: [
         // 事件项 - 使用 Row 将展开按钮和事件分开
         Container(
-          margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          margin: EdgeInsets.symmetric(horizontal: 4, vertical: desktop ? 2 : 1),
           child: Row(
             children: [
               // 展开按钮 - 使用 Listener 处理原始点击，避免与 Slidable/Reorderable 手势冲突
@@ -81,8 +81,8 @@ class CategorySidebarItem extends StatelessWidget {
               else if (!isTemporary && !desktop)
                 // 没有子事件时直接编辑，不再为每项单独占一行。
                 SizedBox(
-                  width: AppSizes.segmented,
-                  height: AppSizes.button,
+                  width: AppSizes.chip,
+                  height: AppSizes.phoneEventRow,
                   child: IconButton(
                     tooltip: '编辑事件',
                     onPressed: onEdit,
@@ -102,10 +102,11 @@ class CategorySidebarItem extends StatelessWidget {
                   child: Container(
                     constraints: desktop
                         ? null
-                        : const BoxConstraints(minHeight: AppSizes.button),
-                    padding: const EdgeInsets.symmetric(
+                        : const BoxConstraints(
+                            minHeight: AppSizes.phoneEventRow),
+                    padding: EdgeInsets.symmetric(
                       horizontal: AppSpacing.xs,
-                      vertical: AppSpacing.sm,
+                      vertical: desktop ? AppSpacing.sm : AppSpacing.xs,
                     ),
                     decoration: BoxDecoration(
                       // 分类色保持不变，激活只加外框和勾选图标
@@ -159,10 +160,11 @@ class CategorySidebarItem extends StatelessWidget {
                     child: Container(
                       constraints: desktop
                           ? null
-                          : const BoxConstraints(minHeight: AppSizes.button),
-                      margin: const EdgeInsets.symmetric(vertical: 2),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 6),
+                          : const BoxConstraints(
+                              minHeight: AppSizes.phoneSubEventRow),
+                      margin: EdgeInsets.symmetric(vertical: desktop ? 2 : 1),
+                      padding: EdgeInsets.symmetric(
+                          horizontal: 4, vertical: desktop ? 6 : 3),
                       decoration: BoxDecoration(
                         color: subBg,
                         borderRadius: AppRadius.gridAll,
@@ -201,11 +203,11 @@ class CategorySidebarItem extends StatelessWidget {
                   GestureDetector(
                     onTap: onEdit,
                     child: Container(
-                      constraints:
-                          const BoxConstraints(minHeight: AppSizes.button),
-                      margin: const EdgeInsets.symmetric(vertical: 2),
+                      constraints: const BoxConstraints(
+                          minHeight: AppSizes.phoneSubEventRow),
+                      margin: const EdgeInsets.symmetric(vertical: 1),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 6),
+                          horizontal: 4, vertical: 3),
                       decoration: BoxDecoration(
                         color: editBg,
                         borderRadius: AppRadius.gridAll,
