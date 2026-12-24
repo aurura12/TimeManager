@@ -2,8 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/on_this_day_entry.dart';
 import '../theme/app_tokens.dart';
-import '../utils/diary_markdown.dart';
-import 'diary_markdown.dart';
+import 'on_this_day_diary_row.dart';
 
 /// 统一的时长格式化（中文，如 "1小时30分钟" / "45分钟"）
 String formatOnThisDayDuration(int minutes) {
@@ -25,19 +24,21 @@ String formatOnThisDayDurationCompact(int minutes) {
   return '${minutes}m';
 }
 
-/// "那年今日"某个年份的卡片：展示时间记录 / 出行 / 日记（默认摘要，点击展开全文）。
-/// 弹窗和独立页面共用。
+/// "那年今日"某个年份的卡片：展示时间记录 / 出行 / 日记。
+/// 弹窗和独立页面共用，日记的完整阅读入口在 [OnThisDayDiaryRow]。
 ///
-/// [compact]：弹窗用简略模式——活动最多 3 个、日记只显示摘要不可展开。
+/// [compact]：弹窗用简略模式——活动最多 3 个。
 class OnThisDayYearCard extends StatelessWidget {
   final OnThisDayEntry entry;
   final bool compact;
 
-  const OnThisDayYearCard({super.key, required this.entry, this.compact = false});
+  const OnThisDayYearCard(
+      {super.key, required this.entry, this.compact = false});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final yearLabel = '${entry.year}年 · ${entry.yearsAgoLabel}';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -54,7 +55,7 @@ class OnThisDayYearCard extends StatelessWidget {
             Row(
               children: [
                 Text(
-                  '${entry.year}年 · ${entry.yearsAgoLabel}',
+                  yearLabel,
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                     color: theme.colorScheme.primary,
@@ -97,16 +98,16 @@ class OnThisDayYearCard extends StatelessWidget {
 
             // 日记摘要
             if (entry.diaryGuaiGuai != null)
-              _DiaryRow(
+              OnThisDayDiaryRow(
                 nickname: '乖乖',
+                yearLabel: yearLabel,
                 content: entry.diaryGuaiGuai!,
-                expandable: !compact,
               ),
             if (entry.diaryJingJing != null)
-              _DiaryRow(
+              OnThisDayDiaryRow(
                 nickname: '晶晶',
+                yearLabel: yearLabel,
                 content: entry.diaryJingJing!,
-                expandable: !compact,
               ),
           ],
         ),
@@ -163,108 +164,6 @@ class _InfoRow extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// 日记行：默认截断显示摘要。
-/// [expandable] 为 true 时点击可展开/收起完整日记；false 时始终只显示摘要。
-class _DiaryRow extends StatefulWidget {
-  final String nickname;
-  final String content;
-  final bool expandable;
-
-  const _DiaryRow({
-    required this.nickname,
-    required this.content,
-    this.expandable = true,
-  });
-
-  @override
-  State<_DiaryRow> createState() => _DiaryRowState();
-}
-
-class _DiaryRowState extends State<_DiaryRow> {
-  static const int _summaryChars = 80;
-  bool _expanded = false;
-
-  bool get _truncated => widget.content.characters.length > _summaryChars;
-
-  String get _summary {
-    final text = diaryPlainText(widget.content).characters;
-    return text.length > _summaryChars
-        ? '${text.take(_summaryChars)}…'
-        : text.toString();
-  }
-
-  @override
-  void didUpdateWidget(_DiaryRow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.content != widget.content) _expanded = false;
-  }
-
-  void _toggle() => setState(() => _expanded = !_expanded);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: colorScheme.secondaryContainer,
-              borderRadius: AppRadius.badgeAll,
-            ),
-            child: Text(
-              widget.nickname,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colorScheme.onSecondaryContainer,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: InkWell(
-              onTap: widget.expandable && _truncated && !_expanded
-                  ? _toggle
-                  : null,
-              borderRadius: AppRadius.gridAll,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (widget.expandable && (!_truncated || _expanded))
-                      DiaryMarkdown(widget.content)
-                    else
-                      Text(
-                        _summary,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    if (_truncated && widget.expandable)
-                      TextButton.icon(
-                        onPressed: _toggle,
-                        icon: Icon(
-                          _expanded ? Icons.expand_less : Icons.expand_more,
-                          size: AppSpacing.lg,
-                        ),
-                        label: Text(_expanded ? '收起' : '查看全文'),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -62,15 +62,17 @@ void main() {
     expect(find.text('晚上好', findRichText: true), findsOneWidget);
   });
 
-  testWidgets('那年今日用纯文字摘要，展开后渲染全文', (tester) async {
+  testWidgets('那年今日用纯文字摘要，点按后在阅读框中渲染全文', (tester) async {
     final entry = OnThisDayEntry(year: 2024, totalMinutes: 0, activities: [])
       ..diaryJingJing = '$body\n\n${'日常' * 45}';
     await tester.pumpWidget(page(OnThisDayYearCard(entry: entry)));
     expect(find.textContaining('**'), findsNothing);
     expect(find.byType(DiaryMarkdown), findsNothing);
     await tester.tap(find.text('查看全文'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.byType(DiaryMarkdown), findsOneWidget);
-    expect(find.text('收起'), findsOneWidget);
+    expect(find.text('晶晶的日记'), findsOneWidget);
+    expect(find.text('收起'), findsNothing);
+    expect(find.textContaining('**'), findsNothing);
   });
 }
