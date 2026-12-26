@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../utils/motion.dart';
 import '../utils/platform_features.dart';
 
 import '../models/sync_center_state.dart';
@@ -11,6 +13,7 @@ import '../models/travel_record.dart';
 import '../contracts/app_identity_query.dart';
 import '../services/sync_center_service.dart';
 import '../providers/controllers/travel_page_controller.dart';
+import '../providers/desktop_layout_provider.dart';
 
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
@@ -18,12 +21,14 @@ import '../theme/app_tokens.dart';
 import '../utils/app_snack_bar.dart';
 import '../utils/keyboard_dismiss.dart';
 import '../utils/local_day_range.dart';
+import '../utils/travel_statistics.dart';
 import '../widgets/day_change_boundary.dart';
 import '../widgets/desktop_shortcut_host.dart';
 import '../widgets/motion_transitions.dart';
 import '../widgets/travel_date_details.dart';
 import '../widgets/travel_desktop_calendar.dart';
 import '../widgets/travel_tables.dart';
+import '../widgets/travel_stats_resize.dart';
 import '../widgets/sync_status_button.dart';
 import 'sync_center_screen.dart';
 
@@ -54,8 +59,6 @@ class _TravelScreenState extends State<TravelScreen> {
   /// 重启回默认；不写 SharedPreferences，也不进同步或备份。
   double? _tableDateColumnWidth;
   double? _tableLocationColumnWidth;
-
-  int _touchedIndex = -1;
 
   late final TravelPageController _controller;
 
@@ -492,7 +495,6 @@ class _TravelScreenState extends State<TravelScreen> {
         if (selection.isEmpty) return;
         setState(() {
           _viewMode = selection.first;
-          _touchedIndex = -1;
         });
       },
     );
@@ -911,234 +913,6 @@ class _TravelScreenState extends State<TravelScreen> {
         ),
       );
 
-  Widget _buildStatsView() {
-    final colorScheme = Theme.of(context).colorScheme;
-    final records = _controller.document.records;
-
-    if (records.isEmpty) {
-      return const Center(child: Text('暂无出行记录，无法统计'));
-    }
-
-    // 按地点统计（空格分隔的多个地点分别计数）
-    final locationCounts = <String, int>{};
-    for (final r in records) {
-      for (final loc in r.location.split(RegExp(r'\s+'))) {
-        final trimmed = loc.trim();
-        if (trimmed.isNotEmpty) {
-          locationCounts[trimmed] = (locationCounts[trimmed] ?? 0) + 1;
-        }
-      }
-    }
-    final sortedLocations = locationCounts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    // 按月统计
-    final monthCounts = <String, int>{};
-    final monthLocations = <String, Set<String>>{};
-    for (final r in records) {
-      final key = DateFormat('yyyy-MM').format(r.date);
-      monthCounts[key] = (monthCounts[key] ?? 0) + 1;
-      for (final loc in r.location.split(RegExp(r'\s+'))) {
-        final trimmed = loc.trim();
-        if (trimmed.isNotEmpty) {
-          monthLocations.putIfAbsent(key, () => {}).add(trimmed);
-        }
-      }
-    }
-    final sortedMonths = monthCounts.entries.toList()
-      ..sort((a, b) => b.key.compareTo(a.key));
-
-    // 饼图数据：Top 7 + 其他
-    final topLocations = sortedLocations.take(7).toList();
-    final otherCount = sortedLocations.length > 7
-        ? sortedLocations.skip(7).fold(0, (sum, e) => sum + e.value)
-        : 0;
-    final pieData = [...topLocations];
-    if (otherCount > 0) {
-      pieData.add(MapEntry('其他', otherCount));
-    }
-    final total = records.length;
-
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 汇总信息
-          Row(
-            children: [
-              _buildStatCard(
-                colorScheme: colorScheme,
-                value: '$total',
-                label: '出行次数',
-                accentColor: colorScheme.primary,
-              ),
-              const SizedBox(width: 12),
-              _buildStatCard(
-                colorScheme: colorScheme,
-                value: '${locationCounts.length}',
-                label: '到访地点',
-                accentColor: AppSemanticColors.info,
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // 地点分布饼图
-          Text(
-            '地点分布',
-            style: AppText.body.copyWith(
-              fontWeight: FontWeight.w600,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerLowest,
-              borderRadius: AppRadius.cardAll,
-            ),
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 220,
-                  child: PieChart(
-                    PieChartData(
-                      pieTouchData: PieTouchData(
-                        touchCallback: (FlTouchEvent event, pieTouchResponse) {
-                          setState(() {
-                            if (!event.isInterestedForInteractions ||
-                                pieTouchResponse == null ||
-                                pieTouchResponse.touchedSection == null) {
-                              if (event is FlTapUpEvent) {
-                                _touchedIndex = -1;
-                              }
-                              return;
-                            }
-                            _touchedIndex = pieTouchResponse
-                                .touchedSection!.touchedSectionIndex;
-                          });
-                        },
-                      ),
-                      sectionsSpace: 2,
-                      centerSpaceRadius: 36,
-                      sections: List.generate(pieData.length, (i) {
-                        final entry = pieData[i];
-                        final color = AppSemanticColors.chartAt(i);
-                        final percentage = entry.value / total * 100;
-                        final isTouched = i == _touchedIndex;
-                        return PieChartSectionData(
-                          color: color,
-                          value: entry.value.toDouble(),
-                          title: isTouched
-                              ? '${entry.key}\n${percentage.toStringAsFixed(1)}%'
-                              : (percentage < 5
-                                  ? ''
-                                  : '${percentage.toStringAsFixed(1)}%'),
-                          radius: isTouched ? 56.0 : 48.0,
-                          titlePositionPercentageOffset: isTouched ? 1.5 : 0.5,
-                          titleStyle:
-                              (isTouched ? AppText.caption : AppText.badge)
-                                  .copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: isTouched
-                                ? colorScheme.onSurface
-                                : AppSemanticColors.onColor(color),
-                          ),
-                        );
-                      }),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 14,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.center,
-                  children: List.generate(pieData.length, (i) {
-                    final entry = pieData[i];
-                    final color = AppSemanticColors.chartAt(i);
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: color,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          entry.key,
-                          style: AppText.caption.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    );
-                  }),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // 月度统计表格
-          Text(
-            '月度统计',
-            style: AppText.body.copyWith(
-              fontWeight: FontWeight.w600,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
-          TravelMonthlyTable(
-            monthCounts: sortedMonths,
-            locationsByMonth: monthLocations,
-          ),
-          const SizedBox(height: 16),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatCard({
-    required ColorScheme colorScheme,
-    required String value,
-    required String label,
-    required Color accentColor,
-  }) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerLowest,
-          borderRadius: AppRadius.cardAll,
-        ),
-        child: Column(
-          children: [
-            Text(
-              value,
-              style: AppText.display.copyWith(
-                fontWeight: FontWeight.bold,
-                color: accentColor,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: AppText.caption.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => DayChangeBoundary(
         onDayChanged: _handleDayChanged,
@@ -1207,12 +981,504 @@ class _TravelScreenState extends State<TravelScreen> {
                     ? _buildTableView()
                     : _viewMode == _TravelViewMode.calendar
                         ? _buildCalendarContent()
-                        : _buildStatsView(),
+                        : TravelStatsView(
+                            stats:
+                                TravelStatistics(_controller.document.records),
+                            desktop: isDesktopPlatform,
+                          ),
               ),
             ),
           ],
         ),
       ),
     );
+  }
+}
+
+/// 统计视图只接收计算结果，图表交互和尺寸预览不重新聚合出行记录。
+class TravelStatsView extends StatefulWidget {
+  const TravelStatsView(
+      {super.key, required this.stats, required this.desktop});
+
+  final TravelStatistics stats;
+  final bool desktop;
+
+  @override
+  State<TravelStatsView> createState() => _TravelStatsViewState();
+}
+
+class _TravelStatsViewState extends State<TravelStatsView> {
+  int _touchedIndex = -1;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final stats = widget.stats;
+    if (stats.trips == 0) {
+      return const Center(child: Text('暂无出行记录，无法统计'));
+    }
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.desktop)
+            _DesktopTravelOverview(stats: stats)
+          else ...[
+            _buildMobileOverview(colorScheme, stats),
+            const SizedBox(height: AppSpacing.block),
+          ],
+          Text(
+            '月度统计',
+            style: AppText.body.copyWith(
+              fontWeight: FontWeight.w600,
+              color: colorScheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TravelMonthlyTable(
+            desktop: widget.desktop,
+            monthCounts: stats.monthCounts,
+            locationsByMonth: stats.locationsByMonth,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileOverview(ColorScheme colorScheme, TravelStatistics stats) {
+    final pieData = stats.distribution;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 汇总信息
+        Row(
+          children: [
+            _buildStatCard(
+              colorScheme: colorScheme,
+              value: '${stats.trips}',
+              label: '出行次数',
+              accentColor: colorScheme.primary,
+            ),
+            const SizedBox(width: 12),
+            _buildStatCard(
+              colorScheme: colorScheme,
+              value: '${stats.locationCount}',
+              label: '到访地点',
+              accentColor: AppSemanticColors.info,
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+
+        // 地点分布饼图
+        Text(
+          '地点分布',
+          style: AppText.body.copyWith(
+            fontWeight: FontWeight.w600,
+            color: colorScheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLowest,
+            borderRadius: AppRadius.cardAll,
+          ),
+          child: Column(
+            children: [
+              SizedBox(
+                height: 220,
+                child: PieChart(
+                  PieChartData(
+                    pieTouchData: PieTouchData(
+                      touchCallback: (FlTouchEvent event, pieTouchResponse) {
+                        setState(() {
+                          if (!event.isInterestedForInteractions ||
+                              pieTouchResponse == null ||
+                              pieTouchResponse.touchedSection == null) {
+                            if (event is FlTapUpEvent) {
+                              _touchedIndex = -1;
+                            }
+                            return;
+                          }
+                          _touchedIndex = pieTouchResponse
+                              .touchedSection!.touchedSectionIndex;
+                        });
+                      },
+                    ),
+                    sectionsSpace: 2,
+                    centerSpaceRadius: 36,
+                    sections: List.generate(pieData.length, (i) {
+                      final entry = pieData[i];
+                      final color = AppSemanticColors.chartAt(i);
+                      final percentage = entry.percent;
+                      final isTouched = i == _touchedIndex;
+                      return PieChartSectionData(
+                        color: color,
+                        value: entry.count.toDouble(),
+                        title: isTouched
+                            ? '${entry.name}\n${percentage.toStringAsFixed(1)}%'
+                            : (percentage < 5
+                                ? ''
+                                : '${percentage.toStringAsFixed(1)}%'),
+                        radius: isTouched ? 56.0 : 48.0,
+                        titlePositionPercentageOffset: isTouched ? 1.5 : 0.5,
+                        titleStyle:
+                            (isTouched ? AppText.caption : AppText.badge)
+                                .copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: isTouched
+                              ? colorScheme.onSurface
+                              : AppSemanticColors.onColor(color),
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 14,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                children: List.generate(pieData.length, (i) {
+                  final entry = pieData[i];
+                  final color = AppSemanticColors.chartAt(i);
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        entry.name,
+                        style: AppText.caption.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  );
+                }),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatCard({
+    required ColorScheme colorScheme,
+    required String value,
+    required String label,
+    required Color accentColor,
+  }) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerLowest,
+          borderRadius: AppRadius.cardAll,
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: AppText.display.copyWith(
+                fontWeight: FontWeight.bold,
+                color: accentColor,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: AppText.caption.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 桌面按内容区宽度排版。先把概览移到图表上方，再将图例改成单列。
+class _DesktopTravelOverview extends StatefulWidget {
+  const _DesktopTravelOverview({required this.stats});
+
+  final TravelStatistics stats;
+
+  @override
+  State<_DesktopTravelOverview> createState() => _DesktopTravelOverviewState();
+}
+
+class _DesktopTravelOverviewState extends State<_DesktopTravelOverview>
+    with TravelStatsResize {
+  int? _hovered;
+
+  void _highlight(int? index) {
+    if (_hovered != index) setState(() => _hovered = index);
+  }
+
+  // 前七个地点和「其他」最多八项，避免循环六色让不同地点同色。
+  Color _color(int index) => switch (index) {
+        6 => AppSemanticColors.mustard,
+        7 => AppSemanticColors.neutral,
+        _ => AppSemanticColors.chartAt(index),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final surfaces = AppSurfaces.of(context);
+    final scale =
+        (MediaQuery.textScalerOf(context).scale(AppText.body.fontSize!) /
+                AppText.body.fontSize!)
+            .clamp(1.0, double.infinity);
+    final entries = widget.stats.distribution;
+    const dimension = TravelStatsDimension.overviewHeight;
+    final height = (preferredSize(dimension) ?? AppSizes.travelOverviewHeight)
+        .clamp(
+            AppSizes.travelOverviewMinHeight, AppSizes.travelOverviewMaxHeight);
+    final chartHeight = height - AppSpacing.cardComfortable.vertical;
+
+    Widget metric(IconData icon, String label, int value) => Row(
+          children: [
+            Icon(icon, size: AppSpacing.block, color: scheme.primary),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+                child: Text(label,
+                    style:
+                        AppText.body.copyWith(color: scheme.onSurfaceVariant))),
+            const SizedBox(width: AppSpacing.sm),
+            Text('$value',
+                style: AppText.display.copyWith(color: scheme.onSurface)),
+          ],
+        );
+
+    Widget legendItem(int i, double rowHeight) {
+      final entry = entries[i];
+      final percent = entry.percent.toStringAsFixed(1);
+      return MouseRegion(
+        onEnter: (_) => _highlight(i),
+        onExit: (_) => _highlight(null),
+        child: Container(
+          constraints: BoxConstraints(minHeight: rowHeight),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+          decoration: BoxDecoration(
+            color: _hovered == i
+                ? context.wallpaperFill(scheme.primaryContainer)
+                : null,
+            borderRadius: AppRadius.badgeAll,
+          ),
+          child: Row(children: [
+            DecoratedBox(
+              decoration:
+                  BoxDecoration(shape: BoxShape.circle, color: _color(i)),
+              child: const SizedBox.square(dimension: AppSpacing.sm),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              flex: 2,
+              child: Tooltip(
+                message: entry.name,
+                child: Text(
+                  entry.name,
+                  style: AppText.body,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              flex: 3,
+              child: FittedBox(
+                alignment: Alignment.centerRight,
+                fit: BoxFit.scaleDown,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('${entry.count} 次', style: AppText.button),
+                  SizedBox(
+                      width: AppSizes.travelShareWidth * scale,
+                      child: Text('$percent%',
+                          style: AppText.caption
+                              .copyWith(color: scheme.onSurfaceVariant),
+                          textAlign: TextAlign.end)),
+                ]),
+              ),
+            ),
+          ]),
+        ),
+      );
+    }
+
+    Widget ring(double ringSize) {
+      final zoom = (ringSize / 2 - AppSpacing.xs) /
+          (AppSizes.travelRingHole + AppSizes.travelRingStroke);
+      return Tooltip(
+        message: '按地点到访总次数计算占比，一次出行可到访多个地点',
+        child: SizedBox.square(
+          dimension: ringSize,
+          child: Stack(alignment: Alignment.center, children: [
+            Positioned.fill(
+                child: PieChart(
+                    PieChartData(
+                      centerSpaceRadius: AppSizes.travelRingHole * zoom,
+                      startDegreeOffset: -90,
+                      sectionsSpace: AppSizes.hairline,
+                      pieTouchData:
+                          PieTouchData(touchCallback: (event, response) {
+                        final i = response?.touchedSection?.touchedSectionIndex;
+                        _highlight(event.isInterestedForInteractions &&
+                                i != null &&
+                                i >= 0
+                            ? i
+                            : null);
+                      }),
+                      sections: [
+                        for (var i = 0; i < entries.length; i++)
+                          PieChartSectionData(
+                              value: entries[i].count.toDouble(),
+                              color: _color(i),
+                              showTitle: false,
+                              radius: AppSizes.travelRingStroke * zoom +
+                                  (_hovered == i ? AppSpacing.xs : 0)),
+                      ],
+                    ),
+                    duration: appMotionDuration(context),
+                    curve: AppMotion.curve)),
+            IgnorePointer(
+                child: SizedBox(
+                    width: AppSizes.travelRingLabel * zoom,
+                    child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('地点分布', style: AppText.button)))),
+          ]),
+        ),
+      );
+    }
+
+    Widget content(BuildContext context, BoxConstraints bounds) {
+      final metricWidth = AppSizes.travelMetricWidth * scale;
+      final legendWidth = AppSizes.travelLegendWidth * scale;
+      final width = bounds.maxWidth;
+      // 以默认圆环确定分栏，纵向拖动不改变栏数或让概览突然换行。
+      final summaryWidth = metricWidth + 2 * AppSpacing.xl + AppSizes.hairline;
+      final sideBySide = entries.isNotEmpty &&
+          width >=
+              summaryWidth +
+                  AppSizes.travelRingSize +
+                  2 * (legendWidth + AppSpacing.xl);
+      final first = metric(Icons.luggage_outlined, '出行次数', widget.stats.trips);
+      final second =
+          metric(Icons.place_outlined, '到访地点', widget.stats.locationCount);
+      final summary = sideBySide || width < 2 * metricWidth + AppSpacing.xl
+          ? Column(mainAxisSize: MainAxisSize.min, children: [
+              first,
+              SizedBox(height: sideBySide ? AppSpacing.xl : AppSpacing.md),
+              second
+            ])
+          : Row(children: [
+              Expanded(child: first),
+              const SizedBox(width: AppSpacing.xl),
+              Expanded(child: second)
+            ]);
+      if (entries.isEmpty) return summary;
+
+      final available = sideBySide ? width - summaryWidth : width;
+      final beside =
+          available >= AppSizes.travelRingSize + AppSpacing.xl + legendWidth;
+      final columns = entries.length > 1 &&
+              available >=
+                  AppSizes.travelRingSize + 2 * (AppSpacing.xl + legendWidth)
+          ? 2
+          : 1;
+      final rows = (entries.length + columns - 1) ~/ columns;
+      final ringSize = math.min(
+          chartHeight,
+          beside
+              ? available - columns * (AppSpacing.xl + legendWidth)
+              : available);
+      final rowHeight = !beside
+          ? AppSizes.travelLegendRow
+          : AppSizes.travelLegendRow +
+              (chartHeight - AppSizes.travelRingSize) / math.max(4, rows);
+      final legend =
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (var col = 0; col < columns; col++) ...[
+          if (col != 0) const SizedBox(width: AppSpacing.xl),
+          Expanded(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (var i = col * rows;
+                i < (col + 1) * rows && i < entries.length;
+                i++)
+              legendItem(i, rowHeight),
+          ])),
+        ]
+      ]);
+      final chart = beside
+          ? Row(children: [
+              ring(ringSize),
+              const SizedBox(width: AppSpacing.xl),
+              Expanded(child: legend)
+            ])
+          : Column(children: [
+              ring(ringSize),
+              const SizedBox(height: AppSpacing.md),
+              legend
+            ]);
+      final distribution = ConstrainedBox(
+        constraints: BoxConstraints(minHeight: chartHeight),
+        child: Center(child: chart),
+      );
+      if (!sideBySide) {
+        return Column(children: [
+          summary,
+          const SizedBox(height: AppSpacing.lg),
+          distribution
+        ]);
+      }
+      return Row(children: [
+        SizedBox(width: metricWidth, child: summary),
+        const SizedBox(width: AppSpacing.xl),
+        SizedBox(
+            height: chartHeight - AppSpacing.xl,
+            child: VerticalDivider(
+                color: surfaces.border, width: AppSizes.hairline)),
+        const SizedBox(width: AppSpacing.xl),
+        Expanded(child: distribution),
+      ]);
+    }
+
+    return Column(children: [
+      Container(
+        key: const ValueKey('travel-stats-overview'),
+        decoration: BoxDecoration(
+            color: surfaces.card, borderRadius: AppRadius.cardAll),
+        padding: AppSpacing.cardComfortable,
+        child: LayoutBuilder(builder: content),
+      ),
+      SizedBox(
+        height: AppSpacing.block,
+        width: AppSizes.travelGripLength + AppSpacing.xl,
+        child: entries.isEmpty
+            ? null
+            : resizeHandle(
+                dimension,
+                size: height,
+                min: AppSizes.travelOverviewMinHeight,
+                max: AppSizes.travelOverviewMaxHeight,
+              ),
+      ),
+    ]);
   }
 }

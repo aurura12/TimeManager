@@ -215,6 +215,23 @@ abstract final class AppSizes {
   static const double targetCalendarStatusIcon = 12;
   static const double targetCalendarDetailMaxWidth = 480;
 
+  /// 桌面出行统计：圆环为悬停加粗预留空间，图例按文字缩放分栏。
+  static const double travelMetricWidth = 200;
+  static const double travelLegendWidth = 196;
+  static const double travelLegendRow = 34;
+  static const double travelShareWidth = 64;
+  static const double travelRingHole = 44;
+  static const double travelRingStroke = 20;
+  static const double travelRingSize =
+      (travelRingHole + travelRingStroke + AppSpacing.xs) * 2;
+  static const double travelRingLabel = 72;
+  static const double travelOverviewHeight = travelRingSize + 2 * AppSpacing.lg;
+  static const double travelOverviewMinHeight = 136;
+  static const double travelOverviewMaxHeight = 288;
+  static const double travelMonthlyMinWidth = 420;
+  static const double travelGripLength = 36;
+  static const double travelGripThickness = 4;
+
   /// 出行页表格与月历的桌面布局。
   static const double travelDateColumnWidth = 86;
   static const double travelMonthColumnWidth = 80;

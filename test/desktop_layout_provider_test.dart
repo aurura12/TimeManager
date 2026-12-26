@@ -85,6 +85,42 @@ void main() {
     expect(restored.categoryPanelWidth, 320);
   });
 
+  test('出行统计尺寸逐项保存、复位，与其它桌面布局写入互不覆盖', () async {
+    const height = TravelStatsDimension.overviewHeight;
+    const table = TravelStatsDimension.tableWidth;
+    const month = TravelStatsDimension.monthWidth;
+    SharedPreferences.setMockInitialValues({
+      DesktopLayoutProvider.storageKey: jsonEncode({
+        'travelStats': {
+          'overviewHeight': 'bad',
+          'monthWidth': -1,
+          'tableWidth': 800
+        },
+      }),
+    });
+    final provider = DesktopLayoutProvider();
+    addTearDown(provider.dispose);
+    await provider.ready;
+    expect(provider.travelStatsSize(height), isNull);
+    expect(provider.travelStatsSize(month), isNull);
+    expect(provider.travelStatsSize(table), 800);
+    expect(() => provider.setTravelStatsSize(table, double.nan),
+        throwsArgumentError);
+    await Future.wait([
+      provider.setTravelStatsSize(height, 192),
+      provider.setNavigationLayout(DesktopNavigationLayout.side),
+      provider.setTravelStatsSize(month, 120),
+      provider.setTravelStatsSize(table, null),
+    ]);
+    final restored = DesktopLayoutProvider();
+    addTearDown(restored.dispose);
+    await restored.ready;
+    expect(restored.travelStatsSize(height), 192);
+    expect(restored.travelStatsSize(month), 120);
+    expect(restored.travelStatsSize(table), isNull);
+    expect(restored.navigationLayout, DesktopNavigationLayout.side);
+  });
+
   test('写盘失败保持原布局，重建不读失败缓存，后续保存可恢复', () async {
     final originalStore = SharedPreferencesStorePlatform.instance;
     final store = FakeMainTabPreferencesStore(rejectWrites: true);
@@ -101,6 +137,10 @@ void main() {
     addTearDown(restored.dispose);
     await restored.ready;
     expect(restored.navigationLayout, DesktopNavigationLayout.bottom);
+    const height = TravelStatsDimension.overviewHeight;
+    await expectLater(
+        provider.setTravelStatsSize(height, 190), throwsStateError);
+    expect(provider.travelStatsSize(height), isNull);
     store.rejectWrites = false;
     await provider.setCategoryPanelWidth(300);
     await provider.setNavigationLayout(DesktopNavigationLayout.side);

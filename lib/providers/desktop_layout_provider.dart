@@ -10,6 +10,8 @@ enum DesktopNavigationLayout { bottom, side }
 /// 打卡目标卡在电脑上的宽度档位：半栏（一行两张）/ 整行。
 enum CheckInGoalCardWidth { half, full }
 
+enum TravelStatsDimension { overviewHeight, tableWidth, monthWidth, countWidth }
+
 /// 桌面布局仅存本机，不随身份切换，也不进入同步或业务备份。
 class DesktopLayoutProvider extends ChangeNotifier {
   DesktopLayoutProvider({
@@ -28,6 +30,7 @@ class DesktopLayoutProvider extends ChangeNotifier {
   List<String> _checkInOrder = const [];
   Map<String, CheckInGoalCardWidth> _checkInWidths = const {};
   Map<String, double> _checkInHeights = const {};
+  Map<TravelStatsDimension, double> _travelStats = const {};
   bool _isLoaded = false;
   bool _disposed = false;
 
@@ -45,6 +48,9 @@ class DesktopLayoutProvider extends ChangeNotifier {
   /// 卡片自定义最小高度；null 表示跟随内容自适应。
   double? checkInHeightFor(String goalId) => _checkInHeights[goalId];
 
+  double? travelStatsSize(TravelStatsDimension dimension) =>
+      _travelStats[dimension];
+
   Future<void> _load() async {
     try {
       final prefs = await _preferences;
@@ -59,6 +65,17 @@ class DesktopLayoutProvider extends ChangeNotifier {
           final width = document['categoryWidth'];
           if (width is num && width.isFinite) {
             _categoryPanelWidth = _clampWidth(width.toDouble());
+          }
+          final travel = document['travelStats'];
+          if (travel is Map) {
+            final sizes = <TravelStatsDimension, double>{};
+            for (final dimension in TravelStatsDimension.values) {
+              final size = travel[dimension.name];
+              if (size is num && size.isFinite && size > 0) {
+                sizes[dimension] = size.toDouble();
+              }
+            }
+            _travelStats = sizes;
           }
           final order = document['checkInOrder'];
           if (order is List) {
@@ -120,6 +137,15 @@ class DesktopLayoutProvider extends ChangeNotifier {
 
   Future<void> resetCategoryPanelWidth() => _update(resetWidth: true);
 
+  /// null 只重置正在调整的一项。窗口和文字缩放带来的限制仅在显示时应用。
+  Future<void> setTravelStatsSize(
+      TravelStatsDimension dimension, double? size) {
+    if (size != null && (!size.isFinite || size <= 0)) {
+      throw ArgumentError.value(size, 'size');
+    }
+    return _update(travelDimension: dimension, travelSize: size);
+  }
+
   Future<void> reorderCheckInGoals(List<String> ids) => _update(
         checkInOrder: List<String>.unmodifiable(ids),
       );
@@ -161,6 +187,8 @@ class DesktopLayoutProvider extends ChangeNotifier {
     Map<String, CheckInGoalCardWidth>? checkInWidths,
     Map<String, double>? checkInHeights,
     bool resetCheckInLayout = false,
+    TravelStatsDimension? travelDimension,
+    double? travelSize,
   }) {
     final operation = _saveQueue.then((_) async {
       await ready;
@@ -177,7 +205,16 @@ class DesktopLayoutProvider extends ChangeNotifier {
       final nextHeights = resetCheckInLayout
           ? const <String, double>{}
           : checkInHeights ?? _checkInHeights;
-      if (nextLayout == _navigationLayout &&
+      final nextTravel = {..._travelStats};
+      if (travelDimension != null) {
+        if (travelSize == null) {
+          nextTravel.remove(travelDimension);
+        } else {
+          nextTravel[travelDimension] = travelSize;
+        }
+      }
+      if (mapEquals(nextTravel, _travelStats) &&
+          nextLayout == _navigationLayout &&
           nextWidth == _categoryPanelWidth &&
           listEquals(nextOrder, _checkInOrder) &&
           mapEquals(nextWidths, _checkInWidths) &&
@@ -197,6 +234,11 @@ class DesktopLayoutProvider extends ChangeNotifier {
                 entry.key: entry.value.name,
             },
             'checkInHeight': nextHeights,
+            if (nextTravel.isNotEmpty)
+              'travelStats': {
+                for (final entry in nextTravel.entries)
+                  entry.key.name: entry.value,
+              },
           }),
         );
         if (!saved) throw StateError('保存桌面布局失败');
@@ -214,6 +256,7 @@ class DesktopLayoutProvider extends ChangeNotifier {
       _checkInOrder = nextOrder;
       _checkInWidths = nextWidths;
       _checkInHeights = nextHeights;
+      _travelStats = nextTravel;
       notifyListeners();
     });
     _saveQueue = operation.catchError((Object _) {});

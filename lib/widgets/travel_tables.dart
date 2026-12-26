@@ -2,12 +2,14 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/travel_record.dart';
+import '../providers/desktop_layout_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import '../utils/motion.dart';
 import '../utils/platform_features.dart';
 import '../utils/travel_table_columns.dart';
 import 'motion_transitions.dart';
+import 'travel_stats_resize.dart';
 
 /// 列宽拖拽只认鼠标 / 触控笔：macOS 触控板双指横扫是 pan-zoom 事件，
 /// 交给 DragRecognizer 会变成拖动（同 time_grid.dart 的坑）。
@@ -406,43 +408,88 @@ class _TravelColumnDividerState extends State<_TravelColumnDivider> {
   }
 }
 
-class TravelMonthlyTable extends StatelessWidget {
+class TravelMonthlyTable extends StatefulWidget {
   const TravelMonthlyTable({
     super.key,
     required this.monthCounts,
     required this.locationsByMonth,
+    this.desktop,
   });
 
+  final bool? desktop;
   final List<MapEntry<String, int>> monthCounts;
   final Map<String, Set<String>> locationsByMonth;
 
   @override
+  State<TravelMonthlyTable> createState() => _TravelMonthlyTableState();
+}
+
+class _TravelMonthlyTableState extends State<TravelMonthlyTable>
+    with TravelStatsResize {
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final surfaces = AppSurfaces.of(context);
+    const table = TravelStatsDimension.tableWidth;
+    const monthColumn = TravelStatsDimension.monthWidth;
+    const countColumn = TravelStatsDimension.countWidth;
+    final isDesktop = widget.desktop ?? isDesktopPlatform;
+    final customWidth = isDesktop ? preferredSize(table) : null;
+    final customMonth = isDesktop ? preferredSize(monthColumn) : null;
+    final customCount = isDesktop ? preferredSize(countColumn) : null;
     return LayoutBuilder(builder: (context, constraints) {
-      final desktop = isDesktopPlatform &&
-          constraints.maxWidth >= AppSizes.desktopTravelLayoutBreakpoint;
+      final available = constraints.maxWidth;
+      // 以窗口选择布局，手动调窄表格时不切换行高和分隔条。
+      final desktop =
+          isDesktop && available >= AppSizes.desktopTravelLayoutBreakpoint;
+      final resizable = isDesktop && available > AppSizes.travelMonthlyMinWidth;
+      final width = resizable
+          ? (customWidth ?? available)
+              .clamp(AppSizes.travelMonthlyMinWidth, available)
+          : available;
       final scale =
           MediaQuery.textScalerOf(context).scale(AppText.body.fontSize!) /
               AppText.body.fontSize!;
-      final monthWidth = ((desktop
-                  ? AppSizes.desktopTravelDateColumnWidth
-                  : AppSizes.travelMonthColumnWidth) *
-              scale)
-          .clamp(0.0, constraints.maxWidth / 3);
-      final countWidth = ((desktop
-                  ? AppSizes.desktopTravelCountColumnWidth
-                  : AppSizes.travelCountColumnWidth) *
-              scale)
-          .clamp(0.0, constraints.maxWidth / 5);
       final gap = desktop ? AppSpacing.xl : AppSpacing.sm;
+      // 月份和次数分别最多占净宽的一半和四分之一，剩余空间留给可换行的地点。
+      final usable = (width - 2 * (AppSpacing.lg + gap + AppSizes.border))
+          .clamp(0.0, width);
+      final maxMonth = usable / 2;
+      final maxCount = usable / 4;
+      final minMonth =
+          (AppSizes.travelDateColumnMinWidth * scale).clamp(0.0, usable * .3);
+      final minCount =
+          (AppSizes.travelCountColumnWidth * scale).clamp(0.0, usable * .2);
+      final monthWidth = desktop
+          ? (customMonth ?? AppSizes.desktopTravelDateColumnWidth * scale)
+              .clamp(minMonth, maxMonth)
+          : (AppSizes.travelMonthColumnWidth * scale).clamp(0.0, width / 3);
+      final countWidth = desktop
+          ? (customCount ?? AppSizes.desktopTravelCountColumnWidth * scale)
+              .clamp(minCount, maxCount)
+          : (AppSizes.travelCountColumnWidth * scale).clamp(0.0, width / 5);
+
+      Widget divider(TravelStatsDimension dimension, bool header) {
+        if (!desktop || !header) return SizedBox(width: gap);
+        final isMonth = dimension == monthColumn;
+        return SizedBox(
+          width: gap,
+          height: AppSizes.desktopTravelRowHeight - 2 * AppSpacing.md,
+          child: resizeHandle(
+            dimension,
+            size: isMonth ? monthWidth : countWidth,
+            min: isMonth ? minMonth : minCount,
+            max: isMonth ? maxMonth : maxCount,
+          ),
+        );
+      }
+
       final padding = EdgeInsets.symmetric(
         horizontal: desktop ? AppSpacing.lg : AppSpacing.md,
         vertical: AppSpacing.md,
       );
       String locationsText(String month) {
-        final locations = locationsByMonth[month]?.toList() ?? [];
+        final locations = widget.locationsByMonth[month]?.toList() ?? [];
         locations.sort();
         return locations.join('、');
       }
@@ -468,14 +515,14 @@ class TravelMonthlyTable extends StatelessWidget {
                     child: Text(month,
                         style: header ? AppText.button : AppText.body),
                   ),
-                  SizedBox(width: gap),
+                  divider(monthColumn, header),
                   SizedBox(
                     width: countWidth,
                     child: Text(count,
                         textAlign: TextAlign.end,
                         style: header ? AppText.button : AppText.body),
                   ),
-                  SizedBox(width: gap),
+                  divider(countColumn, header),
                   Expanded(
                     child: Text(
                       locations,
@@ -494,7 +541,11 @@ class TravelMonthlyTable extends StatelessWidget {
             ),
           );
 
+      final header =
+          row(month: '月份', count: '次数', locations: '地点', header: true);
       return Container(
+        key: const ValueKey('travel-monthly-table'),
+        width: width,
         decoration: BoxDecoration(
           color: surfaces.card,
           borderRadius: AppRadius.cardAll,
@@ -505,10 +556,25 @@ class TravelMonthlyTable extends StatelessWidget {
           children: [
             Container(
               color: context.wallpaperFill(scheme.surfaceContainerHigh),
-              child:
-                  row(month: '月份', count: '次数', locations: '地点', header: true),
+              child: !resizable
+                  ? header
+                  : Stack(children: [
+                      header,
+                      Positioned(
+                        right: AppSpacing.xs,
+                        top: 0,
+                        bottom: 0,
+                        width: AppSpacing.xl,
+                        child: resizeHandle(
+                          table,
+                          size: width,
+                          min: AppSizes.travelMonthlyMinWidth,
+                          max: available,
+                        ),
+                      ),
+                    ]),
             ),
-            for (final entry in monthCounts)
+            for (final entry in widget.monthCounts)
               Container(
                 key: ValueKey('travel-month-row-${entry.key}'),
                 decoration: BoxDecoration(
