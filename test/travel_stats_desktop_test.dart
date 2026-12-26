@@ -1,5 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -118,6 +119,10 @@ void main() {
     final titles =
         tester.widget<PieChart>(pie).data.sections.map((s) => s.title);
     expect(titles, ['50.0%', '25.0%', '25.0%']);
+    for (final label in ['月份', '次数', '地点']) {
+      final cell = tester.renderObject<RenderParagraph>(find.text(label));
+      expect(cell.textAlign, label == '次数' ? TextAlign.end : TextAlign.start);
+    }
     for (final dimension in TravelStatsDimension.values) {
       expect(_handle(dimension), findsNothing);
     }
@@ -198,13 +203,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getCenter(_handle(column)).dx, closeTo(originalX + 40, .5));
     }
-    expect(tester.getTopLeft(find.text('月份')).dx,
-        tester.getTopLeft(find.text('2026-10')).dx);
-    expect(tester.getTopLeft(find.text('地点')).dx,
-        tester.getTopLeft(find.text('北京、杭州、西安')).dx);
+    void expectCenteredColumns() {
+      final tableFinder = find.byKey(const ValueKey('travel-monthly-table'));
+      for (final (label, value) in [
+        ('月份', '2026-10'),
+        ('次数', '2'),
+        ('地点', '北京、杭州、西安'),
+      ]) {
+        final heading = find.text(label);
+        final cell =
+            find.descendant(of: tableFinder, matching: find.text(value));
+        for (final text in [heading, cell]) {
+          expect(tester.renderObject<RenderParagraph>(text).textAlign,
+              TextAlign.center);
+        }
+        expect(tester.getCenter(heading).dx, tester.getCenter(cell).dx);
+      }
+    }
+
+    expectCenteredColumns();
     tester.view.physicalSize = const Size(360, 720);
     await tester.pumpAndSettle();
     expect(width(), lessThan(360));
+    expectCenteredColumns();
     expect(layout.travelStatsSize(table), saved);
     tester.view.physicalSize = const Size(1193, 932);
     await tester.pumpAndSettle();

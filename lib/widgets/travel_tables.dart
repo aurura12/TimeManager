@@ -513,19 +513,21 @@ class _TravelMonthlyTableState extends State<TravelMonthlyTable>
                   SizedBox(
                     width: monthWidth,
                     child: Text(month,
+                        textAlign: isDesktop ? TextAlign.center : null,
                         style: header ? AppText.button : AppText.body),
                   ),
                   divider(monthColumn, header),
                   SizedBox(
                     width: countWidth,
                     child: Text(count,
-                        textAlign: TextAlign.end,
+                        textAlign: isDesktop ? TextAlign.center : TextAlign.end,
                         style: header ? AppText.button : AppText.body),
                   ),
                   divider(countColumn, header),
                   Expanded(
                     child: Text(
                       locations,
+                      textAlign: isDesktop ? TextAlign.center : null,
                       style: header
                           ? AppText.button
                           : AppText.body
