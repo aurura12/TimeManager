@@ -1,0 +1,69 @@
+name: Windows 发布
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 上传到 Gitee Release
+        type: boolean
+        default: false
+      expected_sha:
+        description: Mac 本地提交（网页运行可留空）
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/master'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: 核对提交
+        if: inputs.expected_sha && inputs.expected_sha != github.sha
+        run: throw 'master changed, please sync before retrying'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: 验证 Windows 发布脚本
+        shell: powershell
+        run: .\test\publish_windows_release_script_test.ps1
+      - name: 安装 Flutter 和 Inno Setup
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP flutter
+          git clone --depth 1 --branch 3.50.3 https://github.com/flutter/flutter.git $sdk
+          if ($LASTEXITCODE -ne 0 -or (git -C $sdk rev-parse HEAD) -ne '493b58a7f990b9f69491a0116208c713946ece77') { throw 'Flutter SDK mismatch' }
+          "$sdk\bin" >> $env:GITHUB_PATH
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc) -or (Get-Item $iscc).VersionInfo.FileVersionRaw -lt [version]'6.3') {
+            choco upgrade innosetup -y --no-progress
+          }
+      - name: 恢复编译配置
+        env:
+          DIARY_GITEE_CONFIG: ${{ secrets.DIARY_GITEE_CONFIG }}
+          DIARY_GITHUB_CONFIG: ${{ secrets.DIARY_GITHUB_CONFIG }}
+          GOOGLE_SIGN_IN_CONFIG: ${{ secrets.GOOGLE_SIGN_IN_CONFIG }}
+          REMOTE_REPO_CONFIG: ${{ secrets.REMOTE_REPO_CONFIG }}
+        run: |
+          New-Item -ItemType Directory -Force lib/config | Out-Null
+          foreach ($key in 'DIARY_GITEE_CONFIG','DIARY_GITHUB_CONFIG','GOOGLE_SIGN_IN_CONFIG','REMOTE_REPO_CONFIG') {
+            $value = [Environment]::GetEnvironmentVariable($key)
+            if ([string]::IsNullOrWhiteSpace($value)) { throw "Missing secret $key" }
+            Set-Content "lib/config/$($key.ToLowerInvariant()).dart" -Value $value -Encoding utf8NoBOM -NoNewline
+          }
+      - name: 构建 Windows x64 安装包和 SHA256
+        run: .\scripts\publish_windows_release.bat --build-only
+      - name: 上传到 Gitee
+        if: inputs.publish
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:GITEE_TOKEN)) { throw 'Missing GITEE_TOKEN' }
+          $exe = @(Get-ChildItem dist/time_manager_setup_*.exe)
+          if ($exe.Count -ne 1) { throw 'Expected one installer' }
+          .\scripts\publish_windows_release.bat --artifact $exe[0].FullName

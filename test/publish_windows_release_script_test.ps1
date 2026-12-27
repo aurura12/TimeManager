@@ -193,6 +193,14 @@ try {
     Pass 'dry-run has no side effects'
 
     Reset-Fixture
+    $env:GITEE_TOKEN = ''
+    Invoke-WindowsRelease @('--build-only')
+    Assert-Equal 0 $script:handler.Requests.Count 'build-only must not contact Gitee'
+    Assert-True ([IO.File]::Exists((Join-Path $script:repoRoot 'dist/time_manager_setup_1.114.3.exe.sha256'))) 'build-only metadata'
+    Assert-Fails { Invoke-WindowsRelease @('--build-only', '--bump') } '--build-only'
+    Pass 'build-only works without release credentials'
+
+    Reset-Fixture
     Add-NewReleaseResponses
     Invoke-WindowsRelease @('--bump', '--run-tests')
     Assert-Equal '1.115.0+33' (Get-AppVersion).Value 'version bump'

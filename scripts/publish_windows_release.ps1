@@ -27,6 +27,7 @@ function Show-ReleaseUsage {
 上传使用 PowerShell/.NET，无需安装 Bash、jq 或 curl。
 
 选项：
+  --build-only             仅构建安装包和校验文件，无需发布凭据
   --artifact PATH          发布已有 time_manager_setup_<版本>.exe，自动跳过构建
   --skip-build             跳过构建，必须同时指定 --artifact
   --run-tests              构建前运行 flutter analyze 和 flutter test
@@ -381,6 +382,7 @@ function Invoke-WindowsRelease([string[]] $PublishArgs) {
     $notesFile = 'docs/release-notes.md'
     $artifact = ''
     $isccPath = $env:ISCC_PATH
+    $buildOnly = $false
     $skipBuild = $false
     $runTests = $false
     $skipBump = $true
@@ -411,6 +413,7 @@ function Invoke-WindowsRelease([string[]] $PublishArgs) {
                 continue
             }
             switch ($option) {
+                '--build-only' { $buildOnly = $true }
                 '--skip-build' { $skipBuild = $true }
                 '--run-tests' { $runTests = $true }
                 '--skip-tests' { $runTests = $false }
@@ -424,6 +427,9 @@ function Invoke-WindowsRelease([string[]] $PublishArgs) {
             }
         }
         if ($owner -notmatch '^[A-Za-z0-9_.-]+$' -or $repo -notmatch '^[A-Za-z0-9_.-]+$') { throw 'Gitee owner/repo 格式无效' }
+        if ($buildOnly -and ($skipBuild -or $checkNotes -or -not $skipBump)) {
+            throw '--build-only 不可与 --artifact、--skip-build、--check-notes 或 --bump 同用'
+        }
         if ($skipBuild -and -not $artifact) { throw '--skip-build 必须同时通过 --artifact 指定 EXE' }
         $notesFile = Resolve-ReleasePath $notesFile
         if (-not [IO.File]::Exists($notesFile)) { throw "找不到 Release 说明文件：$notesFile" }
@@ -449,8 +455,10 @@ function Invoke-WindowsRelease([string[]] $PublishArgs) {
         Push-Location -LiteralPath $script:repoRoot
         $locationPushed = $true
         if (-not $skipBuild -and -not $skipBump -and -not $noGit) { Assert-CleanPubspec }
-        $script:giteeToken = Get-ReleaseToken
-        $script:client = New-GiteeClient
+        if (-not $buildOnly) {
+            $script:giteeToken = Get-ReleaseToken
+            $script:client = New-GiteeClient
+        }
         if ($checkNotes) { Assert-FreshReleaseNotes $tag $notes }
         if (-not $skipBuild) {
             Initialize-WindowsNuget
@@ -477,6 +485,7 @@ function Invoke-WindowsRelease([string[]] $PublishArgs) {
         Assert-Installer $artifact $tag
         & (Join-Path $script:scriptDir 'generate_update_metadata.ps1') $artifact
         $buildCompleted = $true
+        if ($buildOnly) { return }
         if ($bumped -and -not $noGit) { Complete-VersionCommit $version }
         $id = Get-OrCreateRelease $tag $notes $target
         $assets = Get-GiteeCollection "releases/$id/attach_files"
