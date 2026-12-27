@@ -49,8 +49,8 @@ class ScheduleActionsFacade implements ScheduleActions {
   void toggleSlot(int index) => edit.toggleSlot(index);
 
   @override
-  bool removeEventFromSlot(int index, {DateTime? date}) =>
-      edit.removeEventFromSlot(index, date: date);
+  bool removeEventFromSlot(int index, {DateTime? date, int? end}) =>
+      edit.removeEventFromSlot(index, date: date, end: end);
 
   @override
   void assignCategoryToSlots(Set<int> indices, Category category,

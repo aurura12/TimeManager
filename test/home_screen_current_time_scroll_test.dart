@@ -92,6 +92,7 @@ ScrollController _axis(WidgetTester tester) =>
 double _expectedOffset(WidgetTester tester, DateTime now) {
   final position = _axis(tester).position;
   return timelineScrollOffsetForNow(
+    layout: TimelineLayout.compact,
     minutesOfDay: minutesOfDayOf(now),
     rowExtent: AppSizes.gridRow,
     topPadding: AppSpacing.sm,

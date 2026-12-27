@@ -18,6 +18,7 @@ Future<TimeProvider> _pumpGrid(
   required DateTime Function() clock,
   DateTime? date,
   double initialOffset = 0,
+  TimelineLayout layout = TimelineLayout.hourly,
   ValueChanged<Offset>? onTapDown,
 }) async {
   SharedPreferences.setMockInitialValues({
@@ -45,6 +46,7 @@ Future<TimeProvider> _pumpGrid(
             width: 300,
             height: 600,
             child: TimeGrid(
+              layout: layout,
               gridKey: GlobalKey(),
               controller: controller,
               date: gridDate,
@@ -69,6 +71,22 @@ Future<TimeProvider> _pumpGrid(
 }
 
 void main() {
+  testWidgets('凌晨 03:30 在首行第四格中间，06:30 在下一行中间', (tester) async {
+    for (final hour in [3, 6]) {
+      await _pumpGrid(tester,
+          layout: TimelineLayout.compact,
+          clock: () => DateTime(2026, 10, 29, hour, 30));
+      final grid = tester.getRect(find.byType(TimeGrid));
+      final center =
+          tester.getCenter(find.byKey(const ValueKey('current-time-marker')));
+      expect(center.dx,
+          closeTo(grid.left + grid.width * (hour == 3 ? 3.5 / 6 : 0.5), 0.5));
+      final bottom = grid.top + AppSpacing.sm +
+          AppSizes.gridRow * (hour == 3 ? 1 : 2);
+      expect(center.dy, closeTo(bottom - AppSizes.nowMarkerSize / 2, 0.5));
+    }
+  });
+
   testWidgets('今天这一列显示「现在」标记，落在当前 10 分钟格子内', (tester) async {
     final now = DateTime(2026, 10, 29, 10, 20);
     await _pumpGrid(tester, clock: () => now);

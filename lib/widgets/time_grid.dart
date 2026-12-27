@@ -17,6 +17,7 @@ import '../utils/haptics.dart';
 import '../utils/platform_features.dart';
 import '../utils/time_block_resize.dart';
 import '../utils/time_slot_segment.dart';
+import '../utils/timeline_geometry.dart';
 import 'current_time_marker.dart';
 import 'event_label_text.dart';
 
@@ -56,6 +57,7 @@ class TimeGrid extends StatefulWidget {
     required this.onPanUpdate,
     required this.onRemoveSlot,
     this.date,
+    this.layout = TimelineLayout.hourly,
     this.brushMode = false,
     this.brushPreviewIndices = const <int>{},
     this.onBrushPointerDown,
@@ -78,6 +80,7 @@ class TimeGrid extends StatefulWidget {
 
   /// 要渲染的日期；为 null 时渲染当前日期（保持原有行为）
   final DateTime? date;
+  final TimelineLayout layout;
 
   /// 刷子模式：行内手势全部关闭，只保留 [Listener] 上报的指针事件。
   final bool brushMode;
@@ -237,7 +240,10 @@ class _TimeGridState extends State<TimeGrid> {
   int? get _selectedIndex {
     final start = widget.dragStartIndex;
     final end = widget.dragEndIndex;
-    if (start == null || end == null || start != end) return null;
+    if (start == null || end == null ||
+        widget.layout.cellForSlot(start) != widget.layout.cellForSlot(end)) {
+      return null;
+    }
     return start;
   }
 
@@ -309,16 +315,24 @@ class _TimeGridState extends State<TimeGrid> {
       session.moved = true;
     }
 
-    // 横向半列（约 27px）= 1 格 = 10 分钟；纵向满一行 = 6 格 = 1 小时。
-    // 两者叠加，等价于把二维位移投影到网格的线性索引 row * 6 + col。
+    // 先按可见格换算位移，再取目标格对应的首/尾槽位。
     final dxCols = (session.accumDx / session.columnWidth).round();
     final dyRows = (session.accumDy / AppSizes.gridRow).truncate();
-    final next = clampTimeBlockResizeTarget(
+    final layout = widget.layout;
+    final boundaryCell = layout.cellForSlot(session.originalBoundary);
+    // 限制的是可见格，向内拖到极限时也至少保留一个完整小时格。
+    final targetCell = clampTimeBlockResizeTarget(
       edge: session.edge,
-      originalStart: session.originalStart,
-      originalEnd: session.originalEnd,
-      targetIndex: session.originalBoundary + dxCols + dyRows * 6,
+      originalStart: layout.cellForSlot(session.originalStart),
+      originalEnd: layout.cellForSlot(session.originalEnd),
+      targetIndex: boundaryCell + dxCols + dyRows * slotsPerHour,
+      slotCount: layout.rowCount * slotsPerHour,
     );
+    final next = targetCell == boundaryCell
+        ? session.originalBoundary
+        : session.edge == TimeSlotResizeEdge.start
+            ? layout.firstSlot(targetCell)
+            : layout.lastSlot(targetCell);
     if (next != session.targetIndex) {
       final target = next;
       setState(() => session.targetIndex = target);
@@ -381,11 +395,11 @@ class _TimeGridState extends State<TimeGrid> {
             controller: widget.controller,
             physics: const NeverScrollableScrollPhysics(),
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-            itemCount: 24,
+            itemCount: widget.layout.rowCount,
             itemExtent: AppSizes.gridRow,
-            itemBuilder: (context, hour) => _buildGridRow(
+            itemBuilder: (context, row) => _buildGridRow(
               context,
-              hour,
+              row,
               provider,
               resolvedDate,
               displaySlots,
@@ -451,6 +465,7 @@ class _TimeGridState extends State<TimeGrid> {
             if (showNowMarker)
               Positioned.fill(
                 child: CurrentTimeMarker(
+                  layout: widget.layout,
                   controller: widget.controller,
                   date: resolvedDate,
                   clock: widget.clock,
@@ -464,7 +479,7 @@ class _TimeGridState extends State<TimeGrid> {
 
   Widget _buildGridRow(
     BuildContext context,
-    int hour,
+    int row,
     ScheduleQuery provider,
     DateTime resolvedDate,
     List<TimeSlot> displaySlots,
@@ -475,7 +490,7 @@ class _TimeGridState extends State<TimeGrid> {
         final content = RepaintBoundary(
           child: _buildGridRowContent(
             context,
-            hour,
+            row,
             provider,
             resolvedDate,
             displaySlots,
@@ -502,10 +517,8 @@ class _TimeGridState extends State<TimeGrid> {
           },
           onDoubleTapDown: (details) {
             if (_resize != null) return;
-            final width = constraints.maxWidth;
-            final column =
-                (details.localPosition.dx / (width / 6)).floor().clamp(0, 5);
-            widget.onRemoveSlot(hour * 6 + column);
+            widget.onRemoveSlot(widget.layout
+                .slotAt(row, details.localPosition.dx, constraints.maxWidth));
           },
           onDoubleTap: () {},
           onPanStart: (details) {
@@ -524,7 +537,7 @@ class _TimeGridState extends State<TimeGrid> {
 
   Widget _buildGridRowContent(
     BuildContext context,
-    int hour,
+    int row,
     ScheduleQuery provider,
     DateTime resolvedDate,
     List<TimeSlot> daySlots,
@@ -547,18 +560,22 @@ class _TimeGridState extends State<TimeGrid> {
     final categoryNames = <String, String>{
       for (final category in provider.categories) category.id: category.name,
     };
-    final columnWidth = rowWidth / 6;
+    // 在整行内合并同一事件。凌晨一行含 36 个原始槽位，其他行含 6 个。
+    final rowStart = widget.layout.firstSlot(row * slotsPerHour);
+    final rowEnd = widget.layout.firstSlot((row + 1) * slotsPerHour);
+    final columnWidth = rowWidth / slotsPerHour;
+    final slotWidth = rowWidth / (rowEnd - rowStart);
     final session = _resize;
 
     // 数据未就绪时（初始化失败、身份/覆盖事务进行中）Provider 会给出空列表，
     // 这里只画空行：按下标取槽位会越界崩成红屏，而"为什么是空的"由首页横幅说明。
-    if (daySlots.length < hour * 6 + 6) {
+    if (daySlots.length < rowEnd) {
       return Container(
         height: AppSizes.gridRow,
         padding: const EdgeInsets.symmetric(vertical: 1),
         child: Row(
           children: List.generate(
-            6,
+            slotsPerHour,
             (_) => Expanded(
               child: Container(
                 margin: const EdgeInsets.all(1),
@@ -579,19 +596,15 @@ class _TimeGridState extends State<TimeGrid> {
       child: Row(
         children: () {
           final segments = <Widget>[];
-          var minute = 0;
-          while (minute < 6) {
-            final index = hour * 6 + minute;
+          var index = rowStart;
+          while (index < rowEnd) {
             final slot = daySlots[index];
             final label = slot.label;
 
             if (label != null && slot.color != null) {
               var span = 1;
-              while (minute + span < 6 &&
-                  canJoinTimeSlots(
-                    slot,
-                    daySlots[hour * 6 + minute + span],
-                  )) {
+              while (index + span < rowEnd &&
+                  canJoinTimeSlots(slot, daySlots[index + span])) {
                 span++;
               }
               // 保留整段的布局、标签和两端把手，只在真实覆盖的格子上叠加选区。
@@ -603,7 +616,7 @@ class _TimeGridState extends State<TimeGrid> {
                         _isHighlighted(index + k) || _isBrushPreview(index + k),
                     ];
 
-              final startMinutes = hour * 60 + minute * 10;
+              final startMinutes = index * 10;
               final categoryName = slot.categoryId == null
                   ? null
                   : categoryNames[slot.categoryId];
@@ -632,7 +645,7 @@ class _TimeGridState extends State<TimeGrid> {
               final showLeft = showHandles && blockRange.start == index;
               final showRight =
                   showHandles && blockRange.end == index + span - 1;
-              final segmentWidth = columnWidth * span;
+              final segmentWidth = slotWidth * span;
               final hitWidth = math.min(
                 isDesktopPlatform
                     ? AppSizes.gridResizeMouseEdge
@@ -649,20 +662,15 @@ class _TimeGridState extends State<TimeGrid> {
                 columnWidth: columnWidth,
                 active: blockActive,
               );
+              final hour = index ~/ slotsPerHour;
               final edgeKeyBase = '${_dateKeyOf(resolvedDate)}:$hour:$index';
 
               final block = Container(
-                margin: EdgeInsets.only(
-                  top: 1,
-                  bottom: 1,
-                  left: _shouldBridgeLeft(daySlots, index) ? 0 : 1,
-                  right: _shouldBridgeRight(daySlots, index + span - 1) ? 0 : 1,
-                ),
+                margin: const EdgeInsets.all(1),
                 decoration: BoxDecoration(
                   color: slot.color!,
                   border: blockActive ? Border.all(color: labelColor) : null,
-                  borderRadius:
-                      _computeSegmentBorderRadius(daySlots, hour, minute, span),
+                  borderRadius: AppRadius.gridAll,
                 ),
                 clipBehavior: Clip.hardEdge,
                 child: Stack(
@@ -713,7 +721,7 @@ class _TimeGridState extends State<TimeGrid> {
                   flex: span,
                   child: block,
                 ));
-                minute += span;
+                index += span;
                 continue;
               }
 
@@ -776,11 +784,21 @@ class _TimeGridState extends State<TimeGrid> {
                   ],
                 ),
               ));
-              minute += span;
+              index += span;
             } else {
+              var span = 1;
+              // 空白只合并到当前可见格末尾，保留整点分隔和单小时选区。
+              final cellEnd =
+                  widget.layout.lastSlot(widget.layout.cellForSlot(index));
+              while (index + span <= cellEnd) {
+                final next = daySlots[index + span];
+                if (next.label != null && next.color != null) break;
+                span++;
+              }
               final highlighted = _isHighlighted(index);
               final preview = _isBrushPreview(index);
               segments.add(Expanded(
+                flex: span,
                 child: Container(
                   margin: const EdgeInsets.all(1),
                   decoration: BoxDecoration(
@@ -795,7 +813,7 @@ class _TimeGridState extends State<TimeGrid> {
                   child: const SizedBox.expand(),
                 ),
               ));
-              minute++;
+              index += span;
             }
           }
           return segments;
@@ -815,31 +833,6 @@ class _TimeGridState extends State<TimeGrid> {
       return _hoverEdgeKey == edgeKey;
     }
     return blockActive;
-  }
-
-  bool _shouldBridgeLeft(List<TimeSlot> daySlots, int index) =>
-      index % 6 != 0 && canJoinTimeSlots(daySlots[index - 1], daySlots[index]);
-
-  bool _shouldBridgeRight(List<TimeSlot> daySlots, int index) =>
-      index % 6 != 5 && canJoinTimeSlots(daySlots[index], daySlots[index + 1]);
-
-  BorderRadius _computeSegmentBorderRadius(
-      List<TimeSlot> daySlots, int hour, int startMinute, int span) {
-    final startIndex = hour * 6 + startMinute;
-    final endIndex = startIndex + span - 1;
-    final leftRounded = startIndex % 6 == 0 ||
-        startIndex == 0 ||
-        !canJoinTimeSlots(daySlots[startIndex - 1], daySlots[startIndex]);
-    final rightRounded = endIndex % 6 == 5 ||
-        endIndex >= daySlots.length - 1 ||
-        !canJoinTimeSlots(daySlots[endIndex], daySlots[endIndex + 1]);
-    // 相接的一侧圆角必须为 0（AppRadius.joined），否则连续时间块会出现缺口
-    return BorderRadius.only(
-      topLeft: leftRounded ? AppRadius.rGrid : AppRadius.rJoined,
-      bottomLeft: leftRounded ? AppRadius.rGrid : AppRadius.rJoined,
-      topRight: rightRounded ? AppRadius.rGrid : AppRadius.rJoined,
-      bottomRight: rightRounded ? AppRadius.rGrid : AppRadius.rJoined,
-    );
   }
 }
 

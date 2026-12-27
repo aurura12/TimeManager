@@ -18,6 +18,22 @@ class SlotSelection {
   final int? end;
   final DateTime? date;
 
+  /// 两端共用相同的锚点和取消逻辑。再次点选同一天同一格时返回 null。
+  ({int start, int end})? rangeForGesture(
+    DateTime day,
+    int index, {
+    required bool isClick,
+    required bool isStart,
+  }) {
+    final sameDay = date != null && DesktopSelection.isSameDay(date!, day);
+    final anchor = isClick || isStart || !sameDay ? index : (start ?? index);
+    final range = TimelineLayout.compact.selection(anchor, index);
+    if (isClick && sameDay && start == range.start && end == range.end) {
+      return null;
+    }
+    return range;
+  }
+
   /// 只比年月日：选区日期可能带时分秒（来自 provider 的 currentDate），
   /// 用 `DateTime ==` 会把同一天判成两个选区，白白多通知一次网格重建。
   bool sameAs(SlotSelection other) {
@@ -208,40 +224,25 @@ class _DayGridState extends State<DayGrid> {
 
     final row = timelineRowAt(
       adjustedDy,
+      rowCount: TimelineLayout.compact.rowCount,
       rowExtent: AppSizes.gridRow,
       topPadding: AppSpacing.sm,
     );
 
-    double gridWidth = box.size.width;
-    int col = (localOffset.dx / (gridWidth / 6)).floor().clamp(0, 5);
-
-    return row * 6 + col;
+    return TimelineLayout.compact.slotAt(row, localOffset.dx, box.size.width);
   }
 
   void _handleSelect(Offset globalPosition,
       {bool isClick = false, bool isStart = false}) {
     final currentIndex = _calculateIndex(globalPosition);
-    final current = widget.selection.value;
-    final selection = DesktopSelection(
-      start: current.start,
-      end: current.end,
+    final range = widget.selection.value.rangeForGesture(
+      widget.date, currentIndex, isClick: isClick, isStart: isStart,
     );
-    final isSelectionForThisDate =
-        current.date != null && selection.appliesTo(current.date!, widget.date);
-
-    if (isClick &&
-        isSelectionForThisDate &&
-        selection.isSingleCellAt(currentIndex)) {
+    if (range == null) {
       widget.onSelectionCleared();
       return;
     }
-
-    final startIndex = isStart || isClick
-        ? currentIndex
-        : (isSelectionForThisDate && current.start != null
-            ? current.start!
-            : currentIndex);
-    widget.onSelectionChanged(widget.date, startIndex, currentIndex);
+    widget.onSelectionChanged(widget.date, range.start, range.end);
   }
 
   /// 父页面持有的选区是否落在本列日期上；不是则本列不画高亮。
@@ -276,6 +277,7 @@ class _DayGridState extends State<DayGrid> {
         axis.position.pointerScroll(-event.panDelta.dy);
       },
       child: TimeGrid(
+        layout: TimelineLayout.compact,
         gridKey: _gridKey,
         date: widget.date,
         clock: widget.clock,

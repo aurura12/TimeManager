@@ -20,7 +20,9 @@ import 'package:time_manager/screens/main_screen.dart';
 import 'package:time_manager/services/on_this_day_service.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'package:time_manager/theme/app_tokens.dart';
+import 'package:time_manager/utils/timeline_geometry.dart';
 import 'package:time_manager/widgets/brush_mode_card.dart';
+import 'package:time_manager/widgets/event_label_text.dart';
 import 'package:time_manager/widgets/time_grid.dart';
 
 /// 刷子模式（事件优先选择）的验收测试。
@@ -188,8 +190,7 @@ Future<void> _tapCategory(WidgetTester tester, String name) async {
 Category _category(TimeProvider provider, String name) =>
     provider.scheduleQuery.categories.firstWhere((c) => c.name == name);
 
-/// 网格几何：ListView 有 8 的上下内边距、行高 45，且被时间轴滚到
-/// `startHour * 45`，所以要减掉这段滚动偏移才能换算成屏幕坐标。
+/// 按记录页的可见格换算屏幕坐标。
 class _GridGeometry {
   const _GridGeometry(this.rect, this.columnWidth, this.scrollOffset);
 
@@ -197,14 +198,14 @@ class _GridGeometry {
   final double columnWidth;
   final double scrollOffset;
 
-  Offset centerOf(int index) => Offset(
-        rect.left + columnWidth * ((index % 6) + 0.5),
-        rect.top +
-            AppSpacing.sm +
-            (index ~/ 6) * AppSizes.gridRow +
-            AppSizes.gridRow / 2 -
-            scrollOffset,
-      );
+  Offset centerOf(int index) {
+    final cell = TimelineLayout.compact.cellForSlot(index);
+    return Offset(
+      rect.left + columnWidth * ((cell % 6) + 0.5),
+      rect.top + AppSpacing.sm + (cell ~/ 6 + 0.5) * AppSizes.gridRow -
+          scrollOffset,
+    );
+  }
 }
 
 _GridGeometry _gridGeometry(
@@ -262,6 +263,130 @@ Future<void> _selectCell(WidgetTester tester, Offset point) async {
 }
 
 void main() {
+  testWidgets('凌晨同一事件合并为一个标签，点选仍只覆盖一小时', (tester) async {
+    final provider = await _pumpHome(tester);
+    final grid = find.byType(TimeGrid).at(_todayColumn);
+    final geometry = _gridGeometry(tester, provider, _todayColumn);
+    provider.scheduleActions.assignCategoryToSlots(
+        {for (var i = 0; i < 36; i++) i}, _category(provider, '工作'));
+    await tester.pump();
+
+    final labels = find.descendant(
+      of: grid,
+      matching: find.byType(EventLabelText),
+    );
+    expect(labels, findsOneWidget);
+    expect(tester.widget<EventLabelText>(labels).detail, contains('00:00–06:00'));
+    expect(tester.getCenter(labels).dx, closeTo(geometry.rect.center.dx, 1));
+    await _selectCell(tester, _visiblePoint(geometry, 12));
+    expect(find.textContaining('02:00-03:00'), findsOneWidget);
+    expect(labels, findsOneWidget);
+    for (var i = 11; i <= 18; i++) {
+      expect(find.byKey(ValueKey('slot-mark-$i')),
+          i >= 12 && i < 18 ? findsOneWidget : findsNothing);
+    }
+    await _tapCategory(tester, '运动');
+    expect(tester.widgetList<EventLabelText>(labels).map((e) => e.text),
+        ['工作', '运动', '工作']);
+    await _drainPendingSync(tester);
+  });
+
+  testWidgets('凌晨跨整点的零散记录按实际时长合并，空白和 06:00 分开', (tester) async {
+    final provider = await _pumpHome(tester);
+    provider.scheduleActions.assignCategoryToSlots(
+        {5, 6, 7, 34, 35, 36}, _category(provider, '学习'));
+    await tester.pump();
+    final labels = find.descendant(
+      of: find.byType(TimeGrid).at(_todayColumn),
+      matching: find.byType(EventLabelText),
+    );
+    expect(tester.widgetList<EventLabelText>(labels).map((e) => e.detail), [
+      contains('00:50–01:20'),
+      contains('05:40–06:00'),
+      contains('06:00–06:10'),
+    ]);
+    await _drainPendingSync(tester);
+  });
+
+  testWidgets('记录页首行六个小时格，下一行从 06:00 开始', (tester) async {
+    final provider = await _pumpHome(tester);
+    final geometry = _gridGeometry(tester, provider, _todayColumn);
+    expect(find.text('0~5'), findsOneWidget);
+    expect(find.text('05:00'), findsNothing);
+    expect(tester.getCenter(find.text('06:00')).dy,
+        closeTo(tester.getCenter(find.text('0~5')).dy + AppSizes.gridRow, 0.5));
+    final point = _visiblePoint(geometry, 30);
+    await _selectCell(tester, point);
+    expect(find.textContaining('05:00-06:00'), findsOneWidget);
+    await _selectCell(tester, point);
+    expect(find.textContaining('05:00-06:00'), findsNothing);
+    await _selectCell(tester, point);
+    await _tapCategory(tester, '学习');
+    expect(_labelAt(provider, 29), isNull);
+    for (var i = 30; i < 36; i++) {
+      expect(_labelAt(provider, i), '学习');
+    }
+    expect(_labelAt(provider, 36), isNull);
+    await _selectCell(tester, _visiblePoint(geometry, 36));
+    expect(find.textContaining('06:00-06:10'), findsOneWidget);
+    await _drainPendingSync(tester);
+  });
+
+  testWidgets('刷子经过凌晨格和普通格，一次撤销恢复整笔', (tester) async {
+    final provider = await _pumpHome(tester);
+    await _tapCategory(tester, '学习');
+    final geometry = _gridGeometry(tester, provider, _todayColumn);
+    await _brushStroke(tester, [
+      _visiblePoint(geometry, 30),
+      _visiblePoint(geometry, 36),
+    ]);
+    for (var i = 30; i <= 36; i++) {
+      expect(_labelAt(provider, i), '学习');
+    }
+    expect(_labelAt(provider, 37), isNull);
+    provider.scheduleActions.undo();
+    await tester.pump();
+    for (var i = 30; i <= 36; i++) {
+      expect(_labelAt(provider, i), isNull);
+    }
+    await _drainPendingSync(tester);
+  });
+
+  testWidgets('凌晨拖动边缘以小时为单位，双击只清除目标小时', (tester) async {
+    final provider = await _pumpHome(tester);
+    final date = provider.scheduleQuery.currentDate;
+    final key = '${date.year}-${date.month}-${date.day}';
+    provider.scheduleActions.assignCategoryToSlots(
+        {24, 25, 26, 27, 28, 29}, _category(provider, '学习'));
+    await tester.pump();
+    final geometry = _gridGeometry(tester, provider, _todayColumn);
+    final handle = find.byKey(ValueKey('grid-resize-end-$key:4:24'));
+    final gesture = await tester.startGesture(tester.getCenter(handle),
+        kind: PointerDeviceKind.mouse);
+    await gesture.moveBy(Offset(geometry.columnWidth, 0));
+    await tester.pump();
+    expect(_labelAt(provider, 30), isNull);
+    await gesture.up();
+    await tester.pump();
+    expect(_labelAt(provider, 35), '学习');
+    expect(_labelAt(provider, 36), isNull);
+
+    final point = _visiblePoint(geometry, 30);
+    await tester.tapAt(point);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(point);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_labelAt(provider, 29), '学习');
+    for (var i = 30; i < 36; i++) {
+      expect(_labelAt(provider, i), isNull);
+    }
+    provider.scheduleActions.undo();
+    await tester.pump();
+    expect(_labelAt(provider, 30), '学习');
+    expect(_labelAt(provider, 35), '学习');
+    await _drainPendingSync(tester);
+  });
+
   testWidgets('刷子只响应主键和起笔指针，撤销后重做按钮立即可用', (tester) async {
     final provider = await _pumpHome(tester);
     await _tapCategory(tester, '学习');
@@ -333,7 +458,10 @@ void main() {
     final axis = tester
         .widget<ListView>(find.byKey(const ValueKey('home-time-axis')))
         .controller!;
-    axis.jumpTo(180);
+    // 首行合并后内容高度减少，选用宽、窄窗口都能保留的偏移。
+    final offset = axis.position.maxScrollExtent / 2;
+    expect(offset, greaterThan(0));
+    axis.jumpTo(offset);
     await tester.pump();
     final geometry = _gridGeometry(tester, provider, _todayColumn);
     await _selectCell(tester, _visiblePoint(geometry, 56));
@@ -341,14 +469,14 @@ void main() {
     await tester.pump();
     expect(find.byType(TimeGrid), findsOneWidget);
     expect(tester.widget<TimeGrid>(find.byType(TimeGrid)).dragStartIndex, 56);
-    expect(axis.offset, 180);
+    expect(axis.offset, offset);
     final add = find.widgetWithText(OutlinedButton, '添加事件');
     expect(tester.getSize(add).width, greaterThan(80));
     expect(find.text('复制昨天'), findsOneWidget);
     tester.view.physicalSize = const Size(1000, 800);
     await tester.pump();
     expect(find.byType(TimeGrid), findsNWidgets(3));
-    expect(axis.offset, 180);
+    expect(axis.offset, offset);
     expect(
         tester
             .widget<TimeGrid>(find.byType(TimeGrid).at(_todayColumn))

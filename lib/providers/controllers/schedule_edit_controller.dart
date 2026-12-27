@@ -92,23 +92,32 @@ class ScheduleEditController {
     effects.scheduleCalendarSync();
   }
 
-  /// 移除指定时间块的事件。
+  /// 一次清除一个可见格（可能包含多个槽位），只产生一条撤销记录。
   ///
   /// 返回是否真的清掉了一格：只读 / 被阻塞 / 空格位都返回 false，
   /// 供 UI 判断要不要给删除反馈。日历导入块不写墓碑，改为登记忽略项。
-  bool removeEventFromSlot(int index, {DateTime? date}) {
+  bool removeEventFromSlot(int index, {DateTime? date, int? end}) {
     if (!effects.allowMutation() || effects.isRemoteViewEnabled()) return false;
     final targetDate = date ?? effects.currentDate();
     final dateKey = dateKeyFor(targetDate);
     final daySlots = slotsForDate(targetDate);
-    if (index < 0 || index >= daySlots.length) return false;
-    if (!daySlots[index].recorded) return false;
-    final wasFromCalendar = daySlots[index].isFromCalendar;
-    saveSnapshotFor(dateKey);
-    if (wasFromCalendar) {
-      effects.dismissCalendarImport(index, date: targetDate);
-    } else {
-      state.editor.clearSlotAt(daySlots, index, markDeleted: true);
+    final last = end ?? index;
+    if (index < 0 || last < index || last >= daySlots.length) return false;
+    var removed = false;
+    var localChanged = false;
+    for (var i = index; i <= last; i++) {
+      if (!daySlots[i].recorded) continue;
+      if (!removed) saveSnapshotFor(dateKey);
+      removed = true;
+      if (daySlots[i].isFromCalendar) {
+        // 导入事件的处理会同步清掉同一事件的其余槽位。
+        effects.dismissCalendarImport(i, date: targetDate);
+      } else {
+        state.editor.clearSlotAt(daySlots, i, markDeleted: true);
+        localChanged = true;
+      }
+    }
+    if (localChanged) {
       effects.markSlotsDirty(dateKey);
       effects.invalidateTargetDate(dateKey);
       // 编辑当前日期走完整同步链路；三列视图的其他日期也要同步到对应 Gitee 文件。
@@ -121,7 +130,7 @@ class ScheduleEditController {
       effects.scheduleDataSave();
       effects.notify();
     }
-    return true;
+    return removed;
   }
 
   /// 把模板条目落到当前日期的槽位。

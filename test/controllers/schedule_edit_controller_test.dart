@@ -484,6 +484,25 @@ void main() {
   });
 
   group('删除与模板落格', () {
+    test('整格清除跳过空槽，只保存一次并可整格撤销', () {
+      final state = ScheduleDomainState();
+      final log = <String>[];
+      final controller = _controller(state, log: log);
+      for (final index in [31, 35, 36]) {
+        _record(state, index, '睡觉');
+      }
+      expect(controller.removeEventFromSlot(30, end: 35), isTrue);
+      final slots = state.days['2026-01-02']!;
+      expect(slots[31].recorded, isFalse);
+      expect(slots[35].recorded, isFalse);
+      expect(slots[36].recorded, isTrue);
+      expect(log.where((e) => e == 'save'), hasLength(1));
+      expect(controller.removeEventFromSlot(30, end: 35), isFalse);
+      controller.undo();
+      expect(state.days['2026-01-02']![31].label, '睡觉');
+      expect(state.days['2026-01-02']![35].label, '睡觉');
+    });
+
     test('删除自记录事件：清槽、标脏、当前日走完整同步链', () {
       final state = ScheduleDomainState();
       final log = <String>[];

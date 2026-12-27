@@ -12,6 +12,67 @@ int minutesOfDayOf(DateTime time) => time.hour * 60 + time.minute;
 /// 一小时的格子数：每格 10 分钟。
 const int slotsPerHour = 6;
 
+/// 记录页把凌晨 6 小时排成首行，菜单栏仍按每小时一行显示。
+/// 只有视图坐标使用「格」，选区、撤销和存储始终使用 10 分钟槽位。
+enum TimelineLayout {
+  hourly,
+  compact;
+
+  static const _morningHours = 6;
+  static const _morningSlots = _morningHours * slotsPerHour;
+
+  int get rowCount => this == compact ? 24 - _morningHours + 1 : 24;
+
+  bool isMorningRow(int row) => this == compact && row == 0;
+
+  int hourAtRow(int row) =>
+      this == compact && row > 0 ? row + _morningHours - 1 : row;
+
+  int cellForSlot(int slot) {
+    if (this == hourly) return slot;
+    if (slot < _morningSlots) return slot ~/ slotsPerHour;
+    return slot - _morningSlots + _morningHours;
+  }
+
+  int firstSlot(int cell) {
+    if (this == hourly) return cell;
+    if (cell < _morningHours) return cell * slotsPerHour;
+    return cell + _morningSlots - _morningHours;
+  }
+
+  int lastSlot(int cell) => firstSlot(cell + 1) - 1;
+
+  int slotAt(int row, double x, double width) {
+    final column = (x * slotsPerHour / width).floor().clamp(0, slotsPerHour - 1);
+    return firstSlot(row * slotsPerHour + column);
+  }
+
+  /// 保留拖选方向，反向拖过 06:00 时起点和终点也要包含完整的小时格。
+  ({int start, int end}) selection(int anchor, int current) {
+    final a = cellForSlot(anchor);
+    final b = cellForSlot(current);
+    return a <= b
+        ? (start: firstSlot(a), end: lastSlot(b))
+        : (start: lastSlot(a), end: firstSlot(b));
+  }
+
+  Iterable<int> slotsInCell(int slot) sync* {
+    final cell = cellForSlot(slot);
+    for (var i = firstSlot(cell); i <= lastSlot(cell); i++) {
+      yield i;
+    }
+  }
+
+  /// 整数部分为行号，小数部分为在该行的横向进度。
+  double rowPosition(int minutes) {
+    final hours = minutes.clamp(0, 24 * 60) / 60;
+    if (this == hourly) return hours;
+    return hours < _morningHours
+        ? hours / _morningHours
+        : hours - _morningHours + 1;
+  }
+}
+
 /// 分钟（0..59）在所属小时行内的 x（内容坐标）。
 ///
 /// 网格每小时占一整行宽、横向 6 格共 60 分钟，所以分钟按比例铺到行宽上，
@@ -25,9 +86,9 @@ double timelineYForMinutes(
   int minutesOfDay, {
   required double rowExtent,
   required double topPadding,
+  TimelineLayout layout = TimelineLayout.hourly,
 }) {
-  final clamped = minutesOfDay.clamp(0, 24 * 60);
-  return topPadding + clamped * rowExtent / 60.0;
+  return topPadding + layout.rowPosition(minutesOfDay) * rowExtent;
 }
 
 /// 内容坐标 y → 小时行号（0..rowCount-1）。
@@ -90,11 +151,13 @@ double timelineScrollOffsetForNow({
   required double viewportExtent,
   required double maxScrollExtent,
   double leadFraction = 1 / 3,
+  TimelineLayout layout = TimelineLayout.hourly,
 }) {
   final y = timelineYForMinutes(
     minutesOfDay,
     rowExtent: rowExtent,
     topPadding: topPadding,
+    layout: layout,
   );
   final raw = y - viewportExtent * leadFraction;
   final max = maxScrollExtent.isNegative ? 0.0 : maxScrollExtent;

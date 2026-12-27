@@ -224,6 +224,7 @@ class HomeScreenState extends State<HomeScreen> {
       return;
     }
     final target = timelineScrollOffsetForNow(
+      layout: TimelineLayout.compact,
       minutesOfDay: minutesOfDayOf(_now),
       rowExtent: AppSizes.gridRow,
       topPadding: AppSpacing.sm,
@@ -261,14 +262,12 @@ class HomeScreenState extends State<HomeScreen> {
 
     final row = timelineRowAt(
       adjustedDy,
+      rowCount: TimelineLayout.compact.rowCount,
       rowExtent: AppSizes.gridRow,
       topPadding: AppSpacing.sm,
     );
 
-    double gridWidth = box.size.width;
-    int col = (localOffset.dx / (gridWidth / 6)).floor().clamp(0, 5);
-
-    return row * 6 + col;
+    return TimelineLayout.compact.slotAt(row, localOffset.dx, box.size.width);
   }
 
   /// 把权威选区字段同步给只驱动网格高亮的 notifier；值没变就不通知。
@@ -286,40 +285,14 @@ class HomeScreenState extends State<HomeScreen> {
   void _handleSelect(Offset globalPosition, DateTime date,
       {bool isClick = false, bool isStart = false}) {
     final currentIndex = _calculateIndex(globalPosition);
-
-    if (isClick) {
-      // --- 逻辑修复：点击切换 ---
-      // 只有「点在自己那个日期、那一格上」才是取消；和桌面端 DayGrid 的
-      // 判定保持一致，避免日期对不上时把别的时间段的选中态误清掉。
-      final isSelectionForThisDate =
-          _selectionDate != null && _isSameDay(_selectionDate!, date);
-      if (isSelectionForThisDate &&
-          _selectionStart == currentIndex &&
-          _selectionEnd == currentIndex) {
-        _selectionStart = null;
-        _selectionEnd = null;
-        _selectionDate = null;
-      } else {
-        // 否则，单选当前格子
-        _selectionStart = currentIndex;
-        _selectionEnd = currentIndex;
-        _selectionDate = date;
-      }
-    } else {
-      // --- 逻辑修复：滑动逻辑 ---
-      if (isStart) {
-        // 每次重新开始滑动时，重置起始点和终点为当前点
-        _selectionStart = currentIndex;
-      } else if (_selectionEnd == currentIndex &&
-          _selectionDate != null &&
-          _isSameDay(_selectionDate!, date)) {
-        // 同一格内移动不重复通知网格，拖选时省掉大量无意义重建。
-        return;
-      }
-      _selectionEnd = currentIndex;
-      _selectionDate = date;
+    final range = _selectionPreview.value.rangeForGesture(
+      date, currentIndex, isClick: isClick, isStart: isStart,
+    );
+    if (range == null) {
+      _clearSelection();
+      return;
     }
-    _syncSelectionPreview();
+    _updateSelection(date, range.start, range.end);
   }
 
   /// 桌面三列各自上报选区；高亮由 [_selectionPreview] 驱动，无需整页 setState。
@@ -342,16 +315,16 @@ class HomeScreenState extends State<HomeScreen> {
     final index = _selectionStart;
     final selectionDate = _selectionDate;
     if (index == null ||
-        index != _selectionEnd ||
+        _selectionEnd == null ||
+        TimelineLayout.compact.cellForSlot(index) !=
+            TimelineLayout.compact.cellForSlot(_selectionEnd!) ||
         selectionDate == null ||
         !_isSameDay(selectionDate, request.date)) {
       return;
     }
     final slots = provider.query.slotsForDate(request.date);
-    final stillRecorded = index >= 0 &&
-        index < slots.length &&
-        slots[index].recorded &&
-        slots[index].label != null;
+    final stillRecorded = TimelineLayout.compact.slotsInCell(index).any(
+        (i) => i < slots.length && slots[i].recorded && slots[i].label != null);
     if (!stillRecorded) _clearSelection();
   }
 
@@ -362,7 +335,11 @@ class HomeScreenState extends State<HomeScreen> {
   /// 底部压一条提示很吵。要撤回用顶栏的撤销按钮 / Ctrl+Z，撤销栈照旧。
   void _removeSlot(int index, {DateTime? date}) {
     final provider = _ports;
-    if (!provider.schedule.removeEventFromSlot(index, date: date)) return;
+    const layout = TimelineLayout.compact;
+    final end = layout.lastSlot(layout.cellForSlot(index));
+    if (!provider.schedule.removeEventFromSlot(index, date: date, end: end)) {
+      return;
+    }
     if (!mounted) return;
     playHaptic(context, HapticStrength.light);
   }
@@ -446,7 +423,7 @@ class HomeScreenState extends State<HomeScreen> {
     if (!_isBrushMode || _isBrushPointerDown) return;
     _isBrushPointerDown = true;
     _brushStrokeDate = date;
-    _brushStrokeIndices = <int>{index};
+    _brushStrokeIndices = TimelineLayout.compact.slotsInCell(index).toSet();
     _brushPreview.value = BrushStrokePreview(
       date: date,
       indices: _brushStrokeIndices,
@@ -460,7 +437,10 @@ class HomeScreenState extends State<HomeScreen> {
     final strokeDate = _brushStrokeDate;
     if (strokeDate == null || !_isSameDay(strokeDate, date)) return;
     if (_brushStrokeIndices.contains(index)) return;
-    _brushStrokeIndices = <int>{..._brushStrokeIndices, index};
+    _brushStrokeIndices = <int>{
+      ..._brushStrokeIndices,
+      ...TimelineLayout.compact.slotsInCell(index),
+    };
     _brushPreview.value = BrushStrokePreview(
       date: strokeDate,
       indices: _brushStrokeIndices,
@@ -607,7 +587,7 @@ class HomeScreenState extends State<HomeScreen> {
                                       controller: _scrollController,
                                       padding: const EdgeInsets.symmetric(
                                           vertical: AppSpacing.sm),
-                                      itemCount: 24,
+                                      itemCount: TimelineLayout.compact.rowCount,
                                       itemExtent: AppSizes.gridRow,
                                       itemBuilder: (context, h) =>
                                           _buildTimeLabelRow(h),
@@ -699,6 +679,7 @@ class HomeScreenState extends State<HomeScreen> {
                                       valueListenable: _selectionPreview,
                                       builder: (context, selection, _) =>
                                           TimeGrid(
+                                        layout: TimelineLayout.compact,
                                         gridKey: _gridKey,
                                         clock: widget.clock,
                                         controller: _gridScrollController,
@@ -924,13 +905,15 @@ class HomeScreenState extends State<HomeScreen> {
     _ports.schedule.advanceToTodayIfNeeded(now: today);
   }
 
-  Widget _buildTimeLabelRow(int h) {
+  Widget _buildTimeLabelRow(int row) {
+    const layout = TimelineLayout.compact;
+    final hour = layout.hourAtRow(row);
     return Container(
       width: AppSizes.gridTimeAxis,
       height: AppSizes.gridRow,
       alignment: Alignment.center,
       child: Text(
-        "${h.toString().padLeft(2, '0')}:00",
+        layout.isMorningRow(row) ? '0~5' : "${hour.toString().padLeft(2, '0')}:00",
         style: AppText.gridLabel.copyWith(
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),

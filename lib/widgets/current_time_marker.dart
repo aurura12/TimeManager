@@ -10,8 +10,8 @@ import 'main_tab_activity.dart';
 
 /// 「现在」的小标记。
 ///
-/// 只在今天这一列显示一个小圆点：网格每小时一行、横向 6 格各 10 分钟，
-/// 所以圆点横向落在当前分钟按比例换算出的一格内位置，纵向贴在这一格的
+/// 只在今天这一列显示一个小圆点：按该行覆盖的时长计算横向进度，
+/// 凌晨合并行按六小时计算，其他行按一小时计算。纵向贴在这一格的
 /// 底边（行内居中的事件名不会被压住）；不做整行红线——整天铺一条线会
 /// 盖住时间块本身的色块，视觉噪声太大。
 ///
@@ -21,6 +21,7 @@ class CurrentTimeMarker extends StatefulWidget {
     super.key,
     required this.controller,
     required this.date,
+    this.layout = TimelineLayout.hourly,
     this.clock,
   });
 
@@ -29,6 +30,7 @@ class CurrentTimeMarker extends StatefulWidget {
 
   /// 这一列对应的日期；不是今天就什么都不画。
   final DateTime date;
+  final TimelineLayout layout;
 
   /// 测试注入的时钟。
   final DateTime Function()? clock;
@@ -89,12 +91,9 @@ class _CurrentTimeMarkerState extends State<CurrentTimeMarker>
     if (!isSameLocalDay(widget.date, now)) return const SizedBox.shrink();
 
     const size = AppSizes.nowMarkerSize;
-    // 这一小时行的底边：圆点贴底放置，避开行内上下居中的事件名。
-    final rowBottomY = timelineYForMinutes(
-      (now.hour + 1) * 60,
-      rowExtent: AppSizes.gridRow,
-      topPadding: AppSpacing.sm,
-    );
+    final position = widget.layout.rowPosition(minutesOfDayOf(now));
+    final row = position.floor();
+    final rowBottomY = AppSpacing.sm + (row + 1) * AppSizes.gridRow;
     final color = Theme.of(context).colorScheme.error;
 
     return AnimatedBuilder(
@@ -111,11 +110,7 @@ class _CurrentTimeMarkerState extends State<CurrentTimeMarker>
               }
               // 整点 / 59 分时圆点会压在行边缘，一半被裁掉，横向夹一下
               final maxLeft = math.max(0.0, constraints.maxWidth - size);
-              final left = (timelineXForMinute(
-                        now.minute,
-                        rowWidth: constraints.maxWidth,
-                      ) -
-                      size / 2)
+              final left = ((position - row) * constraints.maxWidth - size / 2)
                   .clamp(0.0, maxLeft)
                   .toDouble();
               return Stack(

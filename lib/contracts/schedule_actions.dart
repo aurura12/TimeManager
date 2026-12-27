@@ -15,7 +15,8 @@ abstract interface class ScheduleActions {
 
   void toggleSlot(int index);
 
-  bool removeEventFromSlot(int index, {DateTime? date});
+  /// 清除从 index 到 end（含）的记录，默认只清除一个槽位。
+  bool removeEventFromSlot(int index, {DateTime? date, int? end});
 
   void assignCategoryToSlots(
     Set<int> indices,

@@ -22,6 +22,7 @@ import 'package:time_manager/services/check_in_location_service.dart';
 import 'package:time_manager/services/check_in_sync_service.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'package:time_manager/theme/app_tokens.dart';
+import 'package:time_manager/utils/timeline_geometry.dart';
 import 'package:time_manager/widgets/check_in_photo_sheet.dart';
 import 'package:time_manager/widgets/time_grid.dart';
 
@@ -191,8 +192,7 @@ Future<void> _tapCategory(WidgetTester tester, String name) async {
   await tester.pump();
 }
 
-/// 网格几何：ListView 有 8 的上下内边距、行高 45，且被时间轴滚到
-/// `startHour * 45`，所以要减掉这段滚动偏移才能换算成屏幕坐标。
+/// 按记录页的可见格换算屏幕坐标。
 class _GridGeometry {
   const _GridGeometry(this.rect, this.columnWidth, this.scrollOffset);
 
@@ -200,14 +200,14 @@ class _GridGeometry {
   final double columnWidth;
   final double scrollOffset;
 
-  Offset centerOf(int index) => Offset(
-        rect.left + columnWidth * ((index % 6) + 0.5),
-        rect.top +
-            AppSpacing.sm +
-            (index ~/ 6) * AppSizes.gridRow +
-            AppSizes.gridRow / 2 -
-            scrollOffset,
-      );
+  Offset centerOf(int index) {
+    final cell = TimelineLayout.compact.cellForSlot(index);
+    return Offset(
+      rect.left + columnWidth * ((cell % 6) + 0.5),
+      rect.top + AppSpacing.sm + (cell ~/ 6 + 0.5) * AppSizes.gridRow -
+          scrollOffset,
+    );
+  }
 }
 
 _GridGeometry _gridGeometry(WidgetTester tester, int column) {
