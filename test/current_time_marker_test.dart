@@ -71,8 +71,8 @@ Future<TimeProvider> _pumpGrid(
 }
 
 void main() {
-  testWidgets('凌晨 03:30 在首行第四格中间，06:30 在下一行中间', (tester) async {
-    for (final hour in [3, 6]) {
+  testWidgets('凌晨 03:30 在首行第四格中间，07:30 在下一行中间', (tester) async {
+    for (final hour in [3, 7]) {
       await _pumpGrid(tester,
           layout: TimelineLayout.compact,
           clock: () => DateTime(2026, 10, 29, hour, 30));
@@ -80,7 +80,7 @@ void main() {
       final center =
           tester.getCenter(find.byKey(const ValueKey('current-time-marker')));
       expect(center.dx,
-          closeTo(grid.left + grid.width * (hour == 3 ? 3.5 / 6 : 0.5), 0.5));
+          closeTo(grid.left + grid.width * (hour == 3 ? 3.5 / 7 : 0.5), 0.5));
       final bottom = grid.top + AppSpacing.sm +
           AppSizes.gridRow * (hour == 3 ? 1 : 2);
       expect(center.dy, closeTo(bottom - AppSizes.nowMarkerSize / 2, 0.5));

@@ -201,8 +201,9 @@ class _GridGeometry {
   Offset centerOf(int index) {
     final cell = TimelineLayout.compact.cellForSlot(index);
     return Offset(
-      rect.left + columnWidth * ((cell % 6) + 0.5),
-      rect.top + AppSpacing.sm + (cell ~/ 6 + 0.5) * AppSizes.gridRow -
+      rect.left + rect.width * (TimelineLayout.compact.columnForCell(cell) + 0.5) /
+          (TimelineLayout.compact.rowForCell(cell) == 0 ? TimelineLayout.morningHours : 6),
+      rect.top + AppSpacing.sm + (TimelineLayout.compact.rowForCell(cell) + 0.5) * AppSizes.gridRow -
           scrollOffset,
     );
   }
@@ -268,7 +269,7 @@ void main() {
     final grid = find.byType(TimeGrid).at(_todayColumn);
     final geometry = _gridGeometry(tester, provider, _todayColumn);
     provider.scheduleActions.assignCategoryToSlots(
-        {for (var i = 0; i < 36; i++) i}, _category(provider, '工作'));
+        {for (var i = 0; i < 42; i++) i}, _category(provider, '工作'));
     await tester.pump();
 
     final labels = find.descendant(
@@ -276,7 +277,7 @@ void main() {
       matching: find.byType(EventLabelText),
     );
     expect(labels, findsOneWidget);
-    expect(tester.widget<EventLabelText>(labels).detail, contains('00:00–06:00'));
+    expect(tester.widget<EventLabelText>(labels).detail, contains('00:00–07:00'));
     expect(tester.getCenter(labels).dx, closeTo(geometry.rect.center.dx, 1));
     await _selectCell(tester, _visiblePoint(geometry, 12));
     expect(find.textContaining('02:00-03:00'), findsOneWidget);
@@ -291,10 +292,10 @@ void main() {
     await _drainPendingSync(tester);
   });
 
-  testWidgets('凌晨跨整点的零散记录按实际时长合并，空白和 06:00 分开', (tester) async {
+  testWidgets('凌晨跨整点的零散记录按实际时长合并，空白和 07:00 分开', (tester) async {
     final provider = await _pumpHome(tester);
     provider.scheduleActions.assignCategoryToSlots(
-        {5, 6, 7, 34, 35, 36}, _category(provider, '学习'));
+        {5, 6, 7, 40, 41, 42}, _category(provider, '学习'));
     await tester.pump();
     final labels = find.descendant(
       of: find.byType(TimeGrid).at(_todayColumn),
@@ -302,33 +303,33 @@ void main() {
     );
     expect(tester.widgetList<EventLabelText>(labels).map((e) => e.detail), [
       contains('00:50–01:20'),
-      contains('05:40–06:00'),
-      contains('06:00–06:10'),
+      contains('06:40–07:00'),
+      contains('07:00–07:10'),
     ]);
     await _drainPendingSync(tester);
   });
 
-  testWidgets('记录页首行六个小时格，下一行从 06:00 开始', (tester) async {
+  testWidgets('记录页首行七个小时格，下一行从 07:00 开始', (tester) async {
     final provider = await _pumpHome(tester);
     final geometry = _gridGeometry(tester, provider, _todayColumn);
-    expect(find.text('0~5'), findsOneWidget);
+    expect(find.text('0~6'), findsOneWidget);
     expect(find.text('05:00'), findsNothing);
-    expect(tester.getCenter(find.text('06:00')).dy,
-        closeTo(tester.getCenter(find.text('0~5')).dy + AppSizes.gridRow, 0.5));
-    final point = _visiblePoint(geometry, 30);
+    expect(tester.getCenter(find.text('07:00')).dy,
+        closeTo(tester.getCenter(find.text('0~6')).dy + AppSizes.gridRow, 0.5));
+    final point = _visiblePoint(geometry, 36);
     await _selectCell(tester, point);
-    expect(find.textContaining('05:00-06:00'), findsOneWidget);
+    expect(find.textContaining('06:00-07:00'), findsOneWidget);
     await _selectCell(tester, point);
-    expect(find.textContaining('05:00-06:00'), findsNothing);
+    expect(find.textContaining('06:00-07:00'), findsNothing);
     await _selectCell(tester, point);
     await _tapCategory(tester, '学习');
-    expect(_labelAt(provider, 29), isNull);
-    for (var i = 30; i < 36; i++) {
+    expect(_labelAt(provider, 35), isNull);
+    for (var i = 36; i < 42; i++) {
       expect(_labelAt(provider, i), '学习');
     }
-    expect(_labelAt(provider, 36), isNull);
-    await _selectCell(tester, _visiblePoint(geometry, 36));
-    expect(find.textContaining('06:00-06:10'), findsOneWidget);
+    expect(_labelAt(provider, 42), isNull);
+    await _selectCell(tester, _visiblePoint(geometry, 42));
+    expect(find.textContaining('07:00-07:10'), findsOneWidget);
     await _drainPendingSync(tester);
   });
 
@@ -337,16 +338,16 @@ void main() {
     await _tapCategory(tester, '学习');
     final geometry = _gridGeometry(tester, provider, _todayColumn);
     await _brushStroke(tester, [
-      _visiblePoint(geometry, 30),
       _visiblePoint(geometry, 36),
+      _visiblePoint(geometry, 42),
     ]);
-    for (var i = 30; i <= 36; i++) {
+    for (var i = 36; i <= 42; i++) {
       expect(_labelAt(provider, i), '学习');
     }
-    expect(_labelAt(provider, 37), isNull);
+    expect(_labelAt(provider, 43), isNull);
     provider.scheduleActions.undo();
     await tester.pump();
-    for (var i = 30; i <= 36; i++) {
+    for (var i = 36; i <= 42; i++) {
       expect(_labelAt(provider, i), isNull);
     }
     await _drainPendingSync(tester);

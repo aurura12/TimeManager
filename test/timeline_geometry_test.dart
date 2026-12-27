@@ -4,33 +4,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:time_manager/utils/timeline_geometry.dart';
 
 void main() {
-  group('记录页凌晨六格', () {
+  group('记录页凌晨七格', () {
     const layout = TimelineLayout.compact;
 
-    test('19 行覆盖全部 144 个槽位，06:00 起仍为十分钟一格', () {
-      expect(layout.rowCount, 19);
-      expect(layout.hourAtRow(1), 6);
-      expect(layout.hourAtRow(18), 23);
+    test('18 行覆盖全部 144 个槽位，07:00 起仍为十分钟一格', () {
+      expect(layout.rowCount, 18);
+      expect(layout.hourAtRow(1), 7);
+      expect(layout.hourAtRow(17), 23);
       final slots = <int>[];
-      for (var row = 0; row < 19; row++) {
-        for (var col = 0; col < 6; col++) {
-          final start = layout.slotAt(row, col * 50 + 25, 300);
+      for (var row = 0; row < layout.rowCount; row++) {
+        final count = row == 0 ? 7 : 6;
+        for (var col = 0; col < count; col++) {
+          final start = layout.slotAt(row, (col + 0.5) * 300 / count, 300);
           final cell = layout.slotsInCell(start);
           expect(cell, hasLength(row == 0 ? 6 : 1));
           slots.addAll(cell);
         }
       }
       expect(slots, List.generate(144, (i) => i));
-      expect(layout.slotAt(0, 300, 300), 30);
-      expect(layout.slotAt(1, 0, 300), 36);
+      expect(layout.slotAt(0, 300, 300), 36);
+      expect(layout.slotAt(1, 0, 300), 42);
     });
 
     test('跨界双向拖选和回拖保留完整小时', () {
-      expect(layout.selection(30, 37), (start: 30, end: 37));
-      expect(layout.selection(37, 30), (start: 37, end: 30));
+      expect(layout.selection(30, 37), (start: 30, end: 41));
+      expect(layout.selection(37, 30), (start: 41, end: 30));
       expect(layout.selection(30, 12), (start: 35, end: 12));
       expect(layout.selection(35, 30), (start: 30, end: 35));
-      expect(layout.selection(35, 36), (start: 30, end: 36));
+      expect(layout.selection(35, 36), (start: 30, end: 41));
     });
   });
 

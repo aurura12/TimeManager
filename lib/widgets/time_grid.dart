@@ -325,8 +325,11 @@ class _TimeGridState extends State<TimeGrid> {
       edge: session.edge,
       originalStart: layout.cellForSlot(session.originalStart),
       originalEnd: layout.cellForSlot(session.originalEnd),
-      targetIndex: boundaryCell + dxCols + dyRows * slotsPerHour,
-      slotCount: layout.rowCount * slotsPerHour,
+      targetIndex: boundaryCell + dxCols +
+          (layout.rowStartCell((layout.rowForCell(boundaryCell) + dyRows)
+                  .clamp(0, layout.rowCount - 1)) -
+              layout.rowStartCell(layout.rowForCell(boundaryCell))),
+      slotCount: layout.cellCount,
     );
     final next = targetCell == boundaryCell
         ? session.originalBoundary
@@ -560,9 +563,12 @@ class _TimeGridState extends State<TimeGrid> {
     final categoryNames = <String, String>{
       for (final category in provider.categories) category.id: category.name,
     };
-    // 在整行内合并同一事件。凌晨一行含 36 个原始槽位，其他行含 6 个。
-    final rowStart = widget.layout.firstSlot(row * slotsPerHour);
-    final rowEnd = widget.layout.firstSlot((row + 1) * slotsPerHour);
+    // 在整行内合并同一事件，折叠行包含多个小时。
+    final rowStart = widget.layout.firstSlot(widget.layout.rowStartCell(row));
+    final rowEnd = widget.layout.firstSlot(
+        row + 1 == widget.layout.rowCount
+            ? widget.layout.cellCount
+            : widget.layout.rowStartCell(row + 1));
     final columnWidth = rowWidth / slotsPerHour;
     final slotWidth = rowWidth / (rowEnd - rowStart);
     final session = _resize;
@@ -659,7 +665,10 @@ class _TimeGridState extends State<TimeGrid> {
                 label: label,
                 categoryId: slot.categoryId,
                 color: slot.color!,
-                columnWidth: columnWidth,
+                columnWidth: widget.layout == TimelineLayout.compact &&
+                        index < TimelineLayout.morningHours * slotsPerHour
+                    ? rowWidth / TimelineLayout.morningHours
+                    : columnWidth,
                 active: blockActive,
               );
               final hour = index ~/ slotsPerHour;

@@ -203,8 +203,9 @@ class _GridGeometry {
   Offset centerOf(int index) {
     final cell = TimelineLayout.compact.cellForSlot(index);
     return Offset(
-      rect.left + columnWidth * ((cell % 6) + 0.5),
-      rect.top + AppSpacing.sm + (cell ~/ 6 + 0.5) * AppSizes.gridRow -
+      rect.left + rect.width * (TimelineLayout.compact.columnForCell(cell) + 0.5) /
+          (TimelineLayout.compact.rowForCell(cell) == 0 ? TimelineLayout.morningHours : 6),
+      rect.top + AppSpacing.sm + (TimelineLayout.compact.rowForCell(cell) + 0.5) * AppSizes.gridRow -
           scrollOffset,
     );
   }

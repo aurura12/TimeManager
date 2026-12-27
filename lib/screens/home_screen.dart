@@ -913,7 +913,7 @@ class HomeScreenState extends State<HomeScreen> {
       height: AppSizes.gridRow,
       alignment: Alignment.center,
       child: Text(
-        layout.isMorningRow(row) ? '0~5' : "${hour.toString().padLeft(2, '0')}:00",
+        layout.isMorningRow(row) ? '0~6' : "${hour.toString().padLeft(2, '0')}:00",
         style: AppText.gridLabel.copyWith(
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
