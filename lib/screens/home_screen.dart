@@ -45,7 +45,6 @@ import '../utils/local_day_range.dart';
 import '../utils/menu_bar_summary.dart';
 import '../utils/timeline_geometry.dart';
 
-
 /// 首页需要的五个契约：读日程 / 读同步 / 读分类 / 写日程 / 写分类 / 写模板。
 ///
 /// 用一个纯数据容器串起来，是为了让页面内原有的 `provider.xxx` 调用点
@@ -81,8 +80,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class HomeScreenState extends State<HomeScreen> {
-  late final AppIdentityQuery _identity =
-      context.read<AppIdentityQuery>();
+  late final AppIdentityQuery _identity = context.read<AppIdentityQuery>();
   final GlobalKey _gridKey = GlobalKey();
   // 左侧时间轴滚动；右侧网格跟随同步，自身不可滚动
   final ScrollController _scrollController = ScrollController();
@@ -286,7 +284,10 @@ class HomeScreenState extends State<HomeScreen> {
       {bool isClick = false, bool isStart = false}) {
     final currentIndex = _calculateIndex(globalPosition);
     final range = _selectionPreview.value.rangeForGesture(
-      date, currentIndex, isClick: isClick, isStart: isStart,
+      date,
+      currentIndex,
+      isClick: isClick,
+      isStart: isStart,
     );
     if (range == null) {
       _clearSelection();
@@ -488,7 +489,6 @@ class HomeScreenState extends State<HomeScreen> {
     final hasDetailedScheduleProgress = context
         .select<SyncStatusView, bool>((p) => p.scheduleSyncProgress != null);
     final colorScheme = Theme.of(context).colorScheme;
-    final surfaces = AppSurfaces.of(context);
     final desktopLayout = context.watch<DesktopLayoutProvider?>();
 
     final page = Scaffold(
@@ -587,7 +587,8 @@ class HomeScreenState extends State<HomeScreen> {
                                       controller: _scrollController,
                                       padding: const EdgeInsets.symmetric(
                                           vertical: AppSpacing.sm),
-                                      itemCount: TimelineLayout.compact.rowCount,
+                                      itemCount:
+                                          TimelineLayout.compact.rowCount,
                                       itemExtent: AppSizes.gridRow,
                                       itemBuilder: (context, h) =>
                                           _buildTimeLabelRow(h),
@@ -608,10 +609,15 @@ class HomeScreenState extends State<HomeScreen> {
                                         children: [
                                           for (final date in dates) ...[
                                             if (date != dates.first)
-                                              Container(
-                                                  width: 1,
+                                              SizedBox(
+                                                  width: AppSizes.dayGutter,
                                                   height: kDayHeaderHeight,
-                                                  color: surfaces.joinDivider),
+                                                  child: VerticalDivider(
+                                                    width: AppSizes.dayGutter,
+                                                    thickness:
+                                                        AppSizes.dayDivider,
+                                                    color: colorScheme.outline,
+                                                  )),
                                             Expanded(
                                                 child: _selectionBar(date,
                                                     singleDay: !threeDays)),
@@ -626,10 +632,10 @@ class HomeScreenState extends State<HomeScreen> {
                                             for (final date in dates) ...[
                                               if (date != dates.first)
                                                 VerticalDivider(
-                                                    width: 1,
-                                                    thickness: 1,
-                                                    color:
-                                                        surfaces.joinDivider),
+                                                    width: AppSizes.dayGutter,
+                                                    thickness:
+                                                        AppSizes.dayDivider,
+                                                    color: colorScheme.outline),
                                               Expanded(
                                                 key: ValueKey(date),
                                                 child: DayGrid(
@@ -699,12 +705,12 @@ class HomeScreenState extends State<HomeScreen> {
                                                 _calculateIndex(position))
                                             : null,
                                         onBrushPointerUp: _isBrushMode
-                                            ? () => _finishBrushStroke(
-                                                currentDate)
+                                            ? () =>
+                                                _finishBrushStroke(currentDate)
                                             : null,
                                         onBrushPointerCancel: _isBrushMode
-                                            ? () => _cancelBrushStroke(
-                                                currentDate)
+                                            ? () =>
+                                                _cancelBrushStroke(currentDate)
                                             : null,
                                         onTapDown: (position) => _handleSelect(
                                             position, currentDate,
@@ -765,7 +771,8 @@ class HomeScreenState extends State<HomeScreen> {
                               onSubCategoryTap: (category, subLabel) =>
                                   _handleCategoryTap(category,
                                       subLabel: subLabel),
-                              onCategoryContextMenu: (position, index, category) =>
+                              onCategoryContextMenu: (position, index,
+                                      category) =>
                                   _showCategoryContextMenu(
                                       position, index, category, timeProvider),
                               onTemporaryEventTap: () =>
@@ -912,10 +919,18 @@ class HomeScreenState extends State<HomeScreen> {
       width: AppSizes.gridTimeAxis,
       height: AppSizes.gridRow,
       alignment: Alignment.center,
-      child: Text(
-        layout.isMorningRow(row) ? '0~6' : "${hour.toString().padLeft(2, '0')}:00",
-        style: AppText.gridLabel.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+      child: Tooltip(
+        message: layout.isMorningRow(row)
+            ? '00:00–07:00，每格一小时'
+            : "${hour.toString().padLeft(2, '0')}:00",
+        triggerMode: TooltipTriggerMode.tap,
+        child: Text(
+          layout.isMorningRow(row)
+              ? '00–06'
+              : "${hour.toString().padLeft(2, '0')}:00",
+          style: AppText.gridLabel.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       ),
     );
@@ -1032,7 +1047,6 @@ class HomeScreenState extends State<HomeScreen> {
     setState(() => _enteringCategoryId = null);
   }
 
-
   void _assignCategory(Category cat, _HomePorts provider) {
     if (_selectionStart != null && _selectionEnd != null) {
       int s =
@@ -1043,7 +1057,8 @@ class HomeScreenState extends State<HomeScreen> {
       for (int i = s; i <= e; i++) {
         rangeIndices.add(i);
       }
-      provider.schedule.assignCategoryToSlots(rangeIndices, cat, date: _selectionDate);
+      provider.schedule
+          .assignCategoryToSlots(rangeIndices, cat, date: _selectionDate);
       setState(() {
         _selectionStart = null;
         _selectionEnd = null;
@@ -1120,8 +1135,7 @@ class HomeScreenState extends State<HomeScreen> {
             ElevatedButton(
               onPressed: () {
                 final name = nameController.text.trim();
-                if (name.isNotEmpty &&
-                    name == deletedCategoryName) {
+                if (name.isNotEmpty && name == deletedCategoryName) {
                   showAppSnackBar(
                     context,
                     '“已删除”为系统保留名称，不能作为临时事件名称',
@@ -1355,8 +1369,8 @@ class HomeScreenState extends State<HomeScreen> {
   void _onCopyYesterday(_HomePorts provider) =>
       handleCopyYesterday(context, provider.templates);
 
-  void _showTemplateManageSheet(_HomePorts provider) =>
-      showTemplateManageSheet(context, provider.templates, provider.categoryView);
+  void _showTemplateManageSheet(_HomePorts provider) => showTemplateManageSheet(
+      context, provider.templates, provider.categoryView);
 
   /// 即时删除分类，提示条提供撤销入口。
   ///
@@ -1394,8 +1408,9 @@ class HomeScreenState extends State<HomeScreen> {
         const PopupMenuItem(value: 'edit', child: Text('编辑事件')),
         PopupMenuItem(
           value: 'toggle',
-          child:
-              Text(provider.categoryView.getCategoryExpandState(cat.id) ? '折叠子事件' : '展开子事件'),
+          child: Text(provider.categoryView.getCategoryExpandState(cat.id)
+              ? '折叠子事件'
+              : '展开子事件'),
         ),
         if (cat.name != temporaryCategoryName)
           const PopupMenuItem(

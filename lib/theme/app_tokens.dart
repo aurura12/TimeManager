@@ -176,6 +176,10 @@ abstract final class AppSizes {
   static const double gridResizeBarWidth = 3;
   static const double gridResizeBarHeight = 18;
 
+  /// 日期列间隔，包含两侧留白
+  static const double dayGutter = 6;
+  static const double dayDivider = 2;
+
   /// 描边宽度
   static const double border = 1;
 

@@ -129,7 +129,8 @@ Future<void> _pumpUntilReady(WidgetTester tester, TimeProvider provider) async {
   for (var i = 0; i < 40 && !provider.shellStatus.isInitialLoadFinished; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
-  expect(provider.shellStatus.isInitialLoadFinished, isTrue, reason: 'TimeProvider 初始化未完成');
+  expect(provider.shellStatus.isInitialLoadFinished, isTrue,
+      reason: 'TimeProvider 初始化未完成');
 }
 
 /// 把日程/分类的 Gitee 防抖定时器跑干净，避免测试结束时残留 pending timer。
@@ -201,9 +202,15 @@ class _GridGeometry {
   Offset centerOf(int index) {
     final cell = TimelineLayout.compact.cellForSlot(index);
     return Offset(
-      rect.left + rect.width * (TimelineLayout.compact.columnForCell(cell) + 0.5) /
-          (TimelineLayout.compact.rowForCell(cell) == 0 ? TimelineLayout.morningHours : 6),
-      rect.top + AppSpacing.sm + (TimelineLayout.compact.rowForCell(cell) + 0.5) * AppSizes.gridRow -
+      rect.left +
+          rect.width *
+              (TimelineLayout.compact.columnForCell(cell) + 0.5) /
+              (TimelineLayout.compact.rowForCell(cell) == 0
+                  ? TimelineLayout.morningHours
+                  : 6),
+      rect.top +
+          AppSpacing.sm +
+          (TimelineLayout.compact.rowForCell(cell) + 0.5) * AppSizes.gridRow -
           scrollOffset,
     );
   }
@@ -277,7 +284,8 @@ void main() {
       matching: find.byType(EventLabelText),
     );
     expect(labels, findsOneWidget);
-    expect(tester.widget<EventLabelText>(labels).detail, contains('00:00–07:00'));
+    expect(
+        tester.widget<EventLabelText>(labels).detail, contains('00:00–07:00'));
     expect(tester.getCenter(labels).dx, closeTo(geometry.rect.center.dx, 1));
     await _selectCell(tester, _visiblePoint(geometry, 12));
     expect(find.textContaining('02:00-03:00'), findsOneWidget);
@@ -312,10 +320,12 @@ void main() {
   testWidgets('记录页首行七个小时格，下一行从 07:00 开始', (tester) async {
     final provider = await _pumpHome(tester);
     final geometry = _gridGeometry(tester, provider, _todayColumn);
-    expect(find.text('0~6'), findsOneWidget);
+    expect(find.text('00–06'), findsOneWidget);
     expect(find.text('05:00'), findsNothing);
-    expect(tester.getCenter(find.text('07:00')).dy,
-        closeTo(tester.getCenter(find.text('0~6')).dy + AppSizes.gridRow, 0.5));
+    expect(
+        tester.getCenter(find.text('07:00')).dy,
+        closeTo(
+            tester.getCenter(find.text('00–06')).dy + AppSizes.gridRow, 0.5));
     final point = _visiblePoint(geometry, 36);
     await _selectCell(tester, point);
     expect(find.textContaining('06:00-07:00'), findsOneWidget);
@@ -557,13 +567,14 @@ void main() {
         tester.element(find.byType(HomeScreen)).read<DesktopLayoutProvider>();
     expect(layout.categoryPanelWidth, greaterThan(320));
     expect(tester.getSize(panel).width, layout.categoryPanelWidth);
-    final first =
-        find.byKey(ValueKey('category-tile-${provider.scheduleQuery.categories[0].id}'));
-    final second =
-        find.byKey(ValueKey('category-tile-${provider.scheduleQuery.categories[1].id}'));
+    final first = find.byKey(
+        ValueKey('category-tile-${provider.scheduleQuery.categories[0].id}'));
+    final second = find.byKey(
+        ValueKey('category-tile-${provider.scheduleQuery.categories[1].id}'));
     expect(tester.getTopLeft(first).dy, tester.getTopLeft(second).dy);
     expect(tester.getTopLeft(first).dx, lessThan(tester.getTopLeft(second).dx));
-    provider.categoryActions.setCategoryExpandState(_category(provider, '学习').id, true);
+    provider.categoryActions
+        .setCategoryExpandState(_category(provider, '学习').id, true);
     await tester.pump();
     // 桌面分类网格必须自带滚动视图：展开分组撑高后才能上下滚动。
     // 回归点：ReorderableWrap 一旦同时传 controller 与
@@ -666,7 +677,8 @@ void main() {
         const Offset(-220, 0));
     await tester.pumpAndSettle();
     await _tapCategory(tester, '工作');
-    final yesterday = provider.scheduleQuery.currentDate.subtract(const Duration(days: 1));
+    final yesterday =
+        provider.scheduleQuery.currentDate.subtract(const Duration(days: 1));
     final slot = provider.scheduleQuery.slotsForDate(yesterday)[54];
     expect(slot.label, '工作');
     expect(slot.categoryId, _category(provider, '工作').id);
@@ -713,14 +725,16 @@ void main() {
     expect(find.text('刷子模式'), findsOneWidget);
     // 没有写入任何时间数据
     expect(provider.scheduleQuery.slotsRevision, revision);
-    expect(provider.scheduleQuery.slots.every((slot) => !slot.recorded), isTrue);
+    expect(
+        provider.scheduleQuery.slots.every((slot) => !slot.recorded), isTrue);
 
     await _drainPendingSync(tester);
   });
 
   testWidgets('没有选中时间时，点击子事件只进入刷子模式', (tester) async {
     final provider = await _pumpHome(tester);
-    provider.categoryActions.setCategoryExpandState(_category(provider, '学习').id, true);
+    provider.categoryActions
+        .setCategoryExpandState(_category(provider, '学习').id, true);
     await tester.pump();
     final revision = provider.scheduleQuery.slotsRevision;
 
@@ -740,7 +754,8 @@ void main() {
     await _tapCategory(tester, '学习');
 
     expect(provider.scheduleQuery.slotsRevision, revision);
-    expect(provider.scheduleQuery.slots.where((slot) => slot.recorded), isEmpty);
+    expect(
+        provider.scheduleQuery.slots.where((slot) => slot.recorded), isEmpty);
     // 刷子模式也不会改动待分配的选中范围（进入时就清掉了）
     expect(find.byType(BrushModeCard), findsOneWidget);
 
@@ -766,7 +781,8 @@ void main() {
 
   testWidgets('点击一个格子后正确写入子事件', (tester) async {
     final provider = await _pumpHome(tester);
-    provider.categoryActions.setCategoryExpandState(_category(provider, '学习').id, true);
+    provider.categoryActions
+        .setCategoryExpandState(_category(provider, '学习').id, true);
     await tester.pump();
     await _tapCategory(tester, '阅读');
     final geometry = _gridGeometry(tester, provider, _todayColumn);
@@ -929,7 +945,8 @@ void main() {
     await _selectCell(tester, _visiblePoint(geometry, 54));
 
     // 与 MainScreen 回前台时一致，由 Provider 先推进日期。
-    expect(provider.scheduleActions.advanceToTodayIfNeeded(now: newDay), isTrue);
+    expect(
+        provider.scheduleActions.advanceToTodayIfNeeded(now: newDay), isTrue);
     await tester.pump();
     await _tapCategory(tester, '学习');
 
@@ -1095,7 +1112,8 @@ void main() {
         MultiProvider(
           providers: [
             ChangeNotifierProvider<TimeProvider>.value(value: provider),
-            ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
+            ListenableProvider<ScheduleQuery>.value(
+                value: provider.scheduleQuery),
           ],
           child: MaterialApp(
             theme: AppTheme.light(),

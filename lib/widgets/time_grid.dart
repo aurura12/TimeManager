@@ -231,6 +231,7 @@ class _TimeGridState extends State<TimeGrid> {
 
   /// 把「0 点起的分钟数」格式化成 HH:mm，用于长按气泡里的时间段。
   String _clockOf(int minutes) {
+    if (minutes == 24 * 60) return '24:00';
     final normalized = minutes % (24 * 60);
     final hour = (normalized ~/ 60).toString().padLeft(2, '0');
     final minute = (normalized % 60).toString().padLeft(2, '0');
@@ -240,7 +241,8 @@ class _TimeGridState extends State<TimeGrid> {
   int? get _selectedIndex {
     final start = widget.dragStartIndex;
     final end = widget.dragEndIndex;
-    if (start == null || end == null ||
+    if (start == null ||
+        end == null ||
         widget.layout.cellForSlot(start) != widget.layout.cellForSlot(end)) {
       return null;
     }
@@ -325,7 +327,8 @@ class _TimeGridState extends State<TimeGrid> {
       edge: session.edge,
       originalStart: layout.cellForSlot(session.originalStart),
       originalEnd: layout.cellForSlot(session.originalEnd),
-      targetIndex: boundaryCell + dxCols +
+      targetIndex: boundaryCell +
+          dxCols +
           (layout.rowStartCell((layout.rowForCell(boundaryCell) + dyRows)
                   .clamp(0, layout.rowCount - 1)) -
               layout.rowStartCell(layout.rowForCell(boundaryCell))),
@@ -565,10 +568,9 @@ class _TimeGridState extends State<TimeGrid> {
     };
     // 在整行内合并同一事件，折叠行包含多个小时。
     final rowStart = widget.layout.firstSlot(widget.layout.rowStartCell(row));
-    final rowEnd = widget.layout.firstSlot(
-        row + 1 == widget.layout.rowCount
-            ? widget.layout.cellCount
-            : widget.layout.rowStartCell(row + 1));
+    final rowEnd = widget.layout.firstSlot(row + 1 == widget.layout.rowCount
+        ? widget.layout.cellCount
+        : widget.layout.rowStartCell(row + 1));
     final columnWidth = rowWidth / slotsPerHour;
     final slotWidth = rowWidth / (rowEnd - rowStart);
     final session = _resize;
@@ -711,14 +713,34 @@ class _TimeGridState extends State<TimeGrid> {
                         ],
                       ),
                     Center(
-                      child: EventLabelText(
-                        text: label,
-                        maxLines: labelStyle.maxLines,
-                        // 气泡补上时间段和分类：长按看到的信息比"两行"更多
-                        detail: detail,
-                        // 刷子模式下整列由外层 Listener 接管指针
-                        enableTooltip: !widget.brushMode,
-                        style: AppText.gridLabel.copyWith(color: labelColor),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          EventLabelText(
+                            text: label,
+                            maxLines: segmentWidth >= 105 &&
+                                    span >= 3 &&
+                                    blockRange?.start == index
+                                ? 1
+                                : labelStyle.maxLines,
+                            // 气泡补上时间段和分类：长按看到的信息比"两行"更多
+                            detail: detail,
+                            // 刷子模式下整列由外层 Listener 接管指针
+                            enableTooltip: !widget.brushMode,
+                            style:
+                                AppText.gridLabel.copyWith(color: labelColor),
+                          ),
+                          if (segmentWidth >= 105 &&
+                              span >= 3 &&
+                              blockRange?.start == index)
+                            Text(
+                              '${_clockOf(blockRange!.start * 10)}–${_clockOf((blockRange.end + 1) * 10)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  AppText.gridLabel.copyWith(color: labelColor),
+                            ),
+                        ],
                       ),
                     ),
                   ],
@@ -819,7 +841,20 @@ class _TimeGridState extends State<TimeGrid> {
                         : null,
                     borderRadius: AppRadius.gridAll,
                   ),
-                  child: const SizedBox.expand(),
+                  child: widget.layout.isMorningRow(row) &&
+                          !highlighted &&
+                          !preview
+                      ? Center(
+                          child: Text(
+                            (index ~/ slotsPerHour).toString().padLeft(2, '0'),
+                            style: AppText.gridLabel.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      : const SizedBox.expand(),
                 ),
               ));
               index += span;

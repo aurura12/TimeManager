@@ -29,9 +29,9 @@ class DayHeader extends StatelessWidget {
     final pageSurface = AppSurfaces.of(context).page;
     // primary 压在 12% primary 淡底上要压深才够对比
     final todayBg =
-        AppSemanticColors.tint(colorScheme.primary, pageSurface, 0.12);
+        AppSemanticColors.tint(colorScheme.primary, pageSurface, 0.24);
     final onTodayBg =
-        AppSemanticColors.onTint(colorScheme.primary, pageSurface, alpha: 0.12);
+        AppSemanticColors.onTint(colorScheme.primary, pageSurface, alpha: 0.24);
     return SizedBox(
       height: kDayHeaderHeight,
       child: Container(
@@ -42,7 +42,7 @@ class DayHeader extends StatelessWidget {
           borderRadius: AppRadius.badgeAll,
         ),
         child: Text(
-          '${date.month}月${date.day}日 ${_kWeekdayLabels[date.weekday - 1]}',
+          '${today ? '今天 · ' : ''}${date.month}月${date.day}日 ${_kWeekdayLabels[date.weekday - 1]}',
           style: AppText.caption.copyWith(
             fontWeight: today ? FontWeight.bold : FontWeight.w500,
             color: today ? onTodayBg : colorScheme.onSurfaceVariant,
