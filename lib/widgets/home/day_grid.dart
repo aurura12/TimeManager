@@ -24,10 +24,11 @@ class SlotSelection {
     int index, {
     required bool isClick,
     required bool isStart,
+    TimelineLayout layout = TimelineLayout.compact,
   }) {
     final sameDay = date != null && DesktopSelection.isSameDay(date!, day);
     final anchor = isClick || isStart || !sameDay ? index : (start ?? index);
-    final range = TimelineLayout.compact.selection(anchor, index);
+    final range = layout.selection(anchor, index);
     if (isClick && sameDay && start == range.start && end == range.end) {
       return null;
     }
@@ -60,12 +61,15 @@ class BrushStrokePreview {
   Set<int> forDate(DateTime value) {
     final strokeDate = date;
     if (strokeDate == null || indices.isEmpty) return const <int>{};
-    return DesktopSelection.isSameDay(strokeDate, value) ? indices : const <int>{};
+    return DesktopSelection.isSameDay(strokeDate, value)
+        ? indices
+        : const <int>{};
   }
 }
 
 /// Windows 三列布局中单个日期列：接收父页面统一的拖选/高亮状态，并与共享时间轴联动滚动。
 class DayGrid extends StatefulWidget {
+  final TimelineLayout layout;
   final DateTime date;
   final ScrollController timeAxisController;
 
@@ -98,6 +102,7 @@ class DayGrid extends StatefulWidget {
 
   const DayGrid({
     super.key,
+    this.layout = TimelineLayout.compact,
     required this.date,
     required this.timeAxisController,
     required this.selection,
@@ -224,19 +229,23 @@ class _DayGridState extends State<DayGrid> {
 
     final row = timelineRowAt(
       adjustedDy,
-      rowCount: TimelineLayout.compact.rowCount,
+      rowCount: widget.layout.rowCount,
       rowExtent: AppSizes.gridRow,
       topPadding: AppSpacing.sm,
     );
 
-    return TimelineLayout.compact.slotAt(row, localOffset.dx, box.size.width);
+    return widget.layout.slotAt(row, localOffset.dx, box.size.width);
   }
 
   void _handleSelect(Offset globalPosition,
       {bool isClick = false, bool isStart = false}) {
     final currentIndex = _calculateIndex(globalPosition);
     final range = widget.selection.value.rangeForGesture(
-      widget.date, currentIndex, isClick: isClick, isStart: isStart,
+      widget.date,
+      currentIndex,
+      isClick: isClick,
+      isStart: isStart,
+      layout: widget.layout,
     );
     if (range == null) {
       widget.onSelectionCleared();
@@ -277,7 +286,7 @@ class _DayGridState extends State<DayGrid> {
         axis.position.pointerScroll(-event.panDelta.dy);
       },
       child: TimeGrid(
-        layout: TimelineLayout.compact,
+        layout: widget.layout,
         gridKey: _gridKey,
         date: widget.date,
         clock: widget.clock,

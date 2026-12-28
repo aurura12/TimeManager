@@ -271,6 +271,42 @@ Future<void> _selectCell(WidgetTester tester, Offset point) async {
 }
 
 void main() {
+  testWidgets('展开凌晨后可记录单个十分钟格并再次收起', (tester) async {
+    final provider = await _pumpHome(tester);
+    await tester.tap(find.text('00–06'));
+    await tester.pump();
+    expect(find.text('01:00'), findsOneWidget);
+    final rect = tester.getRect(find.byType(TimeGrid).at(_todayColumn));
+    final point = Offset(rect.left + rect.width * 2.5 / 6,
+        rect.top + AppSpacing.sm + AppSizes.gridRow / 2);
+    await _selectCell(tester, point);
+    await _tapCategory(tester, '学习');
+    expect(_labelAt(provider, 2), '学习');
+    expect(_labelAt(provider, 1), isNull);
+    expect(_labelAt(provider, 3), isNull);
+    await tester.tap(find.text('00:00'));
+    await tester.pump();
+    expect(find.text('00–06'), findsOneWidget);
+    await _drainPendingSync(tester);
+  });
+
+  testWidgets('未来日程显示合并的未来事件并可定位', (tester) async {
+    final provider = await _pumpHome(tester);
+    final date = DateTime(2026, 1, 2);
+    provider.scheduleActions.assignCategoryToSlots(
+        {54, 55, 56}, _category(provider, '学习'),
+        date: date);
+    await tester.pump();
+    await tester.tap(find.byTooltip('未来日程'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('09:00–09:30'), findsOneWidget);
+    await tester.tap(find.text('09:00–09:30'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(provider.scheduleQuery.currentDate.year, 2026);
+    expect(provider.scheduleQuery.currentDate.day, 2);
+    await _drainPendingSync(tester);
+  });
+
   testWidgets('凌晨同一事件合并为一个标签，点选仍只覆盖一小时', (tester) async {
     final provider = await _pumpHome(tester);
     final grid = find.byType(TimeGrid).at(_todayColumn);
@@ -325,7 +361,15 @@ void main() {
     expect(
         tester.getCenter(find.text('07:00')).dy,
         closeTo(
-            tester.getCenter(find.text('00–06')).dy + AppSizes.gridRow, 0.5));
+            tester
+                    .getCenter(find
+                        .ancestor(
+                            of: find.text('00–06'),
+                            matching: find.byType(InkWell))
+                        .first)
+                    .dy +
+                AppSizes.gridRow,
+            0.5));
     final point = _visiblePoint(geometry, 36);
     await _selectCell(tester, point);
     expect(find.textContaining('06:00-07:00'), findsOneWidget);

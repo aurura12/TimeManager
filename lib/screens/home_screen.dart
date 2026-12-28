@@ -30,6 +30,7 @@ import '../widgets/home/category_sidebar.dart';
 import '../widgets/home/home_app_bar.dart';
 import '../widgets/home/day_grid.dart';
 import '../widgets/home/day_header.dart';
+import '../widgets/home/future_schedule_dialog.dart';
 import '../widgets/time_grid.dart';
 import '../widgets/voice_schedule_sheet.dart';
 import 'archived_events_screen.dart';
@@ -119,6 +120,30 @@ class HomeScreenState extends State<HomeScreen> {
       ValueNotifier<BrushStrokePreview>(BrushStrokePreview.none);
 
   bool _isDatePickerVisible = false;
+  bool _morningExpanded = false;
+
+  TimelineLayout get _timelineLayout =>
+      _morningExpanded ? TimelineLayout.hourly : TimelineLayout.compact;
+
+  void _toggleMorning() {
+    final oldLayout = _timelineLayout;
+    final offset =
+        _scrollController.hasClients ? _scrollController.offset : 0.0;
+    final row = ((offset - AppSpacing.sm) / AppSizes.gridRow)
+        .clamp(0.0, double.infinity);
+    final minutes = oldLayout == TimelineLayout.compact
+        ? (row < 1 ? row * 420 : (row + 6) * 60)
+        : row * 60;
+    _clearSelection();
+    setState(() => _morningExpanded = !_morningExpanded);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      final target = AppSpacing.sm +
+          _timelineLayout.rowPosition(minutes.round()) * AppSizes.gridRow;
+      _scrollController.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+    });
+  }
 
   bool get _isBrushMode => _brushCategoryId != null;
 
@@ -222,7 +247,7 @@ class HomeScreenState extends State<HomeScreen> {
       return;
     }
     final target = timelineScrollOffsetForNow(
-      layout: TimelineLayout.compact,
+      layout: _timelineLayout,
       minutesOfDay: minutesOfDayOf(_now),
       rowExtent: AppSizes.gridRow,
       topPadding: AppSpacing.sm,
@@ -260,12 +285,12 @@ class HomeScreenState extends State<HomeScreen> {
 
     final row = timelineRowAt(
       adjustedDy,
-      rowCount: TimelineLayout.compact.rowCount,
+      rowCount: _timelineLayout.rowCount,
       rowExtent: AppSizes.gridRow,
       topPadding: AppSpacing.sm,
     );
 
-    return TimelineLayout.compact.slotAt(row, localOffset.dx, box.size.width);
+    return _timelineLayout.slotAt(row, localOffset.dx, box.size.width);
   }
 
   /// 把权威选区字段同步给只驱动网格高亮的 notifier；值没变就不通知。
@@ -288,6 +313,7 @@ class HomeScreenState extends State<HomeScreen> {
       currentIndex,
       isClick: isClick,
       isStart: isStart,
+      layout: _timelineLayout,
     );
     if (range == null) {
       _clearSelection();
@@ -317,14 +343,14 @@ class HomeScreenState extends State<HomeScreen> {
     final selectionDate = _selectionDate;
     if (index == null ||
         _selectionEnd == null ||
-        TimelineLayout.compact.cellForSlot(index) !=
-            TimelineLayout.compact.cellForSlot(_selectionEnd!) ||
+        _timelineLayout.cellForSlot(index) !=
+            _timelineLayout.cellForSlot(_selectionEnd!) ||
         selectionDate == null ||
         !_isSameDay(selectionDate, request.date)) {
       return;
     }
     final slots = provider.query.slotsForDate(request.date);
-    final stillRecorded = TimelineLayout.compact.slotsInCell(index).any(
+    final stillRecorded = _timelineLayout.slotsInCell(index).any(
         (i) => i < slots.length && slots[i].recorded && slots[i].label != null);
     if (!stillRecorded) _clearSelection();
   }
@@ -336,7 +362,7 @@ class HomeScreenState extends State<HomeScreen> {
   /// 底部压一条提示很吵。要撤回用顶栏的撤销按钮 / Ctrl+Z，撤销栈照旧。
   void _removeSlot(int index, {DateTime? date}) {
     final provider = _ports;
-    const layout = TimelineLayout.compact;
+    final layout = _timelineLayout;
     final end = layout.lastSlot(layout.cellForSlot(index));
     if (!provider.schedule.removeEventFromSlot(index, date: date, end: end)) {
       return;
@@ -424,7 +450,7 @@ class HomeScreenState extends State<HomeScreen> {
     if (!_isBrushMode || _isBrushPointerDown) return;
     _isBrushPointerDown = true;
     _brushStrokeDate = date;
-    _brushStrokeIndices = TimelineLayout.compact.slotsInCell(index).toSet();
+    _brushStrokeIndices = _timelineLayout.slotsInCell(index).toSet();
     _brushPreview.value = BrushStrokePreview(
       date: date,
       indices: _brushStrokeIndices,
@@ -440,7 +466,7 @@ class HomeScreenState extends State<HomeScreen> {
     if (_brushStrokeIndices.contains(index)) return;
     _brushStrokeIndices = <int>{
       ..._brushStrokeIndices,
-      ...TimelineLayout.compact.slotsInCell(index),
+      ..._timelineLayout.slotsInCell(index),
     };
     _brushPreview.value = BrushStrokePreview(
       date: strokeDate,
@@ -515,6 +541,7 @@ class HomeScreenState extends State<HomeScreen> {
               canRedo: history.redo,
               remoteSyncStream: timeProvider.sync.scheduleGiteeSyncStream,
               onSearch: _openGlobalSearch,
+              onFutureSchedule: _showFutureSchedule,
               onUndo: timeProvider.schedule.undo,
               onRedo: timeProvider.schedule.redo,
               onToggleRemoteView: () {
@@ -587,8 +614,7 @@ class HomeScreenState extends State<HomeScreen> {
                                       controller: _scrollController,
                                       padding: const EdgeInsets.symmetric(
                                           vertical: AppSpacing.sm),
-                                      itemCount:
-                                          TimelineLayout.compact.rowCount,
+                                      itemCount: _timelineLayout.rowCount,
                                       itemExtent: AppSizes.gridRow,
                                       itemBuilder: (context, h) =>
                                           _buildTimeLabelRow(h),
@@ -639,6 +665,7 @@ class HomeScreenState extends State<HomeScreen> {
                                               Expanded(
                                                 key: ValueKey(date),
                                                 child: DayGrid(
+                                                  layout: _timelineLayout,
                                                   date: date,
                                                   clock: widget.clock,
                                                   brushMode: _isBrushMode,
@@ -685,7 +712,7 @@ class HomeScreenState extends State<HomeScreen> {
                                       valueListenable: _selectionPreview,
                                       builder: (context, selection, _) =>
                                           TimeGrid(
-                                        layout: TimelineLayout.compact,
+                                        layout: _timelineLayout,
                                         gridKey: _gridKey,
                                         clock: widget.clock,
                                         controller: _gridScrollController,
@@ -913,25 +940,72 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildTimeLabelRow(int row) {
-    const layout = TimelineLayout.compact;
+    final layout = _timelineLayout;
     final hour = layout.hourAtRow(row);
+    if (row == 0) {
+      return SizedBox(
+        width: AppSizes.gridTimeAxis,
+        height: AppSizes.gridRow,
+        child: Tooltip(
+          message: _morningExpanded ? '收起 00:00–07:00' : '展开 00:00–07:00',
+          child: InkWell(
+            onTap: _toggleMorning,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  _morningExpanded ? '00:00' : '00–06',
+                  style: AppText.gridLabel.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                Icon(
+                  _morningExpanded ? Icons.expand_less : Icons.expand_more,
+                  size: AppSpacing.block,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Container(
       width: AppSizes.gridTimeAxis,
       height: AppSizes.gridRow,
       alignment: Alignment.center,
-      child: Tooltip(
-        message: layout.isMorningRow(row)
-            ? '00:00–07:00，每格一小时'
-            : "${hour.toString().padLeft(2, '0')}:00",
-        triggerMode: TooltipTriggerMode.tap,
-        child: Text(
-          layout.isMorningRow(row)
-              ? '00–06'
-              : "${hour.toString().padLeft(2, '0')}:00",
-          style: AppText.gridLabel.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+      child: Text(
+        "${hour.toString().padLeft(2, '0')}:00",
+        style: AppText.gridLabel.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
+      ),
+    );
+  }
+
+  Future<void> _showFutureSchedule() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => FutureScheduleDialog(
+        query: _ports.query,
+        now: _now,
+        onSelect: (date, minutes) {
+          Navigator.of(dialogContext).pop();
+          _leaveBrushAndClearSelection();
+          _ports.schedule.goToDate(date);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_scrollController.hasClients) return;
+            final position = _scrollController.position;
+            final target = timelineYForMinutes(
+              minutes,
+              rowExtent: AppSizes.gridRow,
+              topPadding: AppSpacing.sm,
+              layout: _timelineLayout,
+            );
+            _scrollController
+                .jumpTo(target.clamp(0.0, position.maxScrollExtent));
+          });
+        },
       ),
     );
   }

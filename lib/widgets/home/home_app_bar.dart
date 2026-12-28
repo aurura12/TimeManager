@@ -106,6 +106,7 @@ class HomeAppBarActions extends StatelessWidget {
   final Stream<String> remoteSyncStream;
 
   final VoidCallback onSearch;
+  final VoidCallback onFutureSchedule;
   final VoidCallback onUndo;
   final VoidCallback onRedo;
   final VoidCallback onToggleRemoteView;
@@ -119,6 +120,7 @@ class HomeAppBarActions extends StatelessWidget {
     required this.canRedo,
     required this.remoteSyncStream,
     required this.onSearch,
+    required this.onFutureSchedule,
     required this.onUndo,
     required this.onRedo,
     required this.onToggleRemoteView,
@@ -155,8 +157,14 @@ class HomeAppBarActions extends StatelessWidget {
       onPressed: onOpenSyncCenter,
     );
     if (compact) {
-      final directUndo = !hasBackButton && width >= AppSizes.minTapTarget * 7;
+      final directUndo = !hasBackButton && width >= AppSizes.minTapTarget * 8;
       return [
+        _iconButton(
+          icon: Icons.event_note_outlined,
+          tooltip: '未来日程',
+          onPressed: onFutureSchedule,
+          compact: true,
+        ),
         _iconButton(
           icon: Icons.search,
           tooltip: '搜索记录',
@@ -211,6 +219,11 @@ class HomeAppBarActions extends StatelessWidget {
       ];
     }
     return [
+      _iconButton(
+        icon: Icons.event_note_outlined,
+        tooltip: '未来日程',
+        onPressed: onFutureSchedule,
+      ),
       if (isDesktopPlatform)
         _iconButton(
           icon: Icons.keyboard_outlined,
