@@ -107,6 +107,8 @@ class HomeAppBarActions extends StatelessWidget {
 
   final VoidCallback onSearch;
   final VoidCallback onFutureSchedule;
+  final int? recordDayCount;
+  final ValueChanged<int>? onRecordDayCountChanged;
   final VoidCallback onUndo;
   final VoidCallback onRedo;
   final VoidCallback onToggleRemoteView;
@@ -121,6 +123,8 @@ class HomeAppBarActions extends StatelessWidget {
     required this.remoteSyncStream,
     required this.onSearch,
     required this.onFutureSchedule,
+    this.recordDayCount,
+    this.onRecordDayCountChanged,
     required this.onUndo,
     required this.onRedo,
     required this.onToggleRemoteView,
@@ -219,6 +223,20 @@ class HomeAppBarActions extends StatelessWidget {
       ];
     }
     return [
+      if (isDesktopPlatform && onRecordDayCountChanged != null)
+        PopupMenuButton<int>(
+          tooltip: '记录页显示天数',
+          icon: const Icon(Icons.view_column_outlined),
+          onSelected: onRecordDayCountChanged,
+          itemBuilder: (context) => [
+            for (final count in [1, 3])
+              CheckedPopupMenuItem(
+                value: count,
+                checked: recordDayCount == count,
+                child: Text('显示 $count 天'),
+              ),
+          ],
+        ),
       _iconButton(
         icon: Icons.event_note_outlined,
         tooltip: '未来日程',

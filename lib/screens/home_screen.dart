@@ -542,6 +542,18 @@ class HomeScreenState extends State<HomeScreen> {
               remoteSyncStream: timeProvider.sync.scheduleGiteeSyncStream,
               onSearch: _openGlobalSearch,
               onFutureSchedule: _showFutureSchedule,
+              recordDayCount: desktopLayout?.recordDayCount,
+              onRecordDayCountChanged: desktopLayout == null
+                  ? null
+                  : (count) async {
+                      try {
+                        await desktopLayout.setRecordDayCount(count);
+                      } on Object {
+                        if (context.mounted) {
+                          showAppSnackBar(context, '保存显示天数失败，请重试');
+                        }
+                      }
+                    },
               onUndo: timeProvider.schedule.undo,
               onRedo: timeProvider.schedule.redo,
               onToggleRemoteView: () {
@@ -562,10 +574,11 @@ class HomeScreenState extends State<HomeScreen> {
               Expanded(
                 child: LayoutBuilder(builder: (context, constraints) {
                   final resizable = isDesktopPlatform && desktopLayout != null;
-                  final threeDays = constraints.maxWidth >=
-                      AppSizes.desktopCalendarMinWidth +
-                          AppSizes.categoryPanelMinWidth +
-                          AppSpacing.sm;
+                  final threeDays = (desktopLayout?.recordDayCount ?? 1) == 3 &&
+                      constraints.maxWidth >=
+                          AppSizes.desktopCalendarMinWidth +
+                              AppSizes.categoryPanelMinWidth +
+                              AppSpacing.sm;
                   final dates = [
                     if (threeDays) DateUtils.addDaysToDate(currentDate, -1),
                     currentDate,
@@ -984,27 +997,45 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _showFutureSchedule() async {
+    final other = _ports.sync.isRemoteViewEnabled;
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => FutureScheduleDialog(
-        query: _ports.query,
-        now: _now,
-        onSelect: (date, minutes) {
-          Navigator.of(dialogContext).pop();
-          _leaveBrushAndClearSelection();
-          _ports.schedule.goToDate(date);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || !_scrollController.hasClients) return;
-            final position = _scrollController.position;
-            final target = timelineYForMinutes(
-              minutes,
-              rowExtent: AppSizes.gridRow,
-              topPadding: AppSpacing.sm,
-              layout: _timelineLayout,
+      builder: (dialogContext) => ListenableBuilder(
+        listenable: _ports.sync,
+        builder: (context, _) {
+          if (other != _ports.sync.isRemoteViewEnabled) {
+            return AlertDialog(
+              content: const Text('日程视图已切换，请重新打开'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('关闭'),
+                ),
+              ],
             );
-            _scrollController
-                .jumpTo(target.clamp(0.0, position.maxScrollExtent));
-          });
+          }
+          return FutureScheduleDialog(
+            query: _ports.query,
+            now: _now,
+            isOther: other,
+            onSelect: (date, minutes) {
+              Navigator.of(dialogContext).pop();
+              _leaveBrushAndClearSelection();
+              _ports.schedule.goToDate(date);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || !_scrollController.hasClients) return;
+                final position = _scrollController.position;
+                final target = timelineYForMinutes(
+                  minutes,
+                  rowExtent: AppSizes.gridRow,
+                  topPadding: AppSpacing.sm,
+                  layout: _timelineLayout,
+                );
+                _scrollController
+                    .jumpTo(target.clamp(0.0, position.maxScrollExtent));
+              });
+            },
+          );
         },
       ),
     );

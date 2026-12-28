@@ -913,6 +913,7 @@ void _assembleTimeProvider(TimeProvider self) {
     slotsRevision: () => self._saveTracker.slotsRevision,
     categories: () => self._category.categories,
     blockedReason: self._scheduleMutationBlockedMessage,
+    loadOtherSchedule: self._loadOtherSchedule,
   );
   self._categorySidebarView = CategorySidebarViewImpl(
     self,

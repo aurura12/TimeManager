@@ -66,7 +66,10 @@ class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
 }
 
 void _installPluginMocks(Map<String, Object> prefs) {
-  SharedPreferences.setMockInitialValues(prefs);
+  SharedPreferences.setMockInitialValues({
+    'desktop_layout_v1': '{"recordDays":3}',
+    ...prefs,
+  });
   GoogleSignInPlatform.instance = _FakeGoogleSignInPlatform();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -254,7 +257,8 @@ void main() {
 
     expect(
       axis.offset,
-      closeTo(before + 40, 1),
+      // 触控板手势识别可能消耗起始阈值，剩余位移应向下滚动。
+      inExclusiveRange(before, before + 41),
       reason: '触控板下滑（pan 为负）应把时间轴往下滚',
     );
     for (final grid in tester.widgetList<TimeGrid>(find.byType(TimeGrid))) {

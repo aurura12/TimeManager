@@ -33,6 +33,7 @@ import '../services/schedule_save_coordinator.dart';
 import '../services/schedule_save_tracker.dart';
 import '../services/schedule_persistence_service.dart';
 import '../services/schedule_day_store.dart';
+import '../services/schedule_day_merge.dart';
 import '../services/schedule_editor.dart';
 import '../services/schedule_sync_reporter.dart';
 import '../models/diary_kind.dart';
@@ -696,6 +697,74 @@ class TimeProvider with ChangeNotifier {
     required String userCode,
   }) =>
       _giteeOverwrite.dayPull.pullScheduleDay(token, dateKey, userCode: userCode);
+
+  /// 读取对方未来日程到独立内存，避免覆盖当前身份尚未展示的日期。
+  Future<Map<String, List<TimeSlot>>> _loadOtherSchedule(
+      DateTime start, int days) async {
+    if (!_remoteViewEnabled ||
+        !_hasSelectedScheduleUser ||
+        days < 1 ||
+        days > 90) {
+      throw StateError('对方日程视图未启用');
+    }
+    final owner = _scheduleUser.code;
+    final other = owner == 'g' ? 'j' : 'g';
+    final epoch = _remoteViewTransitionEpoch;
+    void checkView() {
+      if (_isDisposed ||
+          !_remoteViewEnabled ||
+          !_hasSelectedScheduleUser ||
+          _scheduleUser.code != owner ||
+          _remoteViewTransitionEpoch != epoch) {
+        throw StateError('日程身份已切换');
+      }
+    }
+
+    final token = await _scheduleSyncDependencies.loadToken();
+    checkView();
+    if (token == null || token.isEmpty) throw StateError('缺少日程同步授权');
+    final paths = await _scheduleSyncDependencies.listPaths(
+      token: token,
+      userCode: other,
+    );
+    checkView();
+    if (!paths.success) throw StateError('读取对方日程列表失败');
+    final first = DateTime(start.year, start.month, start.day);
+    final keys = {
+      for (var i = 0; i < days; i++)
+        scheduleDateKeyOf(DateTime(first.year, first.month, first.day + i)),
+    };
+    final files = <String, String>{};
+    for (final path in paths.pathShaMap.keys) {
+      if (!path.startsWith('schedule/$other/')) continue;
+      final name = path.split('/').last;
+      if (!name.endsWith('.json')) continue;
+      final rawKey = name.substring(0, name.length - 5);
+      final key = normalizeScheduleDateKey(rawKey);
+      if (keys.contains(key)) files[key] = rawKey;
+    }
+    final result = <String, List<TimeSlot>>{};
+    final dates = files.entries.toList();
+    for (var i = 0; i < dates.length; i += 4) {
+      await Future.wait(dates.skip(i).take(4).map((entry) async {
+        final pulled = await _scheduleSyncDependencies.pullDay(
+          token: token,
+          userCode: other,
+          dateKey: entry.value,
+        );
+        checkView();
+        if (pulled.notFound) return;
+        if (!pulled.success) throw StateError('读取对方日程失败');
+        final parsed = parseScheduleContent(pulled.content);
+        if (!parsed.isValid) throw StateError('对方日程格式无效');
+        final slots = ScheduleDayStore.emptyDay();
+        ScheduleDayStore.applyEntries(slots, parsed.slots);
+        result[entry.key] = slots;
+      }));
+    }
+    checkView();
+    return result;
+  }
 
   Future<bool> pullScheduleFromGitee({
     String? userCode,

@@ -2490,6 +2490,48 @@ void main() {
     );
   }
 
+  test('对方未来日程独立读取，不混入或覆盖本地未来日期', () async {
+    final deps = ScheduleSyncDependencies(
+      loadToken: () async => 'fake-token',
+      listPaths: ({required token, required userCode}) async {
+        expect(userCode, 'j');
+        return ScheduleGiteeListWithShaResult.success({
+          'schedule/j/2026-10-01.json': 'sha',
+        });
+      },
+      pullDay: ({required token, required dateKey, required userCode}) async {
+        expect(userCode, 'j');
+        return ScheduleGiteePullResult.success(_remoteCanonicalContent, 'sha');
+      },
+    );
+    final provider = await _createProvider(
+      failPull: false,
+      initialPreferences: {
+        ..._localPreferences,
+        'daily_slots':
+            '{"2026-10-01":[{"i":0,"l":"本地未来","c":2,"ts":1000}]}',
+      },
+      dependencies: deps,
+    );
+    addTearDown(provider.dispose);
+    provider.scheduleActions.goToDate(DateTime(2026, 9, 6));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await provider.syncActions.toggleRemoteScheduleView();
+    expect(provider.syncStatus.isRemoteViewEnabled, isTrue);
+    final other = await provider.scheduleQuery
+        .loadOtherSchedule(DateTime(2026, 9, 6), 30);
+    expect(other['2026-10-01']!.first.label, '远端');
+    expect(provider.scheduleQuery.getSlotsForDate('2026-10-01')!.first.label,
+        '本地未来');
+    await provider.syncActions.toggleRemoteScheduleView();
+    await expectLater(
+      provider.scheduleQuery.loadOtherSchedule(DateTime(2026, 9, 6), 30),
+      throwsStateError,
+    );
+    expect(provider.scheduleQuery.getSlotsForDate('2026-10-01')!.first.label,
+        '本地未来');
+  });
+
   test('远程视图二次打开：先用缓存秒显，再后台刷新最新', () async {
     var jPulls = 0;
     var content = _remoteCanonicalContent;

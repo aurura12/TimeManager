@@ -113,6 +113,25 @@ class _DesktopLayoutSettingsScreenState
                           style: AppText.body.copyWith(color: scheme.error)),
                     ),
                   const SizedBox(height: AppSpacing.xl),
+                  Text('记录页显示天数', style: AppText.sectionTitle),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    '默认显示一天。选择三天后，宽屏并排显示前一天、选中日和后一天，窄屏自动显示一天。',
+                    style:
+                        AppText.body.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                  for (final count in [1, 3])
+                    ListTile(
+                      title: Text('显示 $count 天'),
+                      leading: Icon(provider.recordDayCount == count
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off),
+                      onTap: _saving
+                          ? null
+                          : () => unawaited(
+                              _save(() => provider.setRecordDayCount(count))),
+                    ),
+                  const SizedBox(height: AppSpacing.xl),
                   Text('事件选择区', style: AppText.sectionTitle),
                   const SizedBox(height: AppSpacing.sm),
                   Text(

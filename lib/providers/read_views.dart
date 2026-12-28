@@ -57,17 +57,27 @@ class ScheduleQueryView extends _ReadView implements ScheduleQuery {
     required int Function() slotsRevision,
     required List<Category> Function() categories,
     required String? Function() blockedReason,
+    required Future<Map<String, List<TimeSlot>>> Function(DateTime, int)
+        loadOtherSchedule,
   })  : _edit = edit,
         _currentDate = currentDate,
         _slotsRevision = slotsRevision,
         _categories = categories,
-        _blockedReason = blockedReason;
+        _blockedReason = blockedReason,
+        _loadOtherSchedule = loadOtherSchedule;
 
   final ScheduleEditController _edit;
   final DateTime Function() _currentDate;
   final int Function() _slotsRevision;
   final List<Category> Function() _categories;
   final String? Function() _blockedReason;
+  final Future<Map<String, List<TimeSlot>>> Function(DateTime, int)
+      _loadOtherSchedule;
+
+  @override
+  Future<Map<String, List<TimeSlot>>> loadOtherSchedule(
+          DateTime start, int days) =>
+      _loadOtherSchedule(start, days);
 
   @override
   int get slotsRevision => _slotsRevision();

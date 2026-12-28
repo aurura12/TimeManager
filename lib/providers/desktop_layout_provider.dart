@@ -26,6 +26,7 @@ class DesktopLayoutProvider extends ChangeNotifier {
   late final Future<void> ready;
   Future<void> _saveQueue = Future<void>.value();
   DesktopNavigationLayout _navigationLayout = DesktopNavigationLayout.bottom;
+  int _recordDayCount = 1;
   double? _categoryPanelWidth;
   List<String> _checkInOrder = const [];
   Map<String, CheckInGoalCardWidth> _checkInWidths = const {};
@@ -36,6 +37,7 @@ class DesktopLayoutProvider extends ChangeNotifier {
 
   bool get isLoaded => _isLoaded;
   DesktopNavigationLayout get navigationLayout => _navigationLayout;
+  int get recordDayCount => _recordDayCount;
   double get categoryPanelWidth =>
       _categoryPanelWidth ?? AppSizes.desktopCategoryPanelDefaultWidth;
 
@@ -59,6 +61,7 @@ class DesktopLayoutProvider extends ChangeNotifier {
       if (raw is String) {
         final document = jsonDecode(raw);
         if (document is Map<String, dynamic>) {
+          if (document['recordDays'] == 3) _recordDayCount = 3;
           if (document['navigation'] == DesktopNavigationLayout.side.name) {
             _navigationLayout = DesktopNavigationLayout.side;
           }
@@ -130,6 +133,11 @@ class DesktopLayoutProvider extends ChangeNotifier {
   Future<void> setNavigationLayout(DesktopNavigationLayout layout) =>
       _update(navigationLayout: layout);
 
+  Future<void> setRecordDayCount(int count) {
+    if (count != 1 && count != 3) throw ArgumentError.value(count, 'count');
+    return _update(recordDayCount: count);
+  }
+
   Future<void> setCategoryPanelWidth(double width) {
     if (!width.isFinite) throw ArgumentError.value(width, 'width');
     return _update(categoryPanelWidth: _clampWidth(width));
@@ -181,6 +189,7 @@ class DesktopLayoutProvider extends ChangeNotifier {
 
   Future<void> _update({
     DesktopNavigationLayout? navigationLayout,
+    int? recordDayCount,
     double? categoryPanelWidth,
     bool resetWidth = false,
     List<String>? checkInOrder,
@@ -195,6 +204,7 @@ class DesktopLayoutProvider extends ChangeNotifier {
       if (_disposed) return;
       // 在队列执行时读取其余项，避免同时切布局、调宽和排卡片互相覆盖。
       final nextLayout = navigationLayout ?? _navigationLayout;
+      final nextRecordDays = recordDayCount ?? _recordDayCount;
       final nextWidth =
           resetWidth ? null : categoryPanelWidth ?? _categoryPanelWidth;
       final nextOrder =
@@ -214,6 +224,7 @@ class DesktopLayoutProvider extends ChangeNotifier {
         }
       }
       if (mapEquals(nextTravel, _travelStats) &&
+          nextRecordDays == _recordDayCount &&
           nextLayout == _navigationLayout &&
           nextWidth == _categoryPanelWidth &&
           listEquals(nextOrder, _checkInOrder) &&
@@ -227,6 +238,7 @@ class DesktopLayoutProvider extends ChangeNotifier {
           storageKey,
           jsonEncode({
             'navigation': nextLayout.name,
+            'recordDays': nextRecordDays,
             'categoryWidth': nextWidth,
             'checkInOrder': nextOrder,
             'checkInWidth': {
@@ -252,6 +264,7 @@ class DesktopLayoutProvider extends ChangeNotifier {
       }
       if (_disposed) return;
       _navigationLayout = nextLayout;
+      _recordDayCount = nextRecordDays;
       _categoryPanelWidth = nextWidth;
       _checkInOrder = nextOrder;
       _checkInWidths = nextWidths;

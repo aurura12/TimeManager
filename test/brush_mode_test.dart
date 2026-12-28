@@ -105,7 +105,10 @@ List<String> _seedCategoriesJson() => [
     ];
 
 void _installPluginMocks({Map<String, Object> prefs = const {}}) {
-  SharedPreferences.setMockInitialValues(prefs);
+  SharedPreferences.setMockInitialValues({
+    'desktop_layout_v1': '{"recordDays":3}',
+    ...prefs,
+  });
   GoogleSignInPlatform.instance = _FakeGoogleSignInPlatform();
 
   final messenger =
@@ -271,6 +274,17 @@ Future<void> _selectCell(WidgetTester tester, Offset point) async {
 }
 
 void main() {
+  testWidgets('桌面记录默认一天，可切换为三天', (tester) async {
+    await _pumpHome(tester, prefs: {'desktop_layout_v1': '{}'});
+    expect(find.byType(TimeGrid), findsOneWidget);
+    await tester.tap(find.byTooltip('记录页显示天数'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('显示 3 天'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimeGrid), findsNWidgets(3));
+    await _drainPendingSync(tester);
+  });
+
   testWidgets('展开凌晨后可记录单个十分钟格并再次收起', (tester) async {
     final provider = await _pumpHome(tester);
     await tester.tap(find.text('00–06'));

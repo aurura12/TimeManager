@@ -12,6 +12,22 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('记录页默认一天，三天偏好独立持久化', () async {
+    final provider = DesktopLayoutProvider();
+    addTearDown(provider.dispose);
+    await provider.ready;
+    expect(provider.recordDayCount, 1);
+    await provider.setRecordDayCount(3);
+    await provider.setNavigationLayout(DesktopNavigationLayout.side);
+    final restored = DesktopLayoutProvider();
+    addTearDown(restored.dispose);
+    await restored.ready;
+    expect(restored.recordDayCount, 3);
+    expect(restored.navigationLayout, DesktopNavigationLayout.side);
+    await restored.setRecordDayCount(1);
+    expect(() => restored.setRecordDayCount(2), throwsArgumentError);
+  });
+
   test('两种导航共用事件栏默认宽度，重启与切身份保留偏好', () async {
     final provider = DesktopLayoutProvider();
     addTearDown(provider.dispose);
