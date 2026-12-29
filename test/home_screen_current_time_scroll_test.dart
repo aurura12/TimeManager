@@ -171,12 +171,15 @@ DateTime _day(DateTime base, int delta) =>
 
 void main() {
   for (final (model, size, density) in [
-    ('小米 13', const Size(1080, 2400), 3.0),
+    ('小米 13', const Size(1080, 2400), 2.75),
+    ('小米 13 大显示比例', const Size(1080, 2400), 3.0),
     ('荣耀 200', const Size(1200, 2664), 3.125),
+    ('荣耀 200 大显示比例', const Size(1200, 2664), 3.25),
   ]) {
     testWidgets('$model 折叠时完整显示 06:00 至午夜，展开后可滚动', (tester) async {
+      final today = DateTime.now();
       final provider = await _pumpHome(tester,
-          clock: () => DateTime(2026, 10, 29, 22),
+          clock: () => DateTime(today.year, today.month, today.day, 23, 30),
           phoneSize: size,
           density: density);
       final axis = _axis(tester);
@@ -187,10 +190,15 @@ void main() {
       expect(find.text('23:00').hitTestable(), findsOneWidget);
       final rect = tester.getRect(find.byType(TimeGrid));
       final height = grid().rowExtent;
-      expect(rect.top + AppSpacing.sm + 19 * height,
-          closeTo(rect.bottom - AppSpacing.sm, 0.001));
-      final lastSlot = Offset(rect.right - rect.width / 12,
-          rect.top + AppSpacing.sm + 18.5 * height);
+      final marker = find.byKey(const ValueKey('current-time-marker'));
+      expect(tester.getBottomLeft(marker).dy, closeTo(rect.bottom, 0.01));
+      expect(grid().verticalPadding, 0);
+      expect(rect.height, closeTo(19 * height, 0.001));
+      expect(rect.bottom, closeTo(size.height / density - 104, 0.001));
+      expect(tester.getCenter(find.text('23:00')).dy,
+          closeTo(rect.bottom - height / 2, 0.5));
+      final lastSlot =
+          Offset(rect.right - rect.width / 12, rect.top + 18.5 * height);
       await tester.tapAt(lastSlot);
       await tester.pump(const Duration(milliseconds: 400));
       expect(grid().dragStartIndex, 143);
@@ -200,6 +208,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(axis.position.maxScrollExtent, greaterThan(0));
       expect(grid().rowExtent, AppSizes.gridRow);
+      expect(grid().verticalPadding, AppSpacing.sm);
       await tester.drag(_axisFinder, const Offset(0, -300));
       await tester.pumpAndSettle();
       expect(axis.offset, greaterThan(0));

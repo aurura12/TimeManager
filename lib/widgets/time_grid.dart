@@ -59,6 +59,7 @@ class TimeGrid extends StatefulWidget {
     this.date,
     this.layout = TimelineLayout.hourly,
     this.rowExtent = AppSizes.gridRow,
+    this.verticalPadding = AppSpacing.sm,
     this.brushMode = false,
     this.brushPreviewIndices = const <int>{},
     this.onBrushPointerDown,
@@ -83,6 +84,7 @@ class TimeGrid extends StatefulWidget {
   final DateTime? date;
   final TimelineLayout layout;
   final double rowExtent;
+  final double verticalPadding;
 
   /// 刷子模式：行内手势全部关闭，只保留 [Listener] 上报的指针事件。
   final bool brushMode;
@@ -402,7 +404,7 @@ class _TimeGridState extends State<TimeGrid> {
             key: widget.gridKey,
             controller: widget.controller,
             physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            padding: EdgeInsets.symmetric(vertical: widget.verticalPadding),
             itemCount: widget.layout.rowCount,
             itemExtent: widget.rowExtent,
             itemBuilder: (context, row) => _buildGridRow(
@@ -475,6 +477,7 @@ class _TimeGridState extends State<TimeGrid> {
                 child: CurrentTimeMarker(
                   layout: widget.layout,
                   rowExtent: widget.rowExtent,
+                  verticalPadding: widget.verticalPadding,
                   controller: widget.controller,
                   date: resolvedDate,
                   clock: widget.clock,
@@ -565,11 +568,16 @@ class _TimeGridState extends State<TimeGrid> {
     // 事件名显示方式：本机偏好，未注册 Provider 时按默认两行
     final labelStyle = context.watch<EventLabelStyleProvider?>()?.style ??
         EventLabelStyle.twoLines;
-    // 行内上下各有 1 的内边距、外边距和选中边框。
+    // 手机折叠时只保留格子自身的外边距，让横纵间隙一致。
+    final rowPadding = widget.layout == TimelineLayout.mobileCompact
+        ? EdgeInsets.zero
+        : const EdgeInsets.symmetric(vertical: 1);
+    // 预留上下外边距和选中边框。
     const style = AppText.gridLabel;
     final lineHeight =
         MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!;
-    final fitsTwoLines = widget.rowExtent >= 2 * lineHeight + 6;
+    final fitsTwoLines =
+        widget.rowExtent >= 2 * lineHeight + rowPadding.vertical + 4;
     // 气泡里要带分类名，先按 id 建一次索引，避免每块都线性查找
     final categoryNames = <String, String>{
       for (final category in provider.categories) category.id: category.name,
@@ -588,7 +596,7 @@ class _TimeGridState extends State<TimeGrid> {
     if (daySlots.length < rowEnd) {
       return Container(
         height: widget.rowExtent,
-        padding: const EdgeInsets.symmetric(vertical: 1),
+        padding: rowPadding,
         child: Row(
           children: List.generate(
             slotsPerHour,
@@ -608,7 +616,7 @@ class _TimeGridState extends State<TimeGrid> {
 
     return Container(
       height: widget.rowExtent,
-      padding: const EdgeInsets.symmetric(vertical: 1),
+      padding: rowPadding,
       child: Row(
         children: () {
           final segments = <Widget>[];

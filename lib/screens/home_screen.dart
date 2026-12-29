@@ -127,6 +127,8 @@ class HomeScreenState extends State<HomeScreen> {
 
   bool get _desktop => widget.desktopLayoutOverride ?? isDesktopPlatform;
   double _rowExtent = AppSizes.gridRow;
+  double get _timelinePadding =>
+      _timelineLayout == TimelineLayout.mobileCompact ? 0 : AppSpacing.sm;
 
   TimelineLayout get _collapsedLayout =>
       _desktop ? TimelineLayout.compact : TimelineLayout.mobileCompact;
@@ -139,7 +141,7 @@ class HomeScreenState extends State<HomeScreen> {
     final offset =
         _scrollController.hasClients ? _scrollController.offset : 0.0;
     final row =
-        ((offset - AppSpacing.sm) / _rowExtent).clamp(0.0, double.infinity);
+        ((offset - _timelinePadding) / _rowExtent).clamp(0.0, double.infinity);
     final hours = oldLayout == TimelineLayout.hourly
         ? row
         : row < 1
@@ -150,9 +152,9 @@ class HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
       final position = _scrollController.position;
-      final target = offset <= AppSpacing.sm
+      final target = offset <= _timelinePadding
           ? offset
-          : AppSpacing.sm +
+          : _timelinePadding +
               _timelineLayout.rowPosition((hours * 60).round()) * _rowExtent;
       _scrollController.jumpTo(target.clamp(0.0, position.maxScrollExtent));
     });
@@ -263,7 +265,7 @@ class HomeScreenState extends State<HomeScreen> {
       layout: _timelineLayout,
       minutesOfDay: minutesOfDayOf(_now),
       rowExtent: _rowExtent,
-      topPadding: AppSpacing.sm,
+      topPadding: _timelinePadding,
       viewportExtent: position.viewportDimension,
       maxScrollExtent: position.maxScrollExtent,
     );
@@ -300,7 +302,7 @@ class HomeScreenState extends State<HomeScreen> {
       adjustedDy,
       rowCount: _timelineLayout.rowCount,
       rowExtent: _rowExtent,
-      topPadding: AppSpacing.sm,
+      topPadding: _timelinePadding,
     );
 
     return _timelineLayout.slotAt(row, localOffset.dx, box.size.width);
@@ -530,6 +532,21 @@ class HomeScreenState extends State<HomeScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final desktopLayout = context.watch<DesktopLayoutProvider?>();
 
+    final syncProgress = StreamBuilder<String>(
+      stream: timeProvider.sync.syncStatusStream,
+      builder: (context, snapshot) {
+        final status = snapshot.data ?? "IDLE";
+        if (!hasDetailedScheduleProgress && status == "SYNCING") {
+          return LinearProgressIndicator(
+            backgroundColor: Colors.transparent,
+            valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+            minHeight: 3,
+          );
+        }
+        return const SizedBox(height: 3);
+      },
+    );
+
     final page = Scaffold(
       appBar: AppBar(
         // 底色、图标色、底部弱边框统一由主题给定，不再使用大面积橄榄绿
@@ -588,8 +605,7 @@ class HomeScreenState extends State<HomeScreen> {
                 child: LayoutBuilder(builder: (context, constraints) {
                   // 用扣除顶栏、导航栏和安全区后的实际高度，展开时恢复标准行高。
                   _rowExtent = _timelineLayout == TimelineLayout.mobileCompact
-                      ? ((constraints.maxHeight - 2 * AppSpacing.sm) /
-                              _timelineLayout.rowCount)
+                      ? (constraints.maxHeight / _timelineLayout.rowCount)
                           .clamp(1.0, AppSizes.gridRow)
                       : AppSizes.gridRow;
                   final resizable = _desktop && desktopLayout != null;
@@ -644,8 +660,8 @@ class HomeScreenState extends State<HomeScreen> {
                                     child: ListView.builder(
                                       key: const ValueKey('home-time-axis'),
                                       controller: _scrollController,
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: AppSpacing.sm),
+                                      padding: EdgeInsets.symmetric(
+                                          vertical: _timelinePadding),
                                       itemCount: _timelineLayout.rowCount,
                                       itemExtent: _rowExtent,
                                       itemBuilder: (context, h) =>
@@ -746,6 +762,7 @@ class HomeScreenState extends State<HomeScreen> {
                                           TimeGrid(
                                         layout: _timelineLayout,
                                         rowExtent: _rowExtent,
+                                        verticalPadding: _timelinePadding,
                                         gridKey: _gridKey,
                                         clock: widget.clock,
                                         controller: _gridScrollController,
@@ -867,23 +884,17 @@ class HomeScreenState extends State<HomeScreen> {
                   );
                 }),
               ),
-              StreamBuilder<String>(
-                stream: timeProvider.sync.syncStatusStream,
-                builder: (context, snapshot) {
-                  final status = snapshot.data ?? "IDLE";
-                  if (!hasDetailedScheduleProgress && status == "SYNCING") {
-                    return LinearProgressIndicator(
-                      backgroundColor: Colors.transparent,
-                      valueColor:
-                          AlwaysStoppedAnimation<Color>(colorScheme.primary),
-                      minHeight: 3,
-                    );
-                  }
-                  return const SizedBox(height: 3);
-                },
-              ),
+              if (_desktop) syncProgress,
             ],
           ),
+          // 手机同步时叠在首行上缘，避免为进度条常驻留白或改变选格坐标。
+          if (!_desktop)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(child: syncProgress),
+            ),
           if (!_desktop)
             Positioned(
               top: AppSpacing.sm,
@@ -1053,7 +1064,7 @@ class HomeScreenState extends State<HomeScreen> {
                 final target = timelineYForMinutes(
                   minutes,
                   rowExtent: _rowExtent,
-                  topPadding: AppSpacing.sm,
+                  topPadding: _timelinePadding,
                   layout: _timelineLayout,
                 );
                 _scrollController
