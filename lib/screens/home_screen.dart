@@ -71,7 +71,10 @@ class _HomePorts {
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.clock});
+  const HomeScreen({super.key, this.clock, this.desktopLayoutOverride});
+
+  @visibleForTesting
+  final bool? desktopLayoutOverride;
 
   /// 测试注入的时钟；生产不传。
   final DateTime Function()? clock;
@@ -122,25 +125,35 @@ class HomeScreenState extends State<HomeScreen> {
   bool _isDatePickerVisible = false;
   bool _morningExpanded = false;
 
+  bool get _desktop => widget.desktopLayoutOverride ?? isDesktopPlatform;
+  double _rowExtent = AppSizes.gridRow;
+
+  TimelineLayout get _collapsedLayout =>
+      _desktop ? TimelineLayout.compact : TimelineLayout.mobileCompact;
+
   TimelineLayout get _timelineLayout =>
-      _morningExpanded ? TimelineLayout.hourly : TimelineLayout.compact;
+      _morningExpanded ? TimelineLayout.hourly : _collapsedLayout;
 
   void _toggleMorning() {
     final oldLayout = _timelineLayout;
     final offset =
         _scrollController.hasClients ? _scrollController.offset : 0.0;
-    final row = ((offset - AppSpacing.sm) / AppSizes.gridRow)
-        .clamp(0.0, double.infinity);
-    final minutes = oldLayout == TimelineLayout.compact
-        ? (row < 1 ? row * 420 : (row + 6) * 60)
-        : row * 60;
+    final row =
+        ((offset - AppSpacing.sm) / _rowExtent).clamp(0.0, double.infinity);
+    final hours = oldLayout == TimelineLayout.hourly
+        ? row
+        : row < 1
+            ? row * oldLayout.foldedHours
+            : row + oldLayout.foldedHours - 1;
     _clearSelection();
     setState(() => _morningExpanded = !_morningExpanded);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
       final position = _scrollController.position;
-      final target = AppSpacing.sm +
-          _timelineLayout.rowPosition(minutes.round()) * AppSizes.gridRow;
+      final target = offset <= AppSpacing.sm
+          ? offset
+          : AppSpacing.sm +
+              _timelineLayout.rowPosition((hours * 60).round()) * _rowExtent;
       _scrollController.jumpTo(target.clamp(0.0, position.maxScrollExtent));
     });
   }
@@ -249,7 +262,7 @@ class HomeScreenState extends State<HomeScreen> {
     final target = timelineScrollOffsetForNow(
       layout: _timelineLayout,
       minutesOfDay: minutesOfDayOf(_now),
-      rowExtent: AppSizes.gridRow,
+      rowExtent: _rowExtent,
       topPadding: AppSpacing.sm,
       viewportExtent: position.viewportDimension,
       maxScrollExtent: position.maxScrollExtent,
@@ -286,7 +299,7 @@ class HomeScreenState extends State<HomeScreen> {
     final row = timelineRowAt(
       adjustedDy,
       rowCount: _timelineLayout.rowCount,
-      rowExtent: AppSizes.gridRow,
+      rowExtent: _rowExtent,
       topPadding: AppSpacing.sm,
     );
 
@@ -522,9 +535,9 @@ class HomeScreenState extends State<HomeScreen> {
         // 底色、图标色、底部弱边框统一由主题给定，不再使用大面积橄榄绿
         titleSpacing: AppSpacing.sm,
         // 仅 Windows：切换日期的按钮居中；安卓保持默认左对齐
-        centerTitle: isDesktopPlatform,
+        centerTitle: _desktop,
         actionsPadding: EdgeInsets.only(
-          right: isDesktopPlatform ? AppSpacing.lg : AppSpacing.xs,
+          right: _desktop ? AppSpacing.lg : AppSpacing.xs,
         ),
         title: HomeAppBarDateNav(
           date: currentDate,
@@ -573,7 +586,13 @@ class HomeScreenState extends State<HomeScreen> {
             children: [
               Expanded(
                 child: LayoutBuilder(builder: (context, constraints) {
-                  final resizable = isDesktopPlatform && desktopLayout != null;
+                  // 用扣除顶栏、导航栏和安全区后的实际高度，展开时恢复标准行高。
+                  _rowExtent = _timelineLayout == TimelineLayout.mobileCompact
+                      ? ((constraints.maxHeight - 2 * AppSpacing.sm) /
+                              _timelineLayout.rowCount)
+                          .clamp(1.0, AppSizes.gridRow)
+                      : AppSizes.gridRow;
+                  final resizable = _desktop && desktopLayout != null;
                   final threeDays = (desktopLayout?.recordDayCount ?? 1) == 3 &&
                       constraints.maxWidth >=
                           AppSizes.desktopCalendarMinWidth +
@@ -604,7 +623,7 @@ class HomeScreenState extends State<HomeScreen> {
                           .clamp(
                               AppSizes.categoryPanelMinWidth, maxSidebarWidth)
                           .toDouble()
-                      : isDesktopPlatform
+                      : _desktop
                           ? AppSizes.categoryPanelMinWidth
                           : AppSizes.phoneCategoryPanelWidth(
                               constraints.maxWidth);
@@ -619,7 +638,7 @@ class HomeScreenState extends State<HomeScreen> {
                               child: Column(
                                 children: [
                                   // Windows 下与右侧列头对齐的占位
-                                  if (isDesktopPlatform)
+                                  if (_desktop)
                                     const SizedBox(height: kDayHeaderHeight),
                                   Expanded(
                                     child: ListView.builder(
@@ -628,7 +647,7 @@ class HomeScreenState extends State<HomeScreen> {
                                       padding: const EdgeInsets.symmetric(
                                           vertical: AppSpacing.sm),
                                       itemCount: _timelineLayout.rowCount,
-                                      itemExtent: AppSizes.gridRow,
+                                      itemExtent: _rowExtent,
                                       itemBuilder: (context, h) =>
                                           _buildTimeLabelRow(h),
                                     ),
@@ -636,7 +655,7 @@ class HomeScreenState extends State<HomeScreen> {
                                 ],
                               ),
                             ),
-                            if (isDesktopPlatform)
+                            if (_desktop)
                               Expanded(
                                 // 列头与三列网格一起淡入；左侧时间轴保持不动，
                                 // 否则刻度与格子会在过渡期间错位。
@@ -726,6 +745,7 @@ class HomeScreenState extends State<HomeScreen> {
                                       builder: (context, selection, _) =>
                                           TimeGrid(
                                         layout: _timelineLayout,
+                                        rowExtent: _rowExtent,
                                         gridKey: _gridKey,
                                         clock: widget.clock,
                                         controller: _gridScrollController,
@@ -864,7 +884,7 @@ class HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          if (!isDesktopPlatform)
+          if (!_desktop)
             Positioned(
               top: AppSpacing.sm,
               left: AppSpacing.sm,
@@ -887,7 +907,7 @@ class HomeScreenState extends State<HomeScreen> {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     // 仅 Windows 限制宽度，避免宽屏下日历格子等比放大；安卓保持整宽
-                    maxWidth: isDesktopPlatform ? 360 : double.infinity,
+                    maxWidth: _desktop ? 360 : double.infinity,
                   ),
                   child: DatePickerPanel(
                     initialDate: currentDate,
@@ -958,26 +978,31 @@ class HomeScreenState extends State<HomeScreen> {
     if (row == 0) {
       return SizedBox(
         width: AppSizes.gridTimeAxis,
-        height: AppSizes.gridRow,
+        height: _rowExtent,
         child: Tooltip(
-          message: _morningExpanded ? '收起 00:00–07:00' : '展开 00:00–07:00',
+          message:
+              '${_morningExpanded ? '收起' : '展开'} 00:00–0${_collapsedLayout.foldedHours}:00',
           child: InkWell(
             onTap: _toggleMorning,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  _morningExpanded ? '00:00' : '00–06',
-                  style: AppText.gridLabel.copyWith(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Flex(
+                direction: _desktop ? Axis.vertical : Axis.horizontal,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _morningExpanded ? '00:00' : (_desktop ? '00–06' : '00–05'),
+                    style: AppText.gridLabel.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  Icon(
+                    _morningExpanded ? Icons.expand_less : Icons.expand_more,
+                    size: AppSpacing.block,
                     color: Theme.of(context).colorScheme.primary,
                   ),
-                ),
-                Icon(
-                  _morningExpanded ? Icons.expand_less : Icons.expand_more,
-                  size: AppSpacing.block,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -985,7 +1010,7 @@ class HomeScreenState extends State<HomeScreen> {
     }
     return Container(
       width: AppSizes.gridTimeAxis,
-      height: AppSizes.gridRow,
+      height: _rowExtent,
       alignment: Alignment.center,
       child: Text(
         "${hour.toString().padLeft(2, '0')}:00",
@@ -1027,7 +1052,7 @@ class HomeScreenState extends State<HomeScreen> {
                 final position = _scrollController.position;
                 final target = timelineYForMinutes(
                   minutes,
-                  rowExtent: AppSizes.gridRow,
+                  rowExtent: _rowExtent,
                   topPadding: AppSpacing.sm,
                   layout: _timelineLayout,
                 );

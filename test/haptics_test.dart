@@ -133,7 +133,10 @@ Future<_HomeHarness> _pumpHome(
   Map<String, Object>? prefs,
   bool withHapticsProvider = true,
 }) async {
-  final haptics = _installPluginMocks(prefs ?? _seedPrefsWithRecordedSlot());
+  final haptics = _installPluginMocks({
+    'desktop_layout_v1': '{"recordDays":3}',
+    ...(prefs ?? _seedPrefsWithRecordedSlot()),
+  });
   tester.view.physicalSize = const Size(1000, 800);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -204,7 +207,7 @@ class _GridGeometry {
     final cell = TimelineLayout.compact.cellForSlot(index);
     return Offset(
       rect.left + rect.width * (TimelineLayout.compact.columnForCell(cell) + 0.5) /
-          (TimelineLayout.compact.rowForCell(cell) == 0 ? TimelineLayout.morningHours : 6),
+          (TimelineLayout.compact.rowForCell(cell) == 0 ? TimelineLayout.compact.foldedHours : 6),
       rect.top + AppSpacing.sm + (TimelineLayout.compact.rowForCell(cell) + 0.5) * AppSizes.gridRow -
           scrollOffset,
     );

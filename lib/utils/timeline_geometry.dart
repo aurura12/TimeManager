@@ -12,59 +12,63 @@ int minutesOfDayOf(DateTime time) => time.hour * 60 + time.minute;
 /// 一小时的格子数：每格 10 分钟。
 const int slotsPerHour = 6;
 
-/// 记录页把 0 至 6 点排成首行，菜单栏仍按每小时一行显示。
+/// 手机首行合并 00:00–06:00，桌面合并到 07:00，菜单栏始终逐小时显示。
 /// 只有视图坐标使用「格」，选区、撤销和存储始终使用 10 分钟槽位。
 enum TimelineLayout {
-  hourly,
-  compact;
+  hourly(0),
+  compact(7),
+  mobileCompact(6);
 
-  static const morningHours = 7;
-  static const _morningSlots = morningHours * slotsPerHour;
+  const TimelineLayout(this.foldedHours);
+  final int foldedHours;
+  int get _morningSlots => foldedHours * slotsPerHour;
 
-  int get rowCount => this == compact ? 24 - morningHours + 1 : 24;
+  int get rowCount => this != hourly ? 24 - foldedHours + 1 : 24;
 
-  bool isMorningRow(int row) => this == compact && row == 0;
+  bool isMorningRow(int row) => this != hourly && row == 0;
 
   int hourAtRow(int row) =>
-      this == compact && row > 0 ? row + morningHours - 1 : row;
+      this != hourly && row > 0 ? row + foldedHours - 1 : row;
 
   int cellForSlot(int slot) {
     if (this == hourly) return slot;
     if (slot < _morningSlots) return slot ~/ slotsPerHour;
-    return slot - _morningSlots + morningHours;
+    return slot - _morningSlots + foldedHours;
   }
 
   int firstSlot(int cell) {
     if (this == hourly) return cell;
-    if (cell < morningHours) return cell * slotsPerHour;
-    return cell + _morningSlots - morningHours;
+    if (cell < foldedHours) return cell * slotsPerHour;
+    return cell + _morningSlots - foldedHours;
   }
 
   int lastSlot(int cell) => firstSlot(cell + 1) - 1;
 
   int slotAt(int row, double x, double width) {
     if (isMorningRow(row)) {
-      final hour = (x * morningHours / width).floor().clamp(0, morningHours - 1);
+      final hour = (x * foldedHours / width).floor().clamp(0, foldedHours - 1);
       return firstSlot(hour);
     }
-    final column = (x * slotsPerHour / width).floor().clamp(0, slotsPerHour - 1);
+    final column =
+        (x * slotsPerHour / width).floor().clamp(0, slotsPerHour - 1);
     return firstSlot(rowStartCell(row) + column);
   }
 
-  int rowStartCell(int row) =>
-      this == compact && row > 0 ? morningHours + (row - 1) * slotsPerHour : row * slotsPerHour;
+  int rowStartCell(int row) => this != hourly && row > 0
+      ? foldedHours + (row - 1) * slotsPerHour
+      : row * slotsPerHour;
 
-  int get cellCount => this == compact
-      ? morningHours + (24 - morningHours) * slotsPerHour
+  int get cellCount => this != hourly
+      ? foldedHours + (24 - foldedHours) * slotsPerHour
       : 24 * slotsPerHour;
 
-  int rowForCell(int cell) => this == compact
-      ? (cell < morningHours ? 0 : 1 + (cell - morningHours) ~/ slotsPerHour)
+  int rowForCell(int cell) => this != hourly
+      ? (cell < foldedHours ? 0 : 1 + (cell - foldedHours) ~/ slotsPerHour)
       : cell ~/ slotsPerHour;
 
-  int columnForCell(int cell) => this == compact && cell < morningHours
+  int columnForCell(int cell) => this != hourly && cell < foldedHours
       ? cell
-      : (this == compact ? cell - morningHours : cell) % slotsPerHour;
+      : (this != hourly ? cell - foldedHours : cell) % slotsPerHour;
 
   /// 保留拖选方向，反向拖过折叠边界时也包含完整的小时格。
   ({int start, int end}) selection(int anchor, int current) {
@@ -86,9 +90,7 @@ enum TimelineLayout {
   double rowPosition(int minutes) {
     final hours = minutes.clamp(0, 24 * 60) / 60;
     if (this == hourly) return hours;
-    return hours < morningHours
-        ? hours / morningHours
-        : hours - morningHours + 1;
+    return hours < foldedHours ? hours / foldedHours : hours - foldedHours + 1;
   }
 }
 

@@ -8,12 +8,14 @@ import 'support/contracts.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:time_manager/models/category.dart';
 import 'package:time_manager/providers/desktop_layout_provider.dart';
 import 'package:time_manager/providers/time_provider.dart';
 import 'package:time_manager/screens/home_screen.dart';
 import 'package:time_manager/theme/app_theme.dart';
 import 'package:time_manager/theme/app_tokens.dart';
 import 'package:time_manager/utils/timeline_geometry.dart';
+import 'package:time_manager/widgets/time_grid.dart';
 
 class _FakeGoogleSignInPlatform extends GoogleSignInPlatform {
   @override
@@ -104,10 +106,12 @@ double _expectedOffset(WidgetTester tester, DateTime now) {
 Future<TimeProvider> _pumpHome(
   WidgetTester tester, {
   required DateTime Function() clock,
+  Size? phoneSize,
+  double density = 1,
 }) async {
   _installPluginMocks();
-  tester.view.physicalSize = const Size(1000, 800);
-  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = phoneSize ?? const Size(1000, 800);
+  tester.view.devicePixelRatio = density;
   addTearDown(tester.view.reset);
 
   final provider = TimeProvider();
@@ -117,18 +121,25 @@ Future<TimeProvider> _pumpHome(
         ChangeNotifierProvider<TimeProvider>.value(value: provider),
         ListenableProvider<ScheduleQuery>.value(value: provider.scheduleQuery),
         ListenableProvider<SyncStatusView>.value(value: provider.syncStatus),
-        ListenableProvider<SettingsStatusView>.value(value: provider.settingsStatus),
+        ListenableProvider<SettingsStatusView>.value(
+            value: provider.settingsStatus),
         ListenableProvider<StatisticsQuery>.value(value: provider.statistics),
-        ListenableProvider<EventHistoryQuery>.value(value: provider.eventHistory),
+        ListenableProvider<EventHistoryQuery>.value(
+            value: provider.eventHistory),
         ListenableProvider<ShellStatusView>.value(value: provider.shellStatus),
         ListenableProvider<TargetStatsQuery>.value(value: provider.targetStats),
-        ListenableProvider<CategorySidebarView>.value(value: provider.categorySidebar),
-        InheritedProvider<ScheduleActions>.value(value: provider.scheduleActions),
-        InheritedProvider<CategoryActions>.value(value: provider.categoryActions),
-        InheritedProvider<TemplateActions>.value(value: provider.templateActions),
+        ListenableProvider<CategorySidebarView>.value(
+            value: provider.categorySidebar),
+        InheritedProvider<ScheduleActions>.value(
+            value: provider.scheduleActions),
+        InheritedProvider<CategoryActions>.value(
+            value: provider.categoryActions),
+        InheritedProvider<TemplateActions>.value(
+            value: provider.templateActions),
         InheritedProvider<TargetActions>.value(value: provider.targetActions),
         InheritedProvider<SyncActions>.value(value: provider.syncActions),
-        InheritedProvider<IdentityActions>.value(value: provider.identityActions),
+        InheritedProvider<IdentityActions>.value(
+            value: provider.identityActions),
         InheritedProvider<BackupActions>.value(value: provider.backupActions),
         Provider<TimeProviderSearchSource>.value(
           value: TimeProviderSearchSource(provider),
@@ -137,7 +148,13 @@ Future<TimeProvider> _pumpHome(
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
-        home: HomeScreen(clock: clock),
+        home: phoneSize == null
+            ? HomeScreen(clock: clock, desktopLayoutOverride: true)
+            : Padding(
+                // 预留系统栏和主导航所占的高度。
+                padding: const EdgeInsets.only(top: 32, bottom: 104),
+                child: HomeScreen(clock: clock, desktopLayoutOverride: false),
+              ),
       ),
     ),
   );
@@ -153,6 +170,63 @@ DateTime _day(DateTime base, int delta) =>
     DateTime(base.year, base.month, base.day + delta);
 
 void main() {
+  for (final (model, size, density) in [
+    ('小米 13', const Size(1080, 2400), 3.0),
+    ('荣耀 200', const Size(1200, 2664), 3.125),
+  ]) {
+    testWidgets('$model 折叠时完整显示 06:00 至午夜，展开后可滚动', (tester) async {
+      final provider = await _pumpHome(tester,
+          clock: () => DateTime(2026, 10, 29, 22),
+          phoneSize: size,
+          density: density);
+      final axis = _axis(tester);
+      TimeGrid grid() => tester.widget<TimeGrid>(find.byType(TimeGrid));
+      expect(axis.position.maxScrollExtent, closeTo(0, 0.001));
+      expect(grid().controller.position.maxScrollExtent, closeTo(0, 0.001));
+      expect(find.text('06:00').hitTestable(), findsOneWidget);
+      expect(find.text('23:00').hitTestable(), findsOneWidget);
+      final rect = tester.getRect(find.byType(TimeGrid));
+      final height = grid().rowExtent;
+      expect(rect.top + AppSpacing.sm + 19 * height,
+          closeTo(rect.bottom - AppSpacing.sm, 0.001));
+      final lastSlot = Offset(rect.right - rect.width / 12,
+          rect.top + AppSpacing.sm + 18.5 * height);
+      await tester.tapAt(lastSlot);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(grid().dragStartIndex, 143);
+      await tester.tapAt(lastSlot);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byTooltip('展开 00:00–06:00'));
+      await tester.pumpAndSettle();
+      expect(axis.position.maxScrollExtent, greaterThan(0));
+      expect(grid().rowExtent, AppSizes.gridRow);
+      await tester.drag(_axisFinder, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(axis.offset, greaterThan(0));
+      expect(grid().controller.offset, closeTo(axis.offset, 0.5));
+      axis.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('收起 00:00–06:00'));
+      await tester.pumpAndSettle();
+      expect(axis.position.maxScrollExtent, closeTo(0, 0.001));
+      expect(grid().rowExtent, height);
+
+      const label = '检查早晚日程长标题';
+      provider.scheduleActions.assignCategoryToSlots(
+        {36, 138, 139, 140, 141, 142, 143},
+        Category(name: label, color: Colors.blue),
+      );
+      await tester.pump();
+      final events = find.descendant(
+          of: find.byType(TimeGrid), matching: find.text(label));
+      expect(events, findsNWidgets(2));
+      expect(tester.getCenter(events.first).dy,
+          closeTo(tester.getCenter(find.text('06:00')).dy, 1));
+      expect(tester.getBottomLeft(events.last).dy, lessThan(rect.bottom));
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
+
   testWidgets('首次打开滚到「现在」附近', (tester) async {
     final now = DateTime(2026, 10, 29, 15, 30);
     await _pumpHome(tester, clock: () => now);

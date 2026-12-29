@@ -209,7 +209,7 @@ class _GridGeometry {
           rect.width *
               (TimelineLayout.compact.columnForCell(cell) + 0.5) /
               (TimelineLayout.compact.rowForCell(cell) == 0
-                  ? TimelineLayout.morningHours
+                  ? TimelineLayout.compact.foldedHours
                   : 6),
       rect.top +
           AppSpacing.sm +

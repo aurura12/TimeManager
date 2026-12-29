@@ -22,6 +22,7 @@ class CurrentTimeMarker extends StatefulWidget {
     required this.controller,
     required this.date,
     this.layout = TimelineLayout.hourly,
+    this.rowExtent = AppSizes.gridRow,
     this.clock,
   });
 
@@ -31,6 +32,7 @@ class CurrentTimeMarker extends StatefulWidget {
   /// 这一列对应的日期；不是今天就什么都不画。
   final DateTime date;
   final TimelineLayout layout;
+  final double rowExtent;
 
   /// 测试注入的时钟。
   final DateTime Function()? clock;
@@ -93,7 +95,7 @@ class _CurrentTimeMarkerState extends State<CurrentTimeMarker>
     const size = AppSizes.nowMarkerSize;
     final position = widget.layout.rowPosition(minutesOfDayOf(now));
     final row = position.floor();
-    final rowBottomY = AppSpacing.sm + (row + 1) * AppSizes.gridRow;
+    final rowBottomY = AppSpacing.sm + (row + 1) * widget.rowExtent;
     final color = Theme.of(context).colorScheme.error;
 
     return AnimatedBuilder(

@@ -58,6 +58,7 @@ class TimeGrid extends StatefulWidget {
     required this.onRemoveSlot,
     this.date,
     this.layout = TimelineLayout.hourly,
+    this.rowExtent = AppSizes.gridRow,
     this.brushMode = false,
     this.brushPreviewIndices = const <int>{},
     this.onBrushPointerDown,
@@ -81,6 +82,7 @@ class TimeGrid extends StatefulWidget {
   /// 要渲染的日期；为 null 时渲染当前日期（保持原有行为）
   final DateTime? date;
   final TimelineLayout layout;
+  final double rowExtent;
 
   /// 刷子模式：行内手势全部关闭，只保留 [Listener] 上报的指针事件。
   final bool brushMode;
@@ -319,7 +321,7 @@ class _TimeGridState extends State<TimeGrid> {
 
     // 先按可见格换算位移，再取目标格对应的首/尾槽位。
     final dxCols = (session.accumDx / session.columnWidth).round();
-    final dyRows = (session.accumDy / AppSizes.gridRow).truncate();
+    final dyRows = (session.accumDy / widget.rowExtent).truncate();
     final layout = widget.layout;
     final boundaryCell = layout.cellForSlot(session.originalBoundary);
     // 限制的是可见格，向内拖到极限时也至少保留一个完整小时格。
@@ -402,7 +404,7 @@ class _TimeGridState extends State<TimeGrid> {
             physics: const NeverScrollableScrollPhysics(),
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
             itemCount: widget.layout.rowCount,
-            itemExtent: AppSizes.gridRow,
+            itemExtent: widget.rowExtent,
             itemBuilder: (context, row) => _buildGridRow(
               context,
               row,
@@ -472,6 +474,7 @@ class _TimeGridState extends State<TimeGrid> {
               Positioned.fill(
                 child: CurrentTimeMarker(
                   layout: widget.layout,
+                  rowExtent: widget.rowExtent,
                   controller: widget.controller,
                   date: resolvedDate,
                   clock: widget.clock,
@@ -562,6 +565,11 @@ class _TimeGridState extends State<TimeGrid> {
     // 事件名显示方式：本机偏好，未注册 Provider 时按默认两行
     final labelStyle = context.watch<EventLabelStyleProvider?>()?.style ??
         EventLabelStyle.twoLines;
+    // 行内上下各有 1 的内边距、外边距和选中边框。
+    const style = AppText.gridLabel;
+    final lineHeight =
+        MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!;
+    final fitsTwoLines = widget.rowExtent >= 2 * lineHeight + 6;
     // 气泡里要带分类名，先按 id 建一次索引，避免每块都线性查找
     final categoryNames = <String, String>{
       for (final category in provider.categories) category.id: category.name,
@@ -579,7 +587,7 @@ class _TimeGridState extends State<TimeGrid> {
     // 这里只画空行：按下标取槽位会越界崩成红屏，而"为什么是空的"由首页横幅说明。
     if (daySlots.length < rowEnd) {
       return Container(
-        height: AppSizes.gridRow,
+        height: widget.rowExtent,
         padding: const EdgeInsets.symmetric(vertical: 1),
         child: Row(
           children: List.generate(
@@ -599,7 +607,7 @@ class _TimeGridState extends State<TimeGrid> {
     }
 
     return Container(
-      height: AppSizes.gridRow,
+      height: widget.rowExtent,
       padding: const EdgeInsets.symmetric(vertical: 1),
       child: Row(
         children: () {
@@ -667,15 +675,17 @@ class _TimeGridState extends State<TimeGrid> {
                 label: label,
                 categoryId: slot.categoryId,
                 color: slot.color!,
-                columnWidth: widget.layout == TimelineLayout.compact &&
-                        index < TimelineLayout.morningHours * slotsPerHour
-                    ? rowWidth / TimelineLayout.morningHours
+                columnWidth: widget.layout.isMorningRow(row)
+                    ? rowWidth / widget.layout.foldedHours
                     : columnWidth,
                 active: blockActive,
               );
               final hour = index ~/ slotsPerHour;
               final edgeKeyBase = '${_dateKeyOf(resolvedDate)}:$hour:$index';
 
+              final showRange = segmentWidth >= 105 &&
+                  span >= 3 &&
+                  blockRange?.start == index;
               final block = Container(
                 margin: const EdgeInsets.all(1),
                 decoration: BoxDecoration(
@@ -718,9 +728,7 @@ class _TimeGridState extends State<TimeGrid> {
                         children: [
                           EventLabelText(
                             text: label,
-                            maxLines: segmentWidth >= 105 &&
-                                    span >= 3 &&
-                                    blockRange?.start == index
+                            maxLines: showRange || !fitsTwoLines
                                 ? 1
                                 : labelStyle.maxLines,
                             // 气泡补上时间段和分类：长按看到的信息比"两行"更多
@@ -730,9 +738,7 @@ class _TimeGridState extends State<TimeGrid> {
                             style:
                                 AppText.gridLabel.copyWith(color: labelColor),
                           ),
-                          if (segmentWidth >= 105 &&
-                              span >= 3 &&
-                              blockRange?.start == index)
+                          if (showRange && fitsTwoLines)
                             Text(
                               '${_clockOf(blockRange!.start * 10)}–${_clockOf((blockRange.end + 1) * 10)}',
                               maxLines: 1,
