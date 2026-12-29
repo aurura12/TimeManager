@@ -21,6 +21,7 @@ import '../providers/adapters/sync_center_provider_adapter.dart';
 import '../providers/adapters/time_provider_search_source.dart';
 import '../providers/time_provider.dart';
 import '../providers/wake_up_provider.dart';
+import '../providers/indulgence_provider.dart';
 import '../services/feishu_calendar_sync_service.dart';
 import '../services/sync_center_service.dart';
 import '../services/time_block_reminder_service.dart';
@@ -117,6 +118,7 @@ class _TimeProviderScopeState extends State<TimeProviderScope> {
           create: (context) => _provider.buildSyncCenterController(
             coordinator: context.read<SyncStatusCoordinator>(),
             wakeUpProvider: context.read<WakeUpProvider>(),
+            indulgenceProvider: context.read<IndulgenceProvider>(),
           ),
         ),
       ],

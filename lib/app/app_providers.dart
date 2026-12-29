@@ -24,6 +24,7 @@ import '../contracts/diary_search_index.dart';
 import '../contracts/log_sink.dart';
 import '../contracts/update_gateway.dart';
 import '../providers/wake_up_provider.dart';
+import '../providers/indulgence_provider.dart';
 import '../services/diary_local_store.dart';
 import '../services/diary_reading_preferences_store.dart';
 import '../services/app_identity_query_adapter.dart';
@@ -84,6 +85,12 @@ List<SingleChildWidget> buildRootProviders({
           create: (context) => WakeUpProvider(
             syncDependencies: WakeUpSyncDependencies.production(),
             statusCoordinator: context.read<SyncStatusCoordinator>(),
+          ),
+        ),
+        ChangeNotifierProvider<IndulgenceProvider>(
+          lazy: false,
+          create: (context) => IndulgenceProvider.production(
+            context.read<SyncStatusCoordinator>(),
           ),
         ),
         ChangeNotifierProvider(create: (context) => ThemeModeProvider()),

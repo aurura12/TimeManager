@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../contracts/target_actions.dart';
 import '../contracts/target_stats_query.dart';
 import '../providers/wake_up_provider.dart';
+import '../providers/indulgence_provider.dart';
 import 'target_detail_screen.dart';
 import 'add_target_screen.dart';
 import '../models/target.dart';
@@ -23,20 +24,42 @@ import '../widgets/desktop_shortcut_host.dart';
 import '../widgets/main_tab_activity.dart';
 import '../widgets/motion_transitions.dart';
 import '../widgets/wake_up_card.dart';
+import '../widgets/indulgence_card.dart';
 
 class TargetScreen extends StatelessWidget {
   const TargetScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (context.read<WakeUpProvider?>() != null) {
-      return const _TargetScreenContent();
+    Widget content = const _TargetScreenContent();
+    if (context.read<WakeUpProvider?>() == null) {
+      content = ChangeNotifierProvider(
+        create: (_) => WakeUpProvider(),
+        child: content,
+      );
     }
-    return ChangeNotifierProvider(
-      create: (_) => WakeUpProvider(),
-      child: const _TargetScreenContent(),
-    );
+    if (context.read<IndulgenceProvider?>() == null) {
+      content = ChangeNotifierProvider(
+        create: (_) => IndulgenceProvider(),
+        child: content,
+      );
+    }
+    return content;
   }
+}
+
+class _DailyCards extends StatelessWidget {
+  const _DailyCards();
+
+  @override
+  Widget build(BuildContext context) => const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          WakeUpCard(),
+          SizedBox(height: AppSpacing.md),
+          IndulgenceCard(),
+        ],
+      );
 }
 
 class _TargetScreenContent extends StatefulWidget {
@@ -101,7 +124,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
             return ListView(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
               children: [
-                _wakeUpHeader(),
+                _dailyHeader(),
                 Padding(
                   padding: const EdgeInsets.all(AppSpacing.xl),
                   child: Text(
@@ -117,7 +140,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
 
           return ReorderableListView(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            header: _wakeUpHeader(),
+            header: _dailyHeader(),
             onReorderItem: (oldIndex, newIndex) {
               actions.reorderTargets(oldIndex, newIndex);
             },
@@ -277,10 +300,10 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
     );
   }
 
-  Widget _wakeUpHeader() => const Padding(
+  Widget _dailyHeader() => const Padding(
         padding:
             EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.sm),
-        child: WakeUpCard(),
+        child: _DailyCards(),
       );
 
   Widget _buildDesktopList(
@@ -298,7 +321,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
           child: ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
-              const WakeUpCard(),
+              const _DailyCards(),
               const SizedBox(height: AppSpacing.xl),
               Icon(Icons.flag_outlined,
                   size: AppSizes.minTapTarget, color: scheme.onSurfaceVariant),
@@ -334,7 +357,7 @@ class _TargetScreenContentState extends State<_TargetScreenContent> {
           itemCount: provider.targets.length,
           onReorderItem: actions.reorderTargets,
           header: Column(children: [
-            const WakeUpCard(),
+            const _DailyCards(),
             Padding(
               padding: AppSpacing.cardComfortable,
               child: Row(

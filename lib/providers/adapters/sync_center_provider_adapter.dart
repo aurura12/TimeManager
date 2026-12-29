@@ -2,6 +2,7 @@ import '../../models/sync_center_state.dart';
 import '../../services/sync_center_service.dart';
 import '../time_provider.dart';
 import '../wake_up_provider.dart';
+import '../indulgence_provider.dart';
 
 /// 把 [TimeProvider] / [WakeUpProvider] 接到同步中心的纯编排实现上。
 ///
@@ -10,6 +11,7 @@ import '../wake_up_provider.dart';
 extension SyncCenterProviderBinding on TimeProvider {
   SyncCenterOperations buildSyncCenterOperations({
     WakeUpProvider? wakeUpProvider,
+    IndulgenceProvider? indulgenceProvider,
   }) {
     return SyncCenterOperations.production(
       scheduleHandlers: ScheduleSyncProviderHandlers(
@@ -18,6 +20,12 @@ extension SyncCenterProviderBinding on TimeProvider {
         overwriteAllSchedules: overwriteAllSchedulesFromGitee,
         lastOverwriteFailure: () => lastScheduleOverwriteFailure,
       ),
+      syncIndulgence: indulgenceProvider == null
+          ? null
+          : () => indulgenceProvider.synchronize(
+                source: '同步中心',
+                reportStatus: false,
+              ),
       syncWakeUp: wakeUpProvider == null
           ? null
           : () => wakeUpProvider.synchronize(
@@ -29,12 +37,16 @@ extension SyncCenterProviderBinding on TimeProvider {
 
   SyncCenterController buildSyncCenterController({
     WakeUpProvider? wakeUpProvider,
+    IndulgenceProvider? indulgenceProvider,
     SyncStatusCoordinator? coordinator,
     SyncStatusStore? store,
     bool loadIdentityBeforeState = true,
   }) {
     return SyncCenterController(
-      operations: buildSyncCenterOperations(wakeUpProvider: wakeUpProvider),
+      operations: buildSyncCenterOperations(
+        wakeUpProvider: wakeUpProvider,
+        indulgenceProvider: indulgenceProvider,
+      ),
       coordinator: coordinator,
       store: store,
       loadIdentityBeforeState: loadIdentityBeforeState,

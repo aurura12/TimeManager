@@ -214,6 +214,7 @@ class ScheduleSyncCoordinator {
           return await effects.pullTargets();
         case SyncModule.diary:
         case SyncModule.wakeUp:
+        case SyncModule.indulgence:
         case SyncModule.travel:
         case SyncModule.checkIn:
           return const SyncOperationResult.failed('该模块由同步中心服务处理');

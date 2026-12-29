@@ -101,6 +101,7 @@ class SyncCenterOperations {
   factory SyncCenterOperations.production({
     required ScheduleSyncProviderHandlers scheduleHandlers,
     Future<SyncOperationResult> Function()? syncWakeUp,
+    Future<SyncOperationResult> Function()? syncIndulgence,
   }) {
     final checkIn = CheckInSyncService();
     final diary = DiarySyncService();
@@ -114,6 +115,8 @@ class SyncCenterOperations {
         ])
           module: () => scheduleHandlers.syncModule(module),
         SyncModule.diary: diary.sync,
+        SyncModule.indulgence: syncIndulgence ??
+            () => Future.value(const SyncOperationResult.disabled('放纵记录同步未启用')),
         SyncModule.wakeUp: syncWakeUp ??
             () => Future.value(const SyncOperationResult.disabled('起床记录同步未启用')),
         SyncModule.travel: _syncTravel,

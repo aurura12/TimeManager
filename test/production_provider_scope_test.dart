@@ -45,6 +45,7 @@ import 'package:time_manager/providers/now_marker_provider.dart';
 import 'package:time_manager/providers/on_this_day_popup_provider.dart';
 import 'package:time_manager/providers/theme_mode_provider.dart';
 import 'package:time_manager/providers/wake_up_provider.dart';
+import 'package:time_manager/providers/indulgence_provider.dart';
 import 'package:time_manager/services/app_log_service.dart';
 import 'package:time_manager/services/feishu_calendar_sync_service.dart';
 import 'package:time_manager/services/sync_center_service.dart';
@@ -73,6 +74,7 @@ const List<_ContractCheck> _contractChecks = <_ContractCheck>[
   ('FeishuCalendarSyncService', _readFeishuCalendarSyncService),
   ('SyncStatusCoordinator', _readSyncStatusCoordinator),
   ('WakeUpProvider', _readWakeUpProvider),
+  ('IndulgenceProvider', _readIndulgenceProvider),
   ('ThemeModeProvider', _readThemeModeProvider),
   ('MainTabProvider', _readMainTabProvider),
   ('EventLabelStyleProvider', _readEventLabelStyleProvider),
@@ -115,6 +117,7 @@ final List<_OptionalCheck> _optionalReadChecks = <_OptionalCheck>[
   ('SyncStatusCoordinator?', (c) => c.read<SyncStatusCoordinator?>()),
   ('SyncCenterController?', (c) => c.read<SyncCenterController?>()),
   ('WakeUpProvider?', (c) => c.read<WakeUpProvider?>()),
+  ('IndulgenceProvider?', (c) => c.read<IndulgenceProvider?>()),
   ('MenuBarProvider?', (c) => c.read<MenuBarProvider?>()),
   ('HapticsProvider?', (c) => c.read<HapticsProvider?>()),
   ('EventLabelStyleProvider?', (c) => c.read<EventLabelStyleProvider?>()),
@@ -141,6 +144,7 @@ void _readFeishuCalendarSyncService(BuildContext c) =>
 void _readSyncStatusCoordinator(BuildContext c) =>
     c.read<SyncStatusCoordinator>();
 void _readWakeUpProvider(BuildContext c) => c.read<WakeUpProvider>();
+void _readIndulgenceProvider(BuildContext c) => c.read<IndulgenceProvider>();
 void _readThemeModeProvider(BuildContext c) => c.read<ThemeModeProvider>();
 void _readMainTabProvider(BuildContext c) => c.read<MainTabProvider>();
 void _readEventLabelStyleProvider(BuildContext c) =>
