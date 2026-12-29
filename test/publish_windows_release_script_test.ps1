@@ -442,3 +442,6 @@ try {
     if ([IO.Directory]::Exists($testRoot)) { Remove-Item -LiteralPath $testRoot -Recurse -Force }
     foreach ($key in $savedEnvironment.Keys) { [Environment]::SetEnvironmentVariable($key, $savedEnvironment[$key]) }
 }
+
+# 模拟 git push 失败会留下退出码 1，只有全部断言及清理成功后才返回成功。
+exit 0
