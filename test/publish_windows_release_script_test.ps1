@@ -213,7 +213,7 @@ try {
     Assert-True ($sequence -match 'git push') 'push to upstream'
     $create = $script:handler.Requests | Where-Object { $_.Method -eq 'POST' -and $_.Url.EndsWith('/releases') }
     $form = [Uri]::UnescapeDataString($create.Body.Replace('+', ' '))
-    Assert-True ($form.Contains('tag_name=1.115.0') -and $form.Contains('name=时间块') -and $form.Contains('target_commitish=release-branch') -and $form.Contains($script:notes)) 'release form must preserve Chinese notes and use the final version'
+    Assert-True ($form.Contains('tag_name=1.115.0') -and $form.Contains('name=时间块') -and $form.Contains('target_commitish=release-branch') -and $form.Contains("body=本次更新：`n`n- Windows 发布测试。")) 'release form must preserve Chinese notes and use the final version'
     Assert-Uploads 'time_manager_setup_1.115.0.exe.sha256,time_manager_setup_1.115.0.exe'
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $digest = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes('release-payload'))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
