@@ -1445,7 +1445,7 @@ class HomeScreenState extends State<HomeScreen> {
         final start = (a < b ? a : b) * 10;
         final end = ((a > b ? a : b) + 1) * 10;
         return Material(
-          color: context.wallpaperFill(scheme.primaryContainer),
+          color: scheme.primaryContainer,
           borderRadius: AppRadius.cardAll,
           clipBehavior: Clip.antiAlias,
           elevation: 2,
